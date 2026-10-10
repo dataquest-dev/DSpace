@@ -521,23 +521,6 @@ public class ContextTest extends AbstractUnitTest {
         cleanupContext(instance);
     }
 
-    /**
-     * Test of finalize method, of class Context.
-     */
-    @Test
-    public void testFinalize() throws Throwable {
-        // We need a new Context object
-        Context instance = new Context();
-
-        instance.finalize();
-
-        // Finalize is like abort()...should invalidate our context
-        assertThat("testSetSpecialGroup 0", instance.isValid(), equalTo(false));
-
-        // Cleanup our context
-        cleanupContext(instance);
-    }
-
     @Test
     public void contextHasNoFinalizer() {
         assertThrows(NoSuchMethodException.class, () -> Context.class.getDeclaredMethod("finalize"));
