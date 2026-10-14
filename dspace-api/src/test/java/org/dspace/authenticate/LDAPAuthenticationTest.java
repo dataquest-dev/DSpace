@@ -7,6 +7,7 @@
  */
 package org.dspace.authenticate;
 
+import static org.junit.Assert.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -23,11 +24,13 @@ import org.dspace.eperson.service.GroupService;
 import org.dspace.services.ConfigurationService;
 import org.junit.Before;
 import org.junit.Test;
+import org.springframework.ldap.query.SearchScope;
 
 /**
  * Unit tests for the {@code authentication-ldap.login.groupmap.N} parsing in
- * {@link LDAPAuthentication#assignGroups(String, ArrayList, Context)}. No LDAP server is
- * involved: the configuration and the group service are mocked and only the mapping logic runs.
+ * {@link LDAPAuthentication#assignGroups(String, ArrayList, Context)} and for the translation of
+ * "authentication-ldap.search_scope" into the scope of the Spring LDAP query that looks up the DN of a user.
+ * No LDAP server is involved: the configuration and the group service are mocked and only the mapping logic runs.
  */
 public class LDAPAuthenticationTest extends AbstractUnitTest {
 
@@ -104,5 +107,30 @@ public class LDAPAuthenticationTest extends AbstractUnitTest {
         assignGroups();
 
         verify(groupService).findByName(context, "Staff:Local");
+    }
+
+    @Test
+    public void testParseSearchScopeHonoursConfiguredValue() {
+        assertEquals(SearchScope.OBJECT, LDAPAuthentication.parseSearchScope("0"));
+        assertEquals(SearchScope.ONELEVEL, LDAPAuthentication.parseSearchScope("1"));
+        assertEquals(SearchScope.SUBTREE, LDAPAuthentication.parseSearchScope("2"));
+    }
+
+    @Test
+    public void testParseSearchScopeIgnoresSurroundingWhitespace() {
+        assertEquals(SearchScope.ONELEVEL, LDAPAuthentication.parseSearchScope(" 1 "));
+    }
+
+    @Test
+    public void testParseSearchScopeDefaultsToSubtreeWhenUnset() {
+        assertEquals(SearchScope.SUBTREE, LDAPAuthentication.parseSearchScope(null));
+        assertEquals(SearchScope.SUBTREE, LDAPAuthentication.parseSearchScope(""));
+        assertEquals(SearchScope.SUBTREE, LDAPAuthentication.parseSearchScope("   "));
+    }
+
+    @Test
+    public void testParseSearchScopeDefaultsToSubtreeWhenInvalid() {
+        assertEquals(SearchScope.SUBTREE, LDAPAuthentication.parseSearchScope("one"));
+        assertEquals(SearchScope.SUBTREE, LDAPAuthentication.parseSearchScope("3"));
     }
 }
