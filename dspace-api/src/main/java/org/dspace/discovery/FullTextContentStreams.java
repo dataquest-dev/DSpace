@@ -17,7 +17,6 @@ import java.io.SequenceInputStream;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Enumeration;
 import java.util.Iterator;
 import java.util.List;
@@ -143,7 +142,7 @@ public class FullTextContentStreams extends ContentStreamBase {
                 }
             }
             return true;
-        } catch (SQLException e) {
+        } catch (SQLException | RuntimeException e) {
             log.error("Unable to check read access for full-text bitstream of item "
                     + sourceInfo + ": " + e.getMessage(), e);
             return false;
@@ -201,26 +200,30 @@ public class FullTextContentStreams extends ContentStreamBase {
     /**
      * Find the source files in the ORIGINAL bundle that produced the given extracted-text
      * bitstream. The text-extraction filter names its output after the source file with a ".txt"
-     * suffix; when the name does not follow that convention no source can be resolved.
+     * suffix. When no ORIGINAL file has that name (the source was renamed, or the text was added
+     * by hand), all ORIGINAL files are returned, so the text is checked against each of them.
      */
     private List<Bitstream> findSourceBitstreams(Item parentItem, Bitstream textBitstream) {
         String textName = textBitstream.getName();
-        if (textName == null || !textName.endsWith(".txt")) {
-            return Collections.emptyList();
-        }
-        String sourceName = textName.substring(0, textName.length() - ".txt".length());
+        String sourceName = textName != null && textName.endsWith(".txt")
+            ? textName.substring(0, textName.length() - ".txt".length()) : null;
 
+        List<Bitstream> originals = new ArrayList<>();
         List<Bitstream> sources = new ArrayList<>();
         for (Bundle bundle : emptyIfNull(parentItem.getBundles())) {
             if (StringUtils.equals(Constants.CONTENT_BUNDLE_NAME, bundle.getName())) {
                 for (Bitstream bitstream : emptyIfNull(bundle.getBitstreams())) {
-                    if (bitstream != null && StringUtils.equals(sourceName, bitstream.getName())) {
+                    if (bitstream == null) {
+                        continue;
+                    }
+                    originals.add(bitstream);
+                    if (sourceName != null && sourceName.equals(bitstream.getName())) {
                         sources.add(bitstream);
                     }
                 }
             }
         }
-        return sources;
+        return sources.isEmpty() ? originals : sources;
     }
 
     @Override

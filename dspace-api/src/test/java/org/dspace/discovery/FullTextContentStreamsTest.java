@@ -332,7 +332,8 @@ public class FullTextContentStreamsTest {
 
     @Test
     public void testTextOfSourceWithSignInLicenseIsNotIndexed() throws Exception {
-        publicTextOfLicensedSource();
+        publicTextOfLicensedSource("doc.pdf");
+        when(licenseMapping.getLicense()).thenReturn(license);
         for (Confirmation confirmation : Arrays.asList(Confirmation.ASK_ONLY_ONCE, Confirmation.ASK_ALWAYS)) {
             when(license.getConfirmation()).thenReturn(confirmation);
 
@@ -345,7 +346,8 @@ public class FullTextContentStreamsTest {
 
     @Test
     public void testTextOfSourceWithAnonymousLicenseIsIndexed() throws Exception {
-        publicTextOfLicensedSource();
+        publicTextOfLicensedSource("doc.pdf");
+        when(licenseMapping.getLicense()).thenReturn(license);
         for (Confirmation confirmation : Arrays.asList(Confirmation.NOT_REQUIRED, Confirmation.ALLOW_ANONYMOUS)) {
             when(license.getConfirmation()).thenReturn(confirmation);
 
@@ -356,13 +358,34 @@ public class FullTextContentStreamsTest {
         }
     }
 
+    @Test
+    public void testTextOfRenamedSourceIsCheckedAgainstAllOriginals() throws Exception {
+        // doc.pdf was renamed after its text was extracted, so no ORIGINAL file is called doc.pdf
+        publicTextOfLicensedSource("renamed.pdf");
+        when(licenseMapping.getLicense()).thenReturn(license);
+        when(license.getConfirmation()).thenReturn(Confirmation.ASK_ALWAYS);
+
+        streams.init(item);
+
+        assertTrue("Text must be excluded when an ORIGINAL file has a sign-in license", streams.isEmpty());
+    }
+
+    @Test
+    public void testTextIsNotIndexedWhenLicenseMappingHasNoLicense() throws Exception {
+        publicTextOfLicensedSource("doc.pdf");
+
+        streams.init(item);
+
+        assertTrue("Text must be excluded when the license cannot be checked", streams.isEmpty());
+    }
+
     /**
-     * Anonymous may read doc.pdf and doc.pdf.txt, and doc.pdf has a CLARIN license.
+     * Anonymous may read the ORIGINAL file and doc.pdf.txt, and the ORIGINAL file has a license mapping.
      */
-    private void publicTextOfLicensedSource() throws Exception {
+    private void publicTextOfLicensedSource(String sourceName) throws Exception {
         UUID sourceId = UUID.randomUUID();
         when(derivedTextBitstream.getName()).thenReturn("doc.pdf.txt");
-        when(sourceBitstream.getName()).thenReturn("doc.pdf");
+        when(sourceBitstream.getName()).thenReturn(sourceName);
         when(sourceBitstream.getID()).thenReturn(sourceId);
 
         when(item.getBundles()).thenReturn(Arrays.asList(originalBundle, textBundle));
@@ -374,7 +397,6 @@ public class FullTextContentStreamsTest {
         when(authorizeService.getPoliciesActionFilter(null, sourceBitstream, Constants.READ))
             .thenReturn(Collections.singletonList(anonymousReadPolicy));
 
-        when(licenseMapping.getLicense()).thenReturn(license);
         when(clarinLicenseResourceMappingService.findByBitstreamUUID(null, sourceId))
             .thenReturn(Collections.singletonList(licenseMapping));
     }
