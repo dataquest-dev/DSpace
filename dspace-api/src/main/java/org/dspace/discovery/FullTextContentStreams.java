@@ -29,6 +29,7 @@ import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.Logger;
 import org.apache.solr.common.util.ContentStreamBase;
+import org.dspace.authorize.AuthorizationBitstreamUtils;
 import org.dspace.authorize.AuthorizeException;
 import org.dspace.authorize.ResourcePolicy;
 import org.dspace.authorize.factory.AuthorizeServiceFactory;
@@ -38,8 +39,10 @@ import org.dspace.content.Bitstream;
 import org.dspace.content.BitstreamFormat;
 import org.dspace.content.Bundle;
 import org.dspace.content.Item;
+import org.dspace.content.factory.ClarinServiceFactory;
 import org.dspace.content.factory.ContentServiceFactory;
 import org.dspace.content.service.BitstreamService;
+import org.dspace.content.service.clarin.ClarinLicenseResourceMappingService;
 import org.dspace.core.Constants;
 import org.dspace.core.Context;
 import org.dspace.eperson.Group;
@@ -60,6 +63,7 @@ public class FullTextContentStreams extends ContentStreamBase {
     protected AuthorizeService authorizeService;
     protected ResourcePolicyService resourcePolicyService;
     protected GroupService groupService;
+    protected ClarinLicenseResourceMappingService clarinLicenseResourceMappingService;
     protected Group anonymousGroup;
     private boolean anonymousGroupResolved;
 
@@ -125,16 +129,16 @@ public class FullTextContentStreams extends ContentStreamBase {
      * <p>The extracted-text bitstream normally receives a copy of its source file's policies, but
      * that copy is not kept in sync when the source policies change later, so the matching source
      * file in the ORIGINAL bundle is checked as well. Access is denied when either the text
-     * bitstream or any of its source files is not anonymously readable. On any error the text is
-     * skipped (fail closed).</p>
+     * bitstream or any of its source files is not anonymously readable, or has a CLARIN license
+     * that anonymous users may not download. On any error the text is skipped (fail closed).</p>
      */
     private boolean isAnonymousReadable(Item parentItem, Bitstream textBitstream) {
         try {
-            if (!hasAnonymousRead(textBitstream)) {
+            if (!anonymousCanDownload(textBitstream)) {
                 return false;
             }
             for (Bitstream source : findSourceBitstreams(parentItem, textBitstream)) {
-                if (!hasAnonymousRead(source)) {
+                if (!anonymousCanDownload(source)) {
                     return false;
                 }
             }
@@ -144,6 +148,15 @@ public class FullTextContentStreams extends ContentStreamBase {
                     + sourceInfo + ": " + e.getMessage(), e);
             return false;
         }
+    }
+
+    /**
+     * @return true if Anonymous may read the bitstream and its CLARIN license, if any, lets anonymous
+     *         users download it (confirmation NOT_REQUIRED or ALLOW_ANONYMOUS).
+     */
+    private boolean anonymousCanDownload(Bitstream bitstream) throws SQLException {
+        return hasAnonymousRead(bitstream) && AuthorizationBitstreamUtils.licenseAllowsAnonymous(
+            getClarinLicenseResourceMappingService().findByBitstreamUUID(context, bitstream.getID()));
     }
 
     /**
@@ -288,6 +301,14 @@ public class FullTextContentStreams extends ContentStreamBase {
             groupService = EPersonServiceFactory.getInstance().getGroupService();
         }
         return groupService;
+    }
+
+    private ClarinLicenseResourceMappingService getClarinLicenseResourceMappingService() {
+        if (clarinLicenseResourceMappingService == null) {
+            clarinLicenseResourceMappingService =
+                ClarinServiceFactory.getInstance().getClarinLicenseResourceMappingService();
+        }
+        return clarinLicenseResourceMappingService;
     }
 
     private class FullTextBitstream {
