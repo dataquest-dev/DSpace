@@ -56,6 +56,8 @@ import org.dspace.app.rest.matcher.WorkspaceItemMatcher;
 import org.dspace.app.rest.test.AbstractControllerIntegrationTest;
 import org.dspace.builder.BitstreamBuilder;
 import org.dspace.builder.ClaimedTaskBuilder;
+import org.dspace.builder.ClarinLicenseBuilder;
+import org.dspace.builder.ClarinLicenseResourceMappingBuilder;
 import org.dspace.builder.CollectionBuilder;
 import org.dspace.builder.CommunityBuilder;
 import org.dspace.builder.EPersonBuilder;
@@ -75,6 +77,11 @@ import org.dspace.content.WorkspaceItem;
 import org.dspace.content.authority.Choices;
 import org.dspace.content.authority.service.ChoiceAuthorityService;
 import org.dspace.content.authority.service.MetadataAuthorityService;
+import org.dspace.content.clarin.ClarinLicense;
+import org.dspace.content.clarin.ClarinLicense.Confirmation;
+import org.dspace.content.clarin.ClarinLicenseResourceMapping;
+import org.dspace.content.service.clarin.ClarinLicenseResourceMappingService;
+import org.dspace.content.service.clarin.ClarinLicenseService;
 import org.dspace.core.Constants;
 import org.dspace.discovery.IndexingService;
 import org.dspace.discovery.configuration.DiscoverySortFieldConfiguration;
@@ -105,6 +112,12 @@ public class DiscoveryRestControllerIT extends AbstractControllerIntegrationTest
 
     @Autowired
     IndexingService indexingService;
+
+    @Autowired
+    ClarinLicenseService clarinLicenseService;
+
+    @Autowired
+    ClarinLicenseResourceMappingService clarinLicenseResourceMappingService;
 
     @Autowired
     private ObjectMapper mapper;
@@ -6908,5 +6921,83 @@ public class DiscoveryRestControllerIT extends AbstractControllerIntegrationTest
         getClient(adminToken).perform(get("/api/discover/search/objects").param("query", restrictedToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$._embedded.searchResult.page.totalElements", is(0)));
+    }
+
+    /**
+     * Full text is not indexed when the CLARIN license of the ORIGINAL file does not let anonymous users download it.
+     */
+    @Test
+    public void discoverSearchSkipsFullTextOfFileWithSignInLicense() throws Exception {
+        String signInToken = "zzxsignintokenabc";
+        String anonymousToken = "zzxanonymoustokenxyz";
+
+        Group anonymousGroup = EPersonServiceFactory.getInstance().getGroupService()
+                .findByName(context, Group.ANONYMOUS);
+
+        context.turnOffAuthorisationSystem();
+
+        parentCommunity = CommunityBuilder.createCommunity(context)
+                .withName("Parent Community")
+                .build();
+        Collection col = CollectionBuilder.createCollection(context, parentCommunity)
+                .withName("Collection").build();
+
+        Item item = ItemBuilder.createItem(context, col)
+                .withTitle("Public item with licensed files")
+                .withIssueDate("2020-01-01")
+                .build();
+
+        // Anonymous can read every file, only the license differs
+        Bitstream signInSource = BitstreamBuilder.createBitstream(context, item,
+                IOUtils.toInputStream("sign-in source", CharEncoding.UTF_8), Constants.CONTENT_BUNDLE_NAME)
+                .withName("signin.pdf")
+                .withReaderGroup(anonymousGroup)
+                .build();
+        BitstreamBuilder.createBitstream(context, item,
+                IOUtils.toInputStream(signInToken, CharEncoding.UTF_8), "TEXT")
+                .withName("signin.pdf.txt")
+                .withReaderGroup(anonymousGroup)
+                .build();
+        attachLicense(signInSource, "Sign-in license", Confirmation.ASK_ONLY_ONCE);
+
+        Bitstream anonymousSource = BitstreamBuilder.createBitstream(context, item,
+                IOUtils.toInputStream("anonymous source", CharEncoding.UTF_8), Constants.CONTENT_BUNDLE_NAME)
+                .withName("anonymous.pdf")
+                .withReaderGroup(anonymousGroup)
+                .build();
+        BitstreamBuilder.createBitstream(context, item,
+                IOUtils.toInputStream(anonymousToken, CharEncoding.UTF_8), "TEXT")
+                .withName("anonymous.pdf.txt")
+                .withReaderGroup(anonymousGroup)
+                .build();
+        attachLicense(anonymousSource, "Anonymous license", Confirmation.ALLOW_ANONYMOUS);
+
+        indexingService.indexContent(context, new IndexableItem(item), true);
+        indexingService.commit();
+
+        context.restoreAuthSystemState();
+
+        getClient().perform(get("/api/discover/search/objects").param("query", signInToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$._embedded.searchResult.page.totalElements", is(0)));
+
+        getClient().perform(get("/api/discover/search/objects").param("query", anonymousToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$._embedded.searchResult.page.totalElements", is(1)))
+                .andExpect(jsonPath("$._embedded.searchResult._embedded.objects[0]._embedded.indexableObject.id",
+                        is(item.getID().toString())));
+    }
+
+    private void attachLicense(Bitstream bitstream, String name, Confirmation confirmation) throws Exception {
+        ClarinLicense license = ClarinLicenseBuilder.createClarinLicense(context).build();
+        license.setName(name);
+        license.setConfirmation(confirmation);
+        clarinLicenseService.update(context, license);
+
+        ClarinLicenseResourceMapping mapping =
+                ClarinLicenseResourceMappingBuilder.createClarinLicenseResourceMapping(context).build();
+        mapping.setLicense(license);
+        mapping.setBitstream(bitstream);
+        clarinLicenseResourceMappingService.update(context, mapping);
     }
 }
