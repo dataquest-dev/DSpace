@@ -34,6 +34,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 public class ClarinMatomoBitstreamEnricher implements MatomoRequestDetailsEnricher {
 
     private static final Logger log = LogManager.getLogger(ClarinMatomoBitstreamEnricher.class);
+    private static final String ZIP_URI = ".*/api/core/items/[^/]+/allzip";
 
     private final ConfigurationService configurationService;
     private final BitstreamService bitstreamService;
@@ -59,7 +60,7 @@ public class ClarinMatomoBitstreamEnricher implements MatomoRequestDetailsEnrich
             ? bitstream.getName() : bitstream.getID().toString();
         String url = configurationService.getProperty("dspace.ui.url") + "/bitstream/handle/" + handle + "/"
             + encode(name);
-        String actionName = request.getRequestURI().endsWith("/allzip")
+        String actionName = request.getRequestURI().matches(ZIP_URI)
             ? "Bitstream Download / Zip Archive" : "Bitstream Download / Single File";
         String dimensionId = configurationService.getProperty("matomo.custom.dimension.handle.id", "1");
         // The vanilla serializer sends values as they are, so encode the free-text ones here, as the 7.x tracker

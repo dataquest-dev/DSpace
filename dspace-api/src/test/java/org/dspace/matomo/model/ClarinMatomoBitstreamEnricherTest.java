@@ -74,7 +74,7 @@ public class ClarinMatomoBitstreamEnricherTest {
     @Test
     public void downloadBecomesClarinPageView() throws Exception {
         mockFileOfItem("a b&c#d+e.txt", "/server/api/core/bitstreams/uuid/content");
-        when(request.getHeader("User-Agent")).thenReturn("Mozilla/5.0 (X11) #1 & co");
+        when(request.getHeader("User-Agent")).thenReturn("Mozilla/5.0 (X11) #x & co");
 
         Map<String, String> parameters = enricher.enrich(usageEvent, details).parameters;
 
@@ -83,7 +83,7 @@ public class ClarinMatomoBitstreamEnricherTest {
                      decode(parameters.get("url")));
         assertEquals("", parameters.get("download"));
         assertEquals("Bitstream Download / Single File", decode(parameters.get("action_name")));
-        assertEquals("Mozilla/5.0 (X11) #1 & co", decode(parameters.get("ua")));
+        assertEquals("Mozilla/5.0 (X11) #x & co", decode(parameters.get("ua")));
         assertEquals(HANDLE, decode(parameters.get("dimension3")));
         assertEquals("1", parameters.get("bots"));
     }
@@ -95,6 +95,15 @@ public class ClarinMatomoBitstreamEnricherTest {
         Map<String, String> parameters = enricher.enrich(usageEvent, details).parameters;
 
         assertEquals("Bitstream Download / Zip Archive", decode(parameters.get("action_name")));
+    }
+
+    @Test
+    public void fileNamedAllzipIsNoZip() throws Exception {
+        mockFileOfItem("allzip", "/server/api/core/bitstreams/handle/123456789/1/allzip");
+
+        Map<String, String> parameters = enricher.enrich(usageEvent, details).parameters;
+
+        assertEquals("Bitstream Download / Single File", decode(parameters.get("action_name")));
     }
 
     @Test
