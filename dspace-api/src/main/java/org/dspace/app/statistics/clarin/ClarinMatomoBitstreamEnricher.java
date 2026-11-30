@@ -28,7 +28,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 /**
  * Turns the Matomo hit of a file download into the hit CLARIN 7.x sent: a page view of
  * {@code <dspace.ui.url>/bitstream/handle/<handle>/<file name>} on the downloads site, with the item handle
- * in a custom dimension. UFAL's statistics read only this format.
+ * in a custom dimension. Statistics built on the 7.x hits read only this format.
  * Does nothing unless {@code matomo.tracker.bitstream.site_id} is set.
  */
 public class ClarinMatomoBitstreamEnricher implements MatomoRequestDetailsEnricher {
