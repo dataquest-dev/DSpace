@@ -18,9 +18,11 @@ import java.net.URISyntaxException;
 import java.net.URLConnection;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import javax.servlet.http.HttpServletRequest;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -76,6 +78,7 @@ import org.dspace.importer.external.exception.FileMultipleOccurencesException;
 import org.dspace.importer.external.metadatamapping.MetadatumDTO;
 import org.dspace.importer.external.service.ImportService;
 import org.dspace.services.ConfigurationService;
+import org.dspace.storage.secure.SecureFileAccess;
 import org.dspace.submit.factory.SubmissionServiceFactory;
 import org.dspace.submit.service.SubmissionConfigService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -469,11 +472,22 @@ public class WorkspaceItemRestRepository extends DSpaceRestRepository<WorkspaceI
             throw new AuthorizeException("Only an administrator can upload a file from the server.");
         }
 
-        File file = new File(fileName);
-        String mimeType = URLConnection.guessContentTypeFromName(file.getName());
+        List<String> allowedDirs = Arrays.stream(configurationService.getArrayProperty(
+                        "upload.big.file.allowed.dirs", new String[] {System.getProperty("java.io.tmpdir")}))
+                .filter(dir -> StringUtils.isNotBlank(dir) && new File(dir).isDirectory())
+                .collect(Collectors.toList());
+        File file = SecureFileAccess.validatePathForRead(fileName, allowedDirs,
+                "upload a file from the server").toFile();
+        boolean shouldDeleteFile = configurationService.getBooleanProperty("delete.big.file.after.upload", false);
+        if (shouldDeleteFile) {
+            // The file is deleted by the submitted path, so that path must be in an allowed directory too
+            SecureFileAccess.validatePathForRead(new File(fileName).getParent(), allowedDirs,
+                    "delete a file uploaded from the server");
+        }
+        String name = new File(fileName).getName();
+        String mimeType = URLConnection.guessContentTypeFromName(name);
 
-        BigMultipartFile multipartFile = new BigMultipartFile(file.getName(), file.getName(), mimeType,
-                new FileInputStream(file));
+        BigMultipartFile multipartFile = new BigMultipartFile(name, name, mimeType, new FileInputStream(file));
 
         upload(request, "wokspaceitems", "submission", id, multipartFile);
 
@@ -483,9 +497,8 @@ public class WorkspaceItemRestRepository extends DSpaceRestRepository<WorkspaceI
         itemService.clearMetadata(context, witem.getItem(), "local", "bitstream", "redirectToURL", Item.ANY);
 
         // delete file
-        boolean shouldDeleteFile = configurationService.getBooleanProperty("delete.big.file.after.upload", false);
         if (shouldDeleteFile) {
-            FileUtils.forceDelete(file);
+            FileUtils.forceDelete(new File(fileName));
         }
     }
 
