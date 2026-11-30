@@ -13,9 +13,11 @@ import static org.mockito.Mockito.when;
 
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.util.Map;
 import java.util.UUID;
 
+import jakarta.servlet.http.HttpServletRequest;
 import org.dspace.app.statistics.clarin.ClarinMatomoBitstreamEnricher;
 import org.dspace.content.Bitstream;
 import org.dspace.content.Community;
@@ -51,6 +53,8 @@ public class ClarinMatomoBitstreamEnricherTest {
     private Bitstream bitstream;
     @Mock
     private Item item;
+    @Mock
+    private HttpServletRequest request;
 
     @InjectMocks
     private ClarinMatomoBitstreamEnricher enricher;
@@ -69,14 +73,8 @@ public class ClarinMatomoBitstreamEnricherTest {
 
     @Test
     public void downloadBecomesClarinPageView() throws Exception {
-        when(configurationService.getProperty("matomo.tracker.bitstream.site_id")).thenReturn("4");
-        when(configurationService.getProperty("matomo.custom.dimension.handle.id", "1")).thenReturn("3");
-        when(configurationService.getProperty("dspace.ui.url")).thenReturn("http://localhost:4000");
-        when(usageEvent.getObject()).thenReturn(bitstream);
-        when(usageEvent.getContext()).thenReturn(context);
-        when(bitstreamService.getParentObject(context, bitstream)).thenReturn(item);
-        when(item.getHandle()).thenReturn(HANDLE);
-        when(bitstream.getName()).thenReturn("a b&c#d+e.txt");
+        mockFileOfItem("a b&c#d+e.txt", "/server/api/core/bitstreams/uuid/content");
+        when(request.getHeader("User-Agent")).thenReturn("Mozilla/5.0 (X11) #1 & co");
 
         Map<String, String> parameters = enricher.enrich(usageEvent, details).parameters;
 
@@ -85,20 +83,24 @@ public class ClarinMatomoBitstreamEnricherTest {
                      decode(parameters.get("url")));
         assertEquals("", parameters.get("download"));
         assertEquals("Bitstream Download / Single File", decode(parameters.get("action_name")));
+        assertEquals("Mozilla/5.0 (X11) #1 & co", decode(parameters.get("ua")));
         assertEquals(HANDLE, decode(parameters.get("dimension3")));
         assertEquals("1", parameters.get("bots"));
     }
 
     @Test
+    public void zipFileGetsZipTitle() throws Exception {
+        mockFileOfItem("a.txt", "/server/api/core/items/uuid/allzip");
+
+        Map<String, String> parameters = enricher.enrich(usageEvent, details).parameters;
+
+        assertEquals("Bitstream Download / Zip Archive", decode(parameters.get("action_name")));
+    }
+
+    @Test
     public void unnamedFileUsesItsUuid() throws Exception {
         UUID uuid = UUID.randomUUID();
-        when(configurationService.getProperty("matomo.tracker.bitstream.site_id")).thenReturn("4");
-        when(configurationService.getProperty("matomo.custom.dimension.handle.id", "1")).thenReturn("1");
-        when(configurationService.getProperty("dspace.ui.url")).thenReturn("http://localhost:4000");
-        when(usageEvent.getObject()).thenReturn(bitstream);
-        when(usageEvent.getContext()).thenReturn(context);
-        when(bitstreamService.getParentObject(context, bitstream)).thenReturn(item);
-        when(item.getHandle()).thenReturn(HANDLE);
+        mockFileOfItem(null, "/server/api/core/bitstreams/uuid/content");
         when(bitstream.getID()).thenReturn(uuid);
 
         Map<String, String> parameters = enricher.enrich(usageEvent, details).parameters;
@@ -122,6 +124,19 @@ public class ClarinMatomoBitstreamEnricherTest {
         Map<String, String> before = Map.copyOf(details.parameters);
 
         assertEquals(before, enricher.enrich(usageEvent, details).parameters);
+    }
+
+    private void mockFileOfItem(String name, String requestUri) throws SQLException {
+        when(configurationService.getProperty("matomo.tracker.bitstream.site_id")).thenReturn("4");
+        when(configurationService.getProperty("matomo.custom.dimension.handle.id", "1")).thenReturn("3");
+        when(configurationService.getProperty("dspace.ui.url")).thenReturn("http://localhost:4000");
+        when(usageEvent.getObject()).thenReturn(bitstream);
+        when(usageEvent.getContext()).thenReturn(context);
+        when(usageEvent.getRequest()).thenReturn(request);
+        when(request.getRequestURI()).thenReturn(requestUri);
+        when(bitstreamService.getParentObject(context, bitstream)).thenReturn(item);
+        when(item.getHandle()).thenReturn(HANDLE);
+        when(bitstream.getName()).thenReturn(name);
     }
 
     /**

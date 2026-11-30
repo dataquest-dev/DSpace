@@ -11,6 +11,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 
+import jakarta.servlet.http.HttpServletRequest;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -53,14 +54,20 @@ public class ClarinMatomoBitstreamEnricher implements MatomoRequestDetailsEnrich
         if (StringUtils.isBlank(handle)) {
             return details;
         }
+        HttpServletRequest request = usageEvent.getRequest();
+        String name = StringUtils.isNotBlank(bitstream.getName())
+            ? bitstream.getName() : bitstream.getID().toString();
         String url = configurationService.getProperty("dspace.ui.url") + "/bitstream/handle/" + handle + "/"
-            + encode(StringUtils.defaultIfBlank(bitstream.getName(), bitstream.getID().toString()));
+            + encode(name);
+        String actionName = request.getRequestURI().endsWith("/allzip")
+            ? "Bitstream Download / Zip Archive" : "Bitstream Download / Single File";
         String dimensionId = configurationService.getProperty("matomo.custom.dimension.handle.id", "1");
-        // The vanilla serializer sends values as they are, so encode them here, as the 7.x tracker library did.
-        // An empty "download" is not sent, so Matomo stores a page view.
+        // The vanilla serializer sends values as they are, so encode the free-text ones here, as the 7.x tracker
+        // library did. An empty "download" is not sent, so Matomo stores a page view.
         return details.addParameter("idsite", siteId)
                       .addParameter("url", encode(url))
-                      .addParameter("action_name", encode("Bitstream Download / Single File"))
+                      .addParameter("action_name", encode(actionName))
+                      .addParameter("ua", encode(StringUtils.defaultIfBlank(request.getHeader("User-Agent"), "")))
                       .addParameter("download", "")
                       .addParameter("dimension" + dimensionId, encode(handle))
                       .addParameter("bots", "1");

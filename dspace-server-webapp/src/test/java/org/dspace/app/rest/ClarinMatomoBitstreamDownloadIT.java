@@ -58,6 +58,7 @@ public class ClarinMatomoBitstreamDownloadIT extends AbstractControllerIntegrati
 
     private final CapturingMatomoClient matomoClient = new CapturingMatomoClient();
     private Object originalMatomoClient;
+    private Object originalMatomoEnabled;
     private Item item;
     private Bitstream bitstream;
 
@@ -72,12 +73,15 @@ public class ClarinMatomoBitstreamDownloadIT extends AbstractControllerIntegrati
 
         originalMatomoClient = ReflectionTestUtils.getField(matomoSyncEventHandler, "matomoClient");
         ReflectionTestUtils.setField(matomoSyncEventHandler, "matomoClient", matomoClient);
+        originalMatomoEnabled = configurationService.getPropertyValue("matomo.enabled");
+        configurationService.setProperty("matomo.enabled", true);
     }
 
     @After
     public void restoreMatomoClient() {
         ReflectionTestUtils.setField(matomoSyncEventHandler, "matomoClient", originalMatomoClient);
         configurationService.setProperty(SITE_ID_PROPERTY, null);
+        configurationService.setProperty("matomo.enabled", originalMatomoEnabled);
     }
 
     @Test
@@ -92,6 +96,7 @@ public class ClarinMatomoBitstreamDownloadIT extends AbstractControllerIntegrati
         assertEquals("4", hit.get("idsite"));
         assertEquals(fileUrl("my+file.txt"), hit.get("url"));
         assertFalse(hit.containsKey("download"));
+        assertEquals("Bitstream Download / Single File", hit.get("action_name"));
         assertEquals(item.getHandle(), hit.get("dimension1"));
         assertEquals("1", hit.get("bots"));
     }
@@ -123,6 +128,7 @@ public class ClarinMatomoBitstreamDownloadIT extends AbstractControllerIntegrati
         assertEquals(2, matomoClient.hits.size());
         assertEquals(fileUrl("my+file.txt"), matomoClient.hits.get(0).get("url"));
         assertEquals(fileUrl("second.txt"), matomoClient.hits.get(1).get("url"));
+        assertEquals("Bitstream Download / Zip Archive", matomoClient.hits.get(0).get("action_name"));
     }
 
     private Bitstream createBitstream(String name) throws Exception {
