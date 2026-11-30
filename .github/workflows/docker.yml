@@ -1,7 +1,7 @@
 # DSpace Docker image build for hub.docker.com
 name: Docker images
 
-# Run this Build for all pushes to 'dtq-dev-9-base' (the CLARIN/DSpace 9 base branch).
+# Run this Build for all pushes to 'dtq-dev-93' (the CLARIN/DSpace 9 base branch).
 # Also run for PRs to ensure PR doesn't break Docker build process (PRs build, but do not push).
 # NOTE: uses the "reusable-docker-build.yml" from the 'dtq-dev' branch to actually build each of the
 # Docker images. That is the same reusable workflow which builds our 'dtq-dev' and 'customer/*' images,
@@ -11,7 +11,7 @@ name: Docker images
 on:
   push:
     branches:
-      - dtq-dev-9-base
+      - dtq-dev-93
   pull_request:
   workflow_dispatch:
 
