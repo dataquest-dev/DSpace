@@ -63,8 +63,8 @@ public class ClarinMatomoBitstreamEnricher implements MatomoRequestDetailsEnrich
         String actionName = request.getRequestURI().matches(ZIP_URI)
             ? "Bitstream Download / Zip Archive" : "Bitstream Download / Single File";
         String dimensionId = configurationService.getProperty("matomo.custom.dimension.handle.id", "1");
-        // The vanilla serializer sends values as they are, so encode the free-text ones here, as the 7.x tracker
-        // library did. An empty "download" is not sent, so Matomo stores a page view.
+        // Encode the free-text values, as the 7.x tracker library did, so a space, "&" or "#" stays one value.
+        // An empty "download" is not sent, so Matomo stores a page view.
         return details.addParameter("idsite", siteId)
                       .addParameter("url", encode(url))
                       .addParameter("action_name", encode(actionName))
