@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.UUID;
 
 import org.dspace.app.statistics.clarin.ClarinMatomoBitstreamEnricher;
 import org.dspace.content.Bitstream;
@@ -86,6 +87,23 @@ public class ClarinMatomoBitstreamEnricherTest {
         assertEquals("Bitstream Download / Single File", decode(parameters.get("action_name")));
         assertEquals(HANDLE, decode(parameters.get("dimension3")));
         assertEquals("1", parameters.get("bots"));
+    }
+
+    @Test
+    public void unnamedFileUsesItsUuid() throws Exception {
+        UUID uuid = UUID.randomUUID();
+        when(configurationService.getProperty("matomo.tracker.bitstream.site_id")).thenReturn("4");
+        when(configurationService.getProperty("matomo.custom.dimension.handle.id", "1")).thenReturn("1");
+        when(configurationService.getProperty("dspace.ui.url")).thenReturn("http://localhost:4000");
+        when(usageEvent.getObject()).thenReturn(bitstream);
+        when(usageEvent.getContext()).thenReturn(context);
+        when(bitstreamService.getParentObject(context, bitstream)).thenReturn(item);
+        when(item.getHandle()).thenReturn(HANDLE);
+        when(bitstream.getID()).thenReturn(uuid);
+
+        Map<String, String> parameters = enricher.enrich(usageEvent, details).parameters;
+
+        assertEquals("http://localhost:4000/bitstream/handle/123456789/1/" + uuid, decode(parameters.get("url")));
     }
 
     @Test

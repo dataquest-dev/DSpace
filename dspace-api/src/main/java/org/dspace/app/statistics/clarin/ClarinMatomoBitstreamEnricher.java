@@ -10,7 +10,6 @@ package org.dspace.app.statistics.clarin;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
-import java.util.Objects;
 
 import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.LogManager;
@@ -55,7 +54,7 @@ public class ClarinMatomoBitstreamEnricher implements MatomoRequestDetailsEnrich
             return details;
         }
         String url = configurationService.getProperty("dspace.ui.url") + "/bitstream/handle/" + handle + "/"
-            + encode(Objects.toString(bitstream.getName(), ""));
+            + encode(StringUtils.defaultIfBlank(bitstream.getName(), bitstream.getID().toString()));
         String dimensionId = configurationService.getProperty("matomo.custom.dimension.handle.id", "1");
         // The vanilla serializer sends values as they are, so encode them here, as the 7.x tracker library did.
         // An empty "download" is not sent, so Matomo stores a page view.
