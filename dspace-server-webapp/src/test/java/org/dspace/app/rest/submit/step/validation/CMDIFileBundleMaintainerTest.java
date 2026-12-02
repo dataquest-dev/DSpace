@@ -134,6 +134,9 @@ public class CMDIFileBundleMaintainerTest extends AbstractDSpaceObjectTest {
         doNothing().when(authorizeServiceSpy).authorizeAction(context, it, Constants.WRITE, true);
         // Allow Bundle ADD perms
         doNothing().when(authorizeServiceSpy).authorizeAction(any(Context.class), any(Bundle.class), eq(Constants.ADD));
+        // Allow Bundle REMOVE perms (deleting a bitstream also removes it from its bundles)
+        doNothing().when(authorizeServiceSpy)
+                .authorizeAction(any(Context.class), any(Bundle.class), eq(Constants.REMOVE));
         // Allow Bitstream WRITE perms
         doNothing().when(authorizeServiceSpy)
                 .authorizeAction(any(Context.class), any(Bitstream.class), eq(Constants.WRITE));
