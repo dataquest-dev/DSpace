@@ -69,13 +69,11 @@ public class BitstreamServiceImpl extends DSpaceObjectServiceImpl<Bitstream> imp
     @Autowired(required = true)
     protected BitstreamStorageService bitstreamStorageService;
     @Autowired(required = true)
-<<<<<<< HEAD
     protected ClarinLicenseResourceMappingService clarinLicenseResourceMappingService;
     @Autowired(required = true)
     protected ClarinItemService clarinItemService;
-=======
+    @Autowired(required = true)
     protected RequestItemService requestItemService;
->>>>>>> 36878db17e (Merge pull request #11468 from atmire/w2p-135699_bugfix-issue-11009)
 
     protected BitstreamServiceImpl() {
         super();
