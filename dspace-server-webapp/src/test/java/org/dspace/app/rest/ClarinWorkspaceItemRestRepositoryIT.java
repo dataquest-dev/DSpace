@@ -24,6 +24,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.io.File;
 import java.io.InputStream;
 import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -185,6 +186,27 @@ public class ClarinWorkspaceItemRestRepositoryIT extends AbstractControllerInteg
                 .andExpect(status().isForbidden());
 
         assertPatchRolledBack(wItem);
+    }
+
+    @Test
+    public void uploadFileFromServerOutsideAllowedDirsIsRefused() throws Exception {
+        File file = new File(tempFolder.newFolder("outside"), "data.txt");
+        FileUtils.writeStringToFile(file, "data", StandardCharsets.UTF_8);
+        configurationService.setProperty("upload.big.file.allowed.dirs",
+                tempFolder.newFolder("allowed").getAbsolutePath());
+        try {
+            WorkspaceItem wItem = createWorkspaceItemWithServerFile(file);
+
+            getClient(getAuthToken(admin.getEmail(), password))
+                    .perform(patch("/api/submission/workspaceitems/" + wItem.getID())
+                            .content(getReplaceTitlePatch())
+                            .contentType(MediaType.APPLICATION_JSON_PATCH_JSON))
+                    .andExpect(status().isBadRequest());
+
+            assertPatchRolledBack(wItem);
+        } finally {
+            configurationService.setProperty("upload.big.file.allowed.dirs", null);
+        }
     }
 
     @Test
