@@ -770,6 +770,11 @@ public class RequestItemRepositoryIT
             // verify the body is empty
             .andExpect(jsonPath("$").doesNotExist());
 
+        // The REST call closed the Hibernate session this thread shares with the test context, and the
+        // CLARIN bitstream delete writes item metadata, so the entities must be attached again first.
+        bitstream = context.reloadEntity(bitstream);
+        item = context.reloadEntity(item);
+
         // Verify the request item exists via findByBitstreamId before deletion
         Iterator<RequestItem> bitstreamRequests = requestItemService.findByBitstreamId(context, bitstream.getID());
         assertTrue("Request item should exist before bitstream deletion", bitstreamRequests.hasNext());
