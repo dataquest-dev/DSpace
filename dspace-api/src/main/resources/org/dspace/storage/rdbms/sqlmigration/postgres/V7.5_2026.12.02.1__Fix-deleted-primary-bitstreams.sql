@@ -23,18 +23,16 @@ WHERE primary_bitstream_id IN
            INNER JOIN bundle as bl ON bs.uuid = bl.primary_bitstream_id
            WHERE bs.deleted IS TRUE );
 
--- Unset any primary bitstream that don't belong to bundle's bitstream list
-UPDATE bundle
+-- Unset any primary bitstream that don't belong to bundle's bitstream list.
+-- Checked per bundle: the upstream version matched by bitstream UUID only, so a bitstream that is
+-- a valid primary in one bundle was also cleared there when another bundle pointed at it wrongly.
+UPDATE bundle AS bl
 SET primary_bitstream_id = NULL
-WHERE primary_bitstream_id IN
-    ( SELECT bl.primary_bitstream_id
-           FROM bundle as bl
-           WHERE bl.primary_bitstream_id IS NOT NULL
-               AND bl.primary_bitstream_id NOT IN
-                   ( SELECT bitstream_id
-                          FROM bundle2bitstream AS b2b
-                          WHERE b2b.bundle_id = bl.uuid
-                   )
-    );
+WHERE bl.primary_bitstream_id IS NOT NULL
+    AND NOT EXISTS
+        ( SELECT 1
+               FROM bundle2bitstream AS b2b
+               WHERE b2b.bundle_id = bl.uuid
+                   AND b2b.bitstream_id = bl.primary_bitstream_id );
 
 COMMIT;
