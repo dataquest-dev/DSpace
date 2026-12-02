@@ -45,8 +45,9 @@ public class ClarinDiscoJuiceFeedsController {
     public ResponseEntity getDiscojuiceFeeds(@RequestParam(value = "callback", required = false) String callback) {
         // Download feeds
         String feedsContent = clarinDiscoJuiceFeedsUpdateScheduler.getFeedsContent();
-        // Return an empty list instead of 204 - the DiscoJuice client (jQuery JSONP) fails on an empty response.
         if (StringUtils.isBlank(feedsContent)) {
+            // Return an empty but valid feed, not a 204: the JSONP client passes the body to
+            // jQuery.merge() and an empty response throws on `undefined.length`.
             feedsContent = "[]";
         }
 
