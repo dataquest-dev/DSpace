@@ -9,6 +9,8 @@
 -- Backport of upstream V7.6_2023.10.12__Fix-deleted-primary-bitstreams.sql.
 -- Numbered in the 7.5 line so that the 7.6 migrations of a later upgrade still run in order.
 -- The script is idempotent, so the upstream copy running again during that upgrade is harmless.
+-- Keep this file in every later TUL code base. If it goes missing, Flyway stops with "Detected
+-- applied migration not resolved locally"; run `dspace database repair` once to clear that.
 
 BEGIN;
 
