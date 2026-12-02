@@ -259,19 +259,35 @@ public class XmlWorkflowServiceImpl implements XmlWorkflowService {
             // suppress email, and delete key
             noEMail.remove(wfi.getItem().getID());
         } else {
-            Email mail = Email.getEmail(I18nUtil.getEmailFilename(c.getCurrentLocale(), emailTemplate));
-            for (String argument : arguments) {
-                mail.addArgument(argument);
-            }
+            // Send a separate email to each recipient, so that one address rejected by the mail server
+            // (javax.mail.SendFailedException: Invalid Addresses) does not prevent the others from being notified.
+            MessagingException lastException = null;
+            boolean anySent = false;
             for (EPerson anEpa : epa) {
                 String email = anEpa.getEmail();
                 if (email != null && email.contains(";")) {
                     email = email.split(";")[0].trim();
                 }
+                Email mail = Email.getEmail(I18nUtil.getEmailFilename(c.getCurrentLocale(), emailTemplate));
+                for (String argument : arguments) {
+                    mail.addArgument(argument);
+                }
                 mail.addRecipient(email);
+                try {
+                    mail.send();
+                    anySent = true;
+                } catch (MessagingException e) {
+                    lastException = e;
+                    log.warn(LogHelper.getHeader(c, "alert_users_on_task_activation",
+                            "cannot email eperson_id=" + anEpa.getID() + " email=" + email
+                                    + " workflow_item_id=" + wfi.getID()) + ", because of this error "
+                            + e.getMessage());
+                }
             }
-
-            mail.send();
+            // Report the failure to the caller only if no recipient could be notified at all
+            if (!anySent && lastException != null) {
+                throw lastException;
+            }
         }
     }
 

@@ -1,0 +1,103 @@
+/**
+ * The contents of this file are subject to the license and copyright
+ * detailed in the LICENSE and NOTICE files at the root of the source
+ * tree and available online at
+ *
+ * http://www.dspace.org/license/
+ */
+package org.dspace.xmlworkflow;
+
+import static org.junit.Assert.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+import javax.mail.SendFailedException;
+
+import org.dspace.content.Item;
+import org.dspace.core.Context;
+import org.dspace.core.Email;
+import org.dspace.core.I18nUtil;
+import org.dspace.eperson.EPerson;
+import org.dspace.xmlworkflow.storedcomponents.XmlWorkflowItem;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.mockito.MockedStatic;
+
+/**
+ * Unit tests for {@link XmlWorkflowServiceImpl#alertUsersOnTaskActivation}.
+ * An address rejected by the mail server must not prevent other recipients from being notified.
+ */
+public class XmlWorkflowServiceImplAlertTest {
+
+    private static final String TEMPLATE_FILE = "submit_task";
+
+    private MockedStatic<Email> emailStatic;
+    private MockedStatic<I18nUtil> i18nStatic;
+    private Context context;
+    private XmlWorkflowItem wfi;
+    private final XmlWorkflowServiceImpl service = new XmlWorkflowServiceImpl();
+
+    @Before
+    public void setUp() {
+        emailStatic = mockStatic(Email.class);
+        i18nStatic = mockStatic(I18nUtil.class);
+        i18nStatic.when(() -> I18nUtil.getEmailFilename(any(), anyString())).thenReturn(TEMPLATE_FILE);
+
+        context = mock(Context.class);
+        when(context.getCurrentLocale()).thenReturn(Locale.ENGLISH);
+        Item item = mock(Item.class);
+        when(item.getID()).thenReturn(UUID.randomUUID());
+        wfi = mock(XmlWorkflowItem.class);
+        when(wfi.getItem()).thenReturn(item);
+        when(wfi.getID()).thenReturn(1);
+    }
+
+    @After
+    public void tearDown() {
+        emailStatic.close();
+        i18nStatic.close();
+    }
+
+    private EPerson ePerson(String email) {
+        EPerson ePerson = mock(EPerson.class);
+        when(ePerson.getEmail()).thenReturn(email);
+        when(ePerson.getID()).thenReturn(UUID.randomUUID());
+        return ePerson;
+    }
+
+    @Test
+    public void rejectedAddressDoesNotBlockOtherRecipients() throws Exception {
+        Email rejected = mock(Email.class);
+        Email accepted = mock(Email.class);
+        doThrow(new SendFailedException("Invalid Addresses")).when(rejected).send();
+        emailStatic.when(() -> Email.getEmail(TEMPLATE_FILE)).thenReturn(rejected, accepted);
+
+        service.alertUsersOnTaskActivation(context, wfi, "submit_task",
+                List.of(ePerson("test1@example.org;test2@example.org"), ePerson("admin@example.com")),
+                "title");
+
+        verify(rejected).addRecipient("test1@example.org");
+        verify(accepted).addRecipient("admin@example.com");
+        verify(accepted).addArgument("title");
+        verify(accepted).send();
+    }
+
+    @Test
+    public void failureIsReportedWhenNoRecipientWasNotified() throws Exception {
+        Email rejected = mock(Email.class);
+        doThrow(new SendFailedException("Invalid Addresses")).when(rejected).send();
+        emailStatic.when(() -> Email.getEmail(TEMPLATE_FILE)).thenReturn(rejected);
+
+        assertThrows(SendFailedException.class, () -> service.alertUsersOnTaskActivation(context, wfi,
+                "submit_task", List.of(ePerson("test1@example.org;test2@example.org")), "title"));
+    }
+}
