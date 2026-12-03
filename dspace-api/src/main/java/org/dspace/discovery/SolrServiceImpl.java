@@ -113,9 +113,17 @@ public class SolrServiceImpl implements SearchService, IndexingService {
     public static final String SOLR_FIELD_SUFFIX_FACET_PREFIXES = "_prefix";
 
     /**
-     * The characters that "." in a regular expression never matches.
+     * Solr "local parameters" ("{!...}") and the magic fields "_query_" / "_val_" change how Solr
+     * parses a query (parser selection, nested queries). A user-supplied search query is meant to use
+     * the standard query syntax only, so these constructs are rejected rather than passed through.
+     * The magic fields only take effect as a field name (followed by ":"), so ordinary words that merely
+     * contain them (e.g. "cross_val_score") are still allowed. There is deliberately no boundary before
+     * the field name: the parser can start a new token directly after characters that look like part of
+     * a longer field name, so a field name that merely ends in a magic field name is rejected as well.
+     * U+3000 is listed because the parser skips it as whitespace, while "\s" does not match it.
      */
-    private static final Pattern LINE_TERMINATOR = Pattern.compile("[\\n\\r\\u0085\\u2028\\u2029]");
+    private static final Pattern SOLR_LOCAL_PARAMS =
+        Pattern.compile("\\{\\s*!|_(?:query|val)_[\\s\\u3000]*:", Pattern.CASE_INSENSITIVE);
 
     @Autowired
     protected ContentServiceFactory contentServiceFactory;
@@ -841,6 +849,51 @@ public class SolrServiceImpl implements SearchService, IndexingService {
         }
     }
 
+    /**
+     * Reject a user-supplied query that carries Solr local parameters ("{!...}") or a magic field
+     * ("_query_" / "_val_"), which would change how Solr parses the query. The check runs on both the
+     * raw query and a de-escaped copy, because the standard parser decodes "\\uXXXX" and backslash
+     * escapes before it resolves magic fields and nested queries.
+     *
+     * @param query the user-supplied query, may be {@code null}
+     * @throws IllegalArgumentException if the query carries local parameters or a magic field
+     */
+    public static void rejectSolrLocalParameters(String query) {
+        if (query != null
+                && (SOLR_LOCAL_PARAMS.matcher(query).find()
+                    || SOLR_LOCAL_PARAMS.matcher(decodeSolrEscapes(query)).find())) {
+            throw new IllegalArgumentException("Solr local parameters are not allowed in a search query");
+        }
+    }
+
+    /**
+     * Decode the escape mechanisms the Solr standard parser applies ("\\uXXXX" sequences and backslash
+     * escapes), used only to decide whether to reject a query; the query sent to Solr is untouched.
+     */
+    private static String decodeSolrEscapes(String query) {
+        StringBuilder out = new StringBuilder(query.length());
+        for (int i = 0; i < query.length(); i++) {
+            char c = query.charAt(i);
+            if (c != '\\' || i + 1 >= query.length()) {
+                out.append(c);
+                continue;
+            }
+            char next = query.charAt(i + 1);
+            if (next == 'u' && i + 6 <= query.length()) {
+                try {
+                    out.append((char) Integer.parseInt(query.substring(i + 2, i + 6), 16));
+                    i += 5;
+                    continue;
+                } catch (NumberFormatException e) {
+                    // Not a valid "\\uXXXX": fall through and simply drop the backslash.
+                }
+            }
+            out.append(next);
+            i++;
+        }
+        return out.toString();
+    }
+
     protected SolrQuery resolveToSolrQuery(Context context, DiscoverQuery discoveryQuery)
         throws SearchServiceException {
         SolrQuery solrQuery = new SolrQuery();
@@ -848,6 +901,8 @@ public class SolrServiceImpl implements SearchService, IndexingService {
         String query = "*:*";
         if (discoveryQuery.getQuery() != null) {
             query = discoveryQuery.getQuery();
+            // Defense in depth for callers that do not go through DiscoverQueryBuilder (e.g. OpenSearch).
+            rejectSolrLocalParameters(query);
         }
 
         solrQuery.setQuery(query);
@@ -1353,19 +1408,51 @@ public class SolrServiceImpl implements SearchService, IndexingService {
     }
 
     /**
-     * Determine whether a filter value is a Solr range query, i.e. <code>[x TO y]</code>.
+     * Determine whether a filter value is a single, well-formed Solr range query,
+     * i.e. <code>[x TO y]</code>, so that it can be passed through without escaping.
      * <p>
      * This replaces the regular expression <code>\[.*TO.*\]</code>, whose two unbounded
      * wildcards around the literal <code>TO</code> allowed a crafted filter value to drive
-     * matching into quadratic time (CodeQL <code>java/polynomial-redos</code>). The three
-     * conditions below accept exactly the same values in linear time.
+     * matching into quadratic time (CodeQL <code>java/polynomial-redos</code>). The check below
+     * runs in linear time and, unlike the old regexp, requires exactly one <code>TO</code>
+     * separator with two bounds that carry no query-syntax characters, so a value that only
+     * looks like a range (e.g. <code>[a TO b] ... [c TO d]</code>) is escaped as an ordinary value.
      *
      * @param value the filter value to inspect
-     * @return true if the value is shaped like a range query and must not be escaped
+     * @return true if the value is a single range query and must not be escaped
      */
     protected static boolean isRangeQuery(String value) {
-        return value.startsWith("[") && value.endsWith("]") && value.contains("TO")
-            && !LINE_TERMINATOR.matcher(value).find();
+        if (value.length() < 5 || value.charAt(0) != '[' || value.charAt(value.length() - 1) != ']') {
+            return false;
+        }
+        String inner = value.substring(1, value.length() - 1);
+        int separator = inner.indexOf(" TO ");
+        if (separator < 0 || inner.indexOf(" TO ", separator + 1) >= 0) {
+            return false;
+        }
+        return isRangeBound(inner.substring(0, separator)) && isRangeBound(inner.substring(separator + 4));
+    }
+
+    /**
+     * A range bound is non-empty and free of characters that carry query syntax, whitespace, control
+     * characters, or a backslash, so that passing it through unescaped cannot change how Solr parses
+     * the surrounding query. Control characters are rejected as well so that a line terminator such as
+     * U+0085, which {@link Character#isWhitespace(char)} does not classify as whitespace, cannot slip
+     * through. The backslash is rejected because the standard parser decodes "\\uXXXX" and backslash
+     * escapes, so an escaped bound could otherwise be decoded back into query syntax.
+     */
+    private static boolean isRangeBound(String bound) {
+        if (bound.isEmpty()) {
+            return false;
+        }
+        for (int i = 0; i < bound.length(); i++) {
+            char c = bound.charAt(i);
+            if (c == '[' || c == ']' || c == '{' || c == '}' || c == '"' || c == '\\'
+                    || Character.isWhitespace(c) || Character.isISOControl(c)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override
