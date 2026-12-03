@@ -15,6 +15,7 @@ import java.util.TimeZone;
 
 import jakarta.annotation.PostConstruct;
 import jakarta.servlet.Filter;
+import org.apache.catalina.filters.RemoteIpFilter;
 import org.dspace.app.ldn.LDNQueueExtractor;
 import org.dspace.app.ldn.LDNQueueTimeoutChecker;
 import org.dspace.app.rest.filter.DSpaceRequestContextFilter;
@@ -26,11 +27,14 @@ import org.dspace.app.sitemap.GenerateSitemaps;
 import org.dspace.app.solrdatabaseresync.SolrDatabaseResyncCli;
 import org.dspace.app.util.DSpaceContextListener;
 import org.dspace.google.GoogleAsyncEventListener;
+import org.dspace.services.ConfigurationService;
+import org.dspace.services.factory.DSpaceServicesFactory;
 import org.dspace.utils.servlet.DSpaceWebappServletFilter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.hateoas.server.LinkRelationProvider;
 import org.springframework.lang.NonNull;
@@ -150,6 +154,40 @@ public class WebApplication {
     @Order(3)
     protected Filter dspaceApiLoggingRequest() {
         return new DSpaceAPIRequestLoggingFilter();
+    }
+
+    /**
+     * Default set of reverse-proxy addresses (as a regular expression) whose X-Forwarded-* headers are
+     * trusted by {@link #remoteIpFilter()}. Matches loopback and the standard private ranges. Override
+     * per deployment via the "proxies.trusted.internal-proxies" configuration, set to your proxy / UI
+     * addresses.
+     */
+    private static final String DEFAULT_INTERNAL_PROXIES =
+        "10\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|192\\.168\\.\\d{1,3}\\.\\d{1,3}|169\\.254\\.\\d{1,3}\\.\\d{1,3}"
+            + "|127\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|172\\.(1[6-9]|2\\d|3[0-1])\\.\\d{1,3}\\.\\d{1,3}"
+            + "|0:0:0:0:0:0:0:1|::1";
+
+    /**
+     * Resolve the originating client address, scheme and host from the reverse proxy's X-Forwarded-*
+     * headers, but only when the request arrives from a configured proxy address
+     * ("proxies.trusted.internal-proxies"). Registered with the highest precedence so the resolved
+     * values are available to every downstream filter and controller (request.getRemoteAddr(), link
+     * generation, authentication, statistics). Used together with server.forward-headers-strategy=NONE.
+     *
+     * @return the configured RemoteIpFilter
+     */
+    @Bean
+    @Order(Ordered.HIGHEST_PRECEDENCE)
+    protected Filter remoteIpFilter() {
+        ConfigurationService configurationService = DSpaceServicesFactory.getInstance().getConfigurationService();
+        RemoteIpFilter remoteIpFilter = new RemoteIpFilter();
+        remoteIpFilter.setInternalProxies(
+            configurationService.getProperty("proxies.trusted.internal-proxies", DEFAULT_INTERNAL_PROXIES));
+        remoteIpFilter.setRemoteIpHeader("x-forwarded-for");
+        remoteIpFilter.setProtocolHeader("x-forwarded-proto");
+        remoteIpFilter.setPortHeader("x-forwarded-port");
+        remoteIpFilter.setHostHeader("x-forwarded-host");
+        return remoteIpFilter;
     }
 
     @Bean
