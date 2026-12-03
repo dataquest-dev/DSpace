@@ -179,9 +179,7 @@ public class WebApplication {
      *
      * @return the configured RemoteIpFilter
      */
-    @Bean
-    @Order(Ordered.HIGHEST_PRECEDENCE)
-    protected Filter remoteIpFilter() {
+    private Filter remoteIpFilter() {
         String trustedProxies = clientInfoService.getTrustedProxiesRegex();
         RemoteIpFilter remoteIpFilter = new RemoteIpFilter();
         // A null pattern makes the filter trust no address at all
@@ -196,8 +194,9 @@ public class WebApplication {
     /**
      * Register {@link #remoteIpFilter()} in the servlet container ahead of every other filter, including the
      * Spring Security filter chain, so that authentication, CSRF cookies and links see the resolved client
-     * address, scheme and host. An explicit registration is required because Spring Boot does not apply an
-     * {@code @Order} annotation on a {@code @Bean} method when it registers a plain Filter bean.
+     * address, scheme and host. The filter is registered only here (it is not a bean of its own), because
+     * Spring Boot does not apply an {@code @Order} annotation on a {@code @Bean} method when it registers a
+     * plain Filter bean.
      *
      * @return the registration of the RemoteIpFilter
      */
