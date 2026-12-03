@@ -10,6 +10,7 @@ package org.dspace.app.rest;
 import java.io.IOException;
 import java.sql.SQLException;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.TimeZone;
 
@@ -26,6 +27,7 @@ import org.dspace.app.rest.utils.DSpaceAPIRequestLoggingFilter;
 import org.dspace.app.sitemap.GenerateSitemaps;
 import org.dspace.app.solrdatabaseresync.SolrDatabaseResyncCli;
 import org.dspace.app.util.DSpaceContextListener;
+import org.dspace.core.Utils;
 import org.dspace.google.GoogleAsyncEventListener;
 import org.dspace.services.ConfigurationService;
 import org.dspace.services.factory.DSpaceServicesFactory;
@@ -157,20 +159,22 @@ public class WebApplication {
     }
 
     /**
-     * Default set of reverse-proxy addresses (as a regular expression) whose X-Forwarded-* headers are
-     * trusted by {@link #remoteIpFilter()}. Conservative by default: only loopback is trusted, matching
-     * the default of "proxies.trusted.ipranges". Set "proxies.trusted.internal-proxies" to your proxy /
-     * SSR addresses so the originating client is resolved when the request comes through a proxy.
+     * Reverse-proxy addresses always trusted by {@link #remoteIpFilter()}: the IPv4 and IPv6 loopback.
+     * The rest of the trusted set is derived from the existing "proxies.trusted.*" configuration, so the
+     * filter and {@link org.dspace.service.ClientInfoService} share a single trusted-proxy source.
      */
-    private static final String DEFAULT_INTERNAL_PROXIES =
+    private static final String LOOPBACK_PROXIES =
         "127\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|0:0:0:0:0:0:0:1|::1";
 
     /**
      * Resolve the originating client address, scheme and host from the reverse proxy's X-Forwarded-*
-     * headers, but only when the request arrives from a configured proxy address
-     * ("proxies.trusted.internal-proxies"). Registered with the highest precedence so the resolved
-     * values are available to every downstream filter and controller (request.getRemoteAddr(), link
-     * generation, authentication, statistics). Used together with server.forward-headers-strategy=NONE.
+     * headers, but only when the request arrives from a trusted proxy. The trusted proxies come from the
+     * same configuration DSpace already uses for forwarded headers (loopback, "proxies.trusted.ipranges",
+     * and the UI/SSR address when "proxies.trusted.include_ui_ip" is set), so this filter and
+     * {@link org.dspace.service.ClientInfoService} agree on which proxies to trust. Registered with the
+     * highest precedence, so the resolved values are available to every downstream filter and controller
+     * (request.getRemoteAddr(), link generation, authentication, statistics). Used together with
+     * server.forward-headers-strategy=NONE.
      *
      * @return the configured RemoteIpFilter
      */
@@ -179,13 +183,71 @@ public class WebApplication {
     protected Filter remoteIpFilter() {
         ConfigurationService configurationService = DSpaceServicesFactory.getInstance().getConfigurationService();
         RemoteIpFilter remoteIpFilter = new RemoteIpFilter();
-        remoteIpFilter.setInternalProxies(
-            configurationService.getProperty("proxies.trusted.internal-proxies", DEFAULT_INTERNAL_PROXIES));
+        remoteIpFilter.setInternalProxies(trustedProxiesRegex(configurationService));
         remoteIpFilter.setRemoteIpHeader("x-forwarded-for");
         remoteIpFilter.setProtocolHeader("x-forwarded-proto");
         remoteIpFilter.setPortHeader("x-forwarded-port");
         remoteIpFilter.setHostHeader("x-forwarded-host");
         return remoteIpFilter;
+    }
+
+    /**
+     * Build the RemoteIpFilter "internalProxies" regex from the existing trusted-proxy configuration, so it
+     * matches {@link org.dspace.service.ClientInfoService}: loopback, every "proxies.trusted.ipranges"
+     * entry, and (when "proxies.trusted.include_ui_ip" is true, the default) the IP address(es) of
+     * "dspace.ui.url".
+     */
+    private String trustedProxiesRegex(ConfigurationService configurationService) {
+        List<String> patterns = new ArrayList<>();
+        patterns.add(LOOPBACK_PROXIES);
+        String[] ranges = configurationService.getArrayProperty("proxies.trusted.ipranges");
+        if (ranges != null) {
+            for (String range : ranges) {
+                String pattern = ipRangeToRegex(range);
+                if (pattern != null) {
+                    patterns.add(pattern);
+                }
+            }
+        }
+        if (configurationService.getBooleanProperty("proxies.trusted.include_ui_ip", true)) {
+            String[] uiIps = Utils.getIPAddresses(configurationService.getProperty("dspace.ui.url"));
+            if (uiIps != null) {
+                for (String uiIp : uiIps) {
+                    patterns.add(uiIp.replace(".", "\\."));
+                }
+            }
+        }
+        return String.join("|", patterns);
+    }
+
+    /**
+     * Convert a "proxies.trusted.ipranges" entry to a regex fragment. Supports a full IPv4 address and a
+     * dotted 1-to-3 octet prefix (an implicit /8, /16 or /24, as in DSpace's IPTable). Returns null for
+     * anything else (empty, CIDR, hyphenated range or IPv6), which the caller skips.
+     */
+    private String ipRangeToRegex(String range) {
+        String value = range == null ? "" : range.trim();
+        if (value.isEmpty() || value.contains("/") || value.contains("-") || value.contains(":")) {
+            return null;
+        }
+        String[] octets = value.split("\\.");
+        if (octets.length < 1 || octets.length > 4) {
+            return null;
+        }
+        StringBuilder regex = new StringBuilder();
+        for (int i = 0; i < octets.length; i++) {
+            if (!octets[i].matches("\\d{1,3}")) {
+                return null;
+            }
+            if (i > 0) {
+                regex.append("\\.");
+            }
+            regex.append(octets[i]);
+        }
+        for (int i = octets.length; i < 4; i++) {
+            regex.append("\\.\\d{1,3}");
+        }
+        return regex.toString();
     }
 
     @Bean
