@@ -230,6 +230,17 @@ public class OpenSearchControllerIT extends AbstractControllerIntegrationTest {
     }
 
     @Test
+    public void solrLocalParamsInQueryTest() throws Exception {
+        // Solr local parameters and magic fields are not part of the supported query syntax
+        getClient().perform(get("/opensearch/search")
+                                .param("query", "{!lucene}*:*"))
+                   .andExpect(status().isBadRequest());
+        getClient().perform(get("/opensearch/search")
+                                .param("query", "test OR _query_:\"{!lucene}*:*\""))
+                   .andExpect(status().isBadRequest());
+    }
+
+    @Test
     public void serviceDocumentTest() throws Exception {
         //When we call the root endpoint
         getClient().perform(get("/opensearch/service"))

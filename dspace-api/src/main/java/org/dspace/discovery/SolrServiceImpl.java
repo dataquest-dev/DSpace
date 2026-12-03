@@ -116,9 +116,11 @@ public class SolrServiceImpl implements SearchService, IndexingService {
      * Solr "local parameters" ("{!...}") and the magic fields "_query_" / "_val_" change how Solr
      * parses a query (parser selection, nested queries). A user-supplied search query is meant to use
      * the standard query syntax only, so these constructs are rejected rather than passed through.
+     * The magic fields only take effect as a field name (followed by ":"), so ordinary words that merely
+     * contain them (e.g. "cross_val_score") are still allowed.
      */
     private static final Pattern SOLR_LOCAL_PARAMS =
-        Pattern.compile("\\{\\s*!|_query_|_val_", Pattern.CASE_INSENSITIVE);
+        Pattern.compile("\\{\\s*!|_(?:query|val)_\\s*:", Pattern.CASE_INSENSITIVE);
 
     @Autowired
     protected ContentServiceFactory contentServiceFactory;

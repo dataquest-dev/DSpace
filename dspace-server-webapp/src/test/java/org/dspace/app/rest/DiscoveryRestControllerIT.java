@@ -6929,7 +6929,7 @@ public class DiscoveryRestControllerIT extends AbstractControllerIntegrationTest
         ItemBuilder.createItem(context, col).withTitle("Local params test").withIssueDate("2010-10-17").build();
         context.restoreAuthSystemState();
 
-        String join = "{!join from=id to=search.resourceid fromIndex=statistics}statistics_type:view";
+        String join = "{!join from=search.resourceid to=search.resourceid fromIndex=search}*:*";
 
         getClient().perform(get("/api/discover/search/objects").param("query", join))
                    .andExpect(status().isBadRequest());
@@ -6941,11 +6941,15 @@ public class DiscoveryRestControllerIT extends AbstractControllerIntegrationTest
                    .andExpect(status().isBadRequest());
         // the standard parser de-escapes before resolving magic fields, so escaped forms are rejected too
         getClient().perform(get("/api/discover/search/objects")
-                        .param("query", "\\_query\\_:\"\\{\\!join fromIndex=statistics}statistics_type:view\""))
+                        .param("query", "\\_query\\_:\"\\{\\!join fromIndex=search}*:*\""))
                    .andExpect(status().isBadRequest());
         getClient().perform(get("/api/discover/search/objects")
                         .param("query", "\\u005Fquery\\u005F:\"x\""))
                    .andExpect(status().isBadRequest());
+
+        // words that merely contain a magic field name are ordinary search terms
+        getClient().perform(get("/api/discover/search/objects").param("query", "cross_val_score my_query_tool"))
+                   .andExpect(status().isOk());
 
         getClient().perform(get("/api/discover/search/objects").param("query", "Local"))
                    .andExpect(status().isOk())
