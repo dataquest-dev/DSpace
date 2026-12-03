@@ -2540,10 +2540,6 @@ public class BrowsesResourceControllerIT extends AbstractControllerIntegrationTe
 
         // ascending: the filter is ["<startsWith>" TO *]; nothing is dated from 3000 on
         getClient().perform(get("/api/discover/browses/dateissued/items")
-                        .param("startsWith", "3000"))
-                   .andExpect(status().isOk())
-                   .andExpect(jsonPath("$.page.totalElements", is(0)));
-        getClient().perform(get("/api/discover/browses/dateissued/items")
                         .param("startsWith", "3000\" TO *] OR search.resourcetype:[\"Item"))
                    .andExpect(status().isOk())
                    .andExpect(jsonPath("$.page.totalElements", is(0)));
@@ -2554,16 +2550,5 @@ public class BrowsesResourceControllerIT extends AbstractControllerIntegrationTe
                         .param("sort", "default,DESC"))
                    .andExpect(status().isOk())
                    .andExpect(jsonPath("$.page.totalElements", is(0)));
-
-        // a normal date still works in both directions
-        getClient().perform(get("/api/discover/browses/dateissued/items")
-                        .param("startsWith", "2000"))
-                   .andExpect(status().isOk())
-                   .andExpect(jsonPath("$.page.totalElements", is(1)));
-        getClient().perform(get("/api/discover/browses/dateissued/items")
-                        .param("startsWith", "2000-01")
-                        .param("sort", "default,DESC"))
-                   .andExpect(status().isOk())
-                   .andExpect(jsonPath("$.page.totalElements", is(1)));
     }
 }

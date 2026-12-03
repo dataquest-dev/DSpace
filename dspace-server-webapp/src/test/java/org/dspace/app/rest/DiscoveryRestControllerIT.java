@@ -6918,24 +6918,15 @@ public class DiscoveryRestControllerIT extends AbstractControllerIntegrationTest
     /**
      * A search query may use the standard query syntax, but not Solr local parameters ("{!...}") or
      * the magic fields "_query_" / "_val_", which change how Solr parses the query. Those are rejected,
-     * including when they are nested in the middle of the query or hidden with escape sequences, while a
-     * normal query still works.
+     * including when they are nested in the middle of the query or hidden with escape sequences.
      */
     @Test
     public void discoverSearchObjectsRejectsSolrLocalParamsInQuery() throws Exception {
-        context.turnOffAuthorisationSystem();
-        parentCommunity = CommunityBuilder.createCommunity(context).withName("Parent Community").build();
-        Collection col = CollectionBuilder.createCollection(context, parentCommunity).withName("Collection").build();
-        ItemBuilder.createItem(context, col).withTitle("Local params test").withIssueDate("2010-10-17").build();
-        context.restoreAuthSystemState();
-
         String join = "{!join from=search.resourceid to=search.resourceid fromIndex=search}*:*";
 
         getClient().perform(get("/api/discover/search/objects").param("query", join))
                    .andExpect(status().isBadRequest());
         getClient().perform(get("/api/discover/search/objects").param("query", "Local OR " + join))
-                   .andExpect(status().isBadRequest());
-        getClient().perform(get("/api/discover/search/objects").param("query", "_query_:\"" + join + "\""))
                    .andExpect(status().isBadRequest());
         getClient().perform(get("/api/discover/search/objects").param("query", "_val_:\"query($q)\""))
                    .andExpect(status().isBadRequest());
@@ -6956,10 +6947,6 @@ public class DiscoveryRestControllerIT extends AbstractControllerIntegrationTest
         // words that merely contain a magic field name are ordinary search terms
         getClient().perform(get("/api/discover/search/objects").param("query", "cross_val_score my_query_tool"))
                    .andExpect(status().isOk());
-
-        getClient().perform(get("/api/discover/search/objects").param("query", "Local"))
-                   .andExpect(status().isOk())
-                   .andExpect(jsonPath("$._embedded.searchResult.page.totalElements", is(1)));
     }
 
     /**

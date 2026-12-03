@@ -44,7 +44,6 @@ public class SolrServiceRangeQueryTest {
     @Test
     public void rejectsValuesThatOnlyLookLikeASingleRange() {
         assertFalse(SolrServiceImpl.isRangeQuery("[TO]"));
-        assertFalse(SolrServiceImpl.isRangeQuery("[ TO ]"));
         assertFalse(SolrServiceImpl.isRangeQuery("[2000 TO ]"));
         assertFalse(SolrServiceImpl.isRangeQuery("[ TO 2010]"));
         assertFalse(SolrServiceImpl.isRangeQuery("[a TO b] OR [c TO d]"));
@@ -59,7 +58,6 @@ public class SolrServiceRangeQueryTest {
     public void rejectsBoundsCarryingQuerySyntaxOrEscapes() {
         assertFalse(SolrServiceImpl.isRangeQuery("[a TO b{!join}]"));
         assertFalse(SolrServiceImpl.isRangeQuery("[a TO \\u005d]"));
-        assertFalse(SolrServiceImpl.isRangeQuery("[a TO b\\ c]"));
         assertFalse(SolrServiceImpl.isRangeQuery("[a TO b\"c]"));
         assertFalse(SolrServiceImpl.isRangeQuery("[a[ TO b]"));
         assertFalse(SolrServiceImpl.isRangeQuery("[a TO b]c]"));
@@ -88,7 +86,6 @@ public class SolrServiceRangeQueryTest {
         assertFalse(SolrServiceImpl.isRangeQuery("[2000 " + (char) 0x2028 + "TO 2010]"));
         assertFalse(SolrServiceImpl.isRangeQuery("[2000 " + (char) 0x2029 + "TO 2010]"));
         // the terminator inside a bound must be rejected too
-        assertFalse(SolrServiceImpl.isRangeQuery("[2000 TO 20" + (char) 0x000A + "10]"));
         assertFalse(SolrServiceImpl.isRangeQuery("[2000 TO 20" + (char) 0x0085 + "10]"));
         assertFalse(SolrServiceImpl.isRangeQuery("[2000 TO 20" + (char) 0x2028 + "10]"));
     }

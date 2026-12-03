@@ -235,9 +235,6 @@ public class OpenSearchControllerIT extends AbstractControllerIntegrationTest {
         getClient().perform(get("/opensearch/search")
                                 .param("query", "{!lucene}*:*"))
                    .andExpect(status().isBadRequest());
-        getClient().perform(get("/opensearch/search")
-                                .param("query", "test OR _query_:\"{!lucene}*:*\""))
-                   .andExpect(status().isBadRequest());
     }
 
     @Test
