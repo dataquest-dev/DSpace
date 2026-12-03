@@ -87,17 +87,43 @@ public class ExportEventProcessorIT extends AbstractIntegrationTestWithDatabase 
 
         ExportEventProcessor exportEventProcessor = new ItemEventProcessor(context, request, item);
 
-        when(request.getRemoteAddr()).thenReturn("test-client-ip");
+        when(request.getRemoteAddr()).thenReturn("192.0.2.1");
         when(request.getHeader("USER-AGENT")).thenReturn("test-user-agent");
         when(request.getHeader("referer")).thenReturn("test-referer");
 
         String result = exportEventProcessor.getBaseParameters(item);
-        String expected = "url_ver=Z39.88-2004&req_id=test-client-ip&req_dat=test-user-agent&rft.artnum=" +
+        String expected = "url_ver=Z39.88-2004&req_id=192.0.2.1&req_dat=test-user-agent&rft.artnum=" +
                 "oai%3Alocalhost%3A" + encodedHandle + "&rfr_dat=test-referer&rfr_id=localhost&url_tim=";
 
         assertThat(result, startsWith(expected));
 
 
+    }
+
+    @Test
+    /**
+     * Test that getBaseParameters only uses the X-Forwarded-For header when it is sent by a trusted proxy
+     */
+    public void testGetBaseParametersXForwardedFor() throws UnsupportedEncodingException {
+        context.turnOffAuthorisationSystem();
+        Community community = CommunityBuilder.createCommunity(context).build();
+        Collection collection = CollectionBuilder.createCollection(context, community).build();
+        Item item = ItemBuilder.createItem(context, collection).build();
+        context.restoreAuthSystemState();
+
+        ExportEventProcessor exportEventProcessor = new ItemEventProcessor(context, request, item);
+
+        String expected = "url_ver=Z39.88-2004&req_id=198.51.100.7&";
+
+        // Request that does not come from a trusted proxy: the header is ignored
+        when(request.getRemoteAddr()).thenReturn("198.51.100.7");
+        when(request.getHeader("X-Forwarded-For")).thenReturn("203.0.113.77");
+        assertThat(exportEventProcessor.getBaseParameters(item), startsWith(expected));
+
+        // Request from a trusted proxy (localhost): the address the proxy added is used
+        when(request.getRemoteAddr()).thenReturn("127.0.0.1");
+        when(request.getHeader("X-Forwarded-For")).thenReturn("203.0.113.77, 198.51.100.7");
+        assertThat(exportEventProcessor.getBaseParameters(item), startsWith(expected));
     }
 
     @Test

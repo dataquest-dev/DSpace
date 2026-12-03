@@ -91,6 +91,11 @@ public class AnonymousAdditionalAuthorizationFilterIT extends AbstractController
                                 .header("X-Forwarded-For", "5.5.5.5"))
                    .andExpect(status().isOk());
 
+        // Test that the X-Forwarded-For header is not used when the request does not come from a trusted proxy
+        getClient().perform(get("/api/core/items/" + staffAccessItem1.getID()).with(ip("198.51.100.7"))
+                                .header("X-Forwarded-For", "5.5.5.5"))
+                   .andExpect(status().isUnauthorized());
+
         // Test that we can't access the item using the IP that's configured for the Students group
         getClient().perform(get("/api/core/items/" + staffAccessItem1.getID()).with(ip("6.6.6.6")))
                    .andExpect(status().isUnauthorized());

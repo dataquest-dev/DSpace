@@ -33,6 +33,7 @@ import org.dspace.services.ConfigurationService;
 import org.dspace.services.factory.DSpaceServicesFactory;
 import org.dspace.utils.servlet.DSpaceWebappServletFilter;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -172,9 +173,9 @@ public class WebApplication {
      * same configuration DSpace already uses for forwarded headers (loopback, "proxies.trusted.ipranges",
      * and the UI/SSR address when "proxies.trusted.include_ui_ip" is set), so this filter and
      * {@link org.dspace.service.ClientInfoService} agree on which proxies to trust. Registered with the
-     * highest precedence, so the resolved values are available to every downstream filter and controller
-     * (request.getRemoteAddr(), link generation, authentication, statistics). Used together with
-     * server.forward-headers-strategy=NONE.
+     * highest precedence (see {@link #remoteIpFilterRegistration()}), so the resolved values are available
+     * to every downstream filter and controller (request.getRemoteAddr(), link generation, authentication,
+     * statistics). Used together with server.forward-headers-strategy=NONE.
      *
      * @return the configured RemoteIpFilter
      */
@@ -248,6 +249,21 @@ public class WebApplication {
             regex.append("\\.\\d{1,3}");
         }
         return regex.toString();
+    }
+
+    /**
+     * Register {@link #remoteIpFilter()} in the servlet container ahead of every other filter, including the
+     * Spring Security filter chain, so that authentication, CSRF cookies and links see the resolved client
+     * address, scheme and host. An explicit registration is required because Spring Boot does not apply an
+     * {@code @Order} annotation on a {@code @Bean} method when it registers a plain Filter bean.
+     *
+     * @return the registration of the RemoteIpFilter
+     */
+    @Bean
+    protected FilterRegistrationBean<Filter> remoteIpFilterRegistration() {
+        FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>(remoteIpFilter());
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
+        return registration;
     }
 
     @Bean
