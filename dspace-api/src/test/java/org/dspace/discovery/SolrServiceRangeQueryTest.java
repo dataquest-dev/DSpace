@@ -25,7 +25,6 @@ public class SolrServiceRangeQueryTest {
         assertTrue(SolrServiceImpl.isRangeQuery("[2000 TO 2010]"));
         assertTrue(SolrServiceImpl.isRangeQuery("[* TO *]"));
         assertTrue(SolrServiceImpl.isRangeQuery("[2000-01-01T00:00:00Z TO NOW]"));
-        assertTrue(SolrServiceImpl.isRangeQuery("[TO]"));
     }
 
     @Test
@@ -35,6 +34,32 @@ public class SolrServiceRangeQueryTest {
         assertFalse(SolrServiceImpl.isRangeQuery("2000 TO 2010"));
         assertFalse(SolrServiceImpl.isRangeQuery("[2000 TO 2010"));
         assertFalse(SolrServiceImpl.isRangeQuery("2000 TO 2010]"));
+    }
+
+    /**
+     * Only a single range with two non-empty bounds is passed through unescaped. A value that just
+     * looks like a range - no separator, an empty bound, or more than one " TO " - is treated as an
+     * ordinary value and escaped.
+     */
+    @Test
+    public void rejectsValuesThatOnlyLookLikeASingleRange() {
+        assertFalse(SolrServiceImpl.isRangeQuery("[TO]"));
+        assertFalse(SolrServiceImpl.isRangeQuery("[ TO ]"));
+        assertFalse(SolrServiceImpl.isRangeQuery("[2000 TO ]"));
+        assertFalse(SolrServiceImpl.isRangeQuery("[ TO 2010]"));
+        assertFalse(SolrServiceImpl.isRangeQuery("[a TO b] OR [c TO d]"));
+    }
+
+    /**
+     * A bound may not carry characters that the standard parser would treat as query syntax, nor a
+     * backslash: the parser decodes backslash and "\\uXXXX" escapes, so an escaped bound could
+     * otherwise be decoded back into syntax after this check.
+     */
+    @Test
+    public void rejectsBoundsCarryingQuerySyntaxOrEscapes() {
+        assertFalse(SolrServiceImpl.isRangeQuery("[a TO b{!join}]"));
+        assertFalse(SolrServiceImpl.isRangeQuery("[a TO \\u005d]"));
+        assertFalse(SolrServiceImpl.isRangeQuery("[a TO b\\ c]"));
     }
 
     /**

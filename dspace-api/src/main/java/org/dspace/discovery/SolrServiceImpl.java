@@ -1429,8 +1429,10 @@ public class SolrServiceImpl implements SearchService, IndexingService {
     }
 
     /**
-     * A range bound is non-empty and free of characters that carry query syntax or whitespace,
-     * so that passing it through unescaped cannot change how Solr parses the surrounding query.
+     * A range bound is non-empty and free of characters that carry query syntax, whitespace, or a
+     * backslash, so that passing it through unescaped cannot change how Solr parses the surrounding
+     * query. The backslash is rejected because the standard parser decodes "\\uXXXX" and backslash
+     * escapes, so an escaped bound could otherwise be decoded back into query syntax.
      */
     private static boolean isRangeBound(String bound) {
         if (bound.isEmpty()) {
@@ -1438,7 +1440,8 @@ public class SolrServiceImpl implements SearchService, IndexingService {
         }
         for (int i = 0; i < bound.length(); i++) {
             char c = bound.charAt(i);
-            if (c == '[' || c == ']' || c == '{' || c == '}' || c == '"' || Character.isWhitespace(c)) {
+            if (c == '[' || c == ']' || c == '{' || c == '}' || c == '"' || c == '\\'
+                    || Character.isWhitespace(c)) {
                 return false;
             }
         }
