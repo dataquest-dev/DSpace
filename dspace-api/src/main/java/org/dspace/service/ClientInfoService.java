@@ -43,4 +43,12 @@ public interface ClientInfoService {
      */
     boolean isRequestFromTrustedProxy(String ipAddress);
 
+    /**
+     * Get the trusted proxies as a regular expression, for components that are configured with a pattern of
+     * addresses. When "useProxies" is enabled, the expression matches an IPv4 address exactly when
+     * {@link #isRequestFromTrustedProxy(String)} is true for it.
+     * @return the regular expression, or null if no proxy is trusted (e.g. because "useProxies" is disabled)
+     */
+    String getTrustedProxiesRegex();
+
 }

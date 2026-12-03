@@ -15,6 +15,7 @@ import java.util.TimeZone;
 
 import jakarta.annotation.PostConstruct;
 import jakarta.servlet.Filter;
+import org.apache.catalina.filters.RemoteIpFilter;
 import org.dspace.app.ldn.LDNQueueExtractor;
 import org.dspace.app.ldn.LDNQueueTimeoutChecker;
 import org.dspace.app.rest.filter.DSpaceRequestContextFilter;
@@ -26,11 +27,14 @@ import org.dspace.app.sitemap.GenerateSitemaps;
 import org.dspace.app.solrdatabaseresync.SolrDatabaseResyncCli;
 import org.dspace.app.util.DSpaceContextListener;
 import org.dspace.google.GoogleAsyncEventListener;
+import org.dspace.service.ClientInfoService;
 import org.dspace.utils.servlet.DSpaceWebappServletFilter;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.hateoas.server.LinkRelationProvider;
 import org.springframework.lang.NonNull;
@@ -71,6 +75,9 @@ public class WebApplication {
 
     @Autowired
     private GoogleAsyncEventListener googleAsyncEventListener;
+
+    @Autowired
+    private ClientInfoService clientInfoService;
 
     @Scheduled(cron = "${sitemap.cron:-}")
     public void generateSitemap() throws IOException, SQLException {
@@ -150,6 +157,54 @@ public class WebApplication {
     @Order(3)
     protected Filter dspaceApiLoggingRequest() {
         return new DSpaceAPIRequestLoggingFilter();
+    }
+
+    /**
+     * Loopback addresses trusted by {@link #remoteIpFilter()} in addition to the trusted proxies of
+     * {@link ClientInfoService} (which include 127.0.0.1): the rest of the IPv4 loopback
+     * range and the IPv6 loopback address, which a proxy on the same host may connect from.
+     */
+    private static final String LOOPBACK_PROXIES =
+        "127\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|0:0:0:0:0:0:0:1|::1";
+
+    /**
+     * Resolve the originating client address, scheme and host from the reverse proxy's X-Forwarded-*
+     * headers, but only when the request arrives from a trusted proxy. The trusted proxies are those of
+     * {@link ClientInfoService} ("proxies.trusted.ipranges", localhost and the UI/SSR
+     * address when "proxies.trusted.include_ui_ip" is set), so this filter and ClientInfoService agree on
+     * which proxies to trust. When "useProxies" is disabled no proxy is trusted and the forwarded headers are
+     * ignored. Registered with the highest precedence (see {@link #remoteIpFilterRegistration()}), so the
+     * resolved values are available to every downstream filter and controller (request.getRemoteAddr(), link
+     * generation, authentication, statistics). Used together with server.forward-headers-strategy=NONE.
+     *
+     * @return the configured RemoteIpFilter
+     */
+    private Filter remoteIpFilter() {
+        String trustedProxies = clientInfoService.getTrustedProxiesRegex();
+        RemoteIpFilter remoteIpFilter = new RemoteIpFilter();
+        // A null pattern makes the filter trust no address at all
+        remoteIpFilter.setInternalProxies(trustedProxies == null ? null : LOOPBACK_PROXIES + "|" + trustedProxies);
+        remoteIpFilter.setRemoteIpHeader("x-forwarded-for");
+        remoteIpFilter.setProtocolHeader("x-forwarded-proto");
+        remoteIpFilter.setPortHeader("x-forwarded-port");
+        remoteIpFilter.setHostHeader("x-forwarded-host");
+        return remoteIpFilter;
+    }
+
+    /**
+     * Register {@link #remoteIpFilter()} in the servlet container ahead of every other filter, including the
+     * Spring Security filter chain, so that authentication, CSRF cookies and links see the resolved client
+     * address, scheme and host. The filter is registered only here (it is not a bean of its own), because
+     * Spring Boot does not apply an {@code @Order} annotation on a {@code @Bean} method when it registers a
+     * plain Filter bean.
+     *
+     * @return the registration of the RemoteIpFilter
+     */
+    @Bean
+    protected FilterRegistrationBean<Filter> remoteIpFilterRegistration() {
+        FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>(remoteIpFilter());
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
+        return registration;
     }
 
     @Bean

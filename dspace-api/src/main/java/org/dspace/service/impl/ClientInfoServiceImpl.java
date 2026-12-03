@@ -174,6 +174,14 @@ public class ClientInfoServiceImpl implements ClientInfoService {
         }
     }
 
+    @Override
+    public String getTrustedProxiesRegex() {
+        if (!isUseProxiesEnabled() || trustedProxies == null) {
+            return null;
+        }
+        return trustedProxies.toRegex();
+    }
+
     /**
      * Get the first X-FORWARDED-FOR header value which does not match the IP or another proxy IP. This is the most
      * likely client IP address when proxies are in use.
@@ -237,6 +245,7 @@ public class ClientInfoServiceImpl implements ClientInfoService {
     }
 
     private boolean isIPv4Address(String ipAddress) {
-        return InetAddresses.forString(ipAddress) instanceof Inet4Address;
+        // forString() throws an exception for a value that is not an IP address (e.g. "unknown" sent by a proxy)
+        return InetAddresses.isInetAddress(ipAddress) && InetAddresses.forString(ipAddress) instanceof Inet4Address;
     }
 }

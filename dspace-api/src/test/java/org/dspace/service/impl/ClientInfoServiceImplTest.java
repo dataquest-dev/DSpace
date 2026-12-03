@@ -9,8 +9,11 @@ package org.dspace.service.impl;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mockStatic;
+
+import java.util.regex.Pattern;
 
 import org.dspace.AbstractDSpaceTest;
 import org.dspace.core.Utils;
@@ -108,6 +111,35 @@ public class ClientInfoServiceImplTest extends AbstractDSpaceTest {
         // Ensure second X-Forwarded-For value is returned (as first is listed as a trusted proxy & is ignored)
         assertEquals("10.24.64.14",
                 clientInfoService.getClientIp(remoteIp, xForwardedFor));
+    }
+
+    @Test
+    public void getTrustedProxiesRegex() {
+        configurationService.setProperty("useProxies", true);
+        configurationService.setProperty("proxies.trusted.ipranges", "172.16.0.0/12,10.0.0.5-10.0.0.9");
+        configurationService.setProperty("proxies.trusted.include_ui_ip", false);
+        try {
+            clientInfoService = new ClientInfoServiceImpl(configurationService);
+            Pattern trustedProxies = Pattern.compile(clientInfoService.getTrustedProxiesRegex());
+
+            // Localhost is always trusted
+            assertTrue(trustedProxies.matcher("127.0.0.1").matches());
+            assertTrue(trustedProxies.matcher("172.20.1.1").matches());
+            assertTrue(trustedProxies.matcher("10.0.0.7").matches());
+            assertFalse(trustedProxies.matcher("10.0.0.10").matches());
+            assertFalse(trustedProxies.matcher("172.32.0.1").matches());
+        } finally {
+            configurationService.setProperty("proxies.trusted.include_ui_ip", true);
+        }
+    }
+
+    @Test
+    public void getTrustedProxiesRegexWithoutUseProxies() {
+        configurationService.setProperty("useProxies", false);
+
+        clientInfoService = new ClientInfoServiceImpl(configurationService);
+
+        assertNull(clientInfoService.getTrustedProxiesRegex());
     }
 
     @Test
