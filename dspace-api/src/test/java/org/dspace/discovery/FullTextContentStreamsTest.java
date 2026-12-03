@@ -19,6 +19,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.UUID;
 
 import org.apache.commons.io.IOUtils;
 import org.dspace.authorize.ResourcePolicy;
@@ -27,7 +28,11 @@ import org.dspace.authorize.service.ResourcePolicyService;
 import org.dspace.content.Bitstream;
 import org.dspace.content.Bundle;
 import org.dspace.content.Item;
+import org.dspace.content.clarin.ClarinLicense;
+import org.dspace.content.clarin.ClarinLicense.Confirmation;
+import org.dspace.content.clarin.ClarinLicenseResourceMapping;
 import org.dspace.content.service.BitstreamService;
+import org.dspace.content.service.clarin.ClarinLicenseResourceMappingService;
 import org.dspace.core.Constants;
 import org.dspace.eperson.Group;
 import org.dspace.eperson.service.GroupService;
@@ -95,6 +100,14 @@ public class FullTextContentStreamsTest {
     @Mock
     private Bitstream sourceBitstream;
 
+    @Mock
+    private ClarinLicenseResourceMappingService clarinLicenseResourceMappingService;
+
+    @Mock
+    private ClarinLicenseResourceMapping licenseMapping;
+
+    @Mock
+    private ClarinLicense license;
 
     @Before
     public void setUp() throws Exception {
@@ -132,6 +145,7 @@ public class FullTextContentStreamsTest {
         streams.authorizeService = authorizeService;
         streams.resourcePolicyService = resourcePolicyService;
         streams.groupService = groupService;
+        streams.clarinLicenseResourceMappingService = clarinLicenseResourceMappingService;
     }
 
     @Test
@@ -314,6 +328,77 @@ public class FullTextContentStreamsTest {
         assertFalse("Text readable through a group that contains Anonymous must be indexed",
                     streams.isEmpty());
         assertEquals("Only the readable bitstream should be included", "Full Text 1", streams.getName());
+    }
+
+    @Test
+    public void testTextOfSourceWithSignInLicenseIsNotIndexed() throws Exception {
+        publicTextOfLicensedSource("doc.pdf");
+        when(licenseMapping.getLicense()).thenReturn(license);
+        for (Confirmation confirmation : Arrays.asList(Confirmation.ASK_ONLY_ONCE, Confirmation.ASK_ALWAYS)) {
+            when(license.getConfirmation()).thenReturn(confirmation);
+
+            streams.init(item);
+
+            assertTrue("Text must be excluded when the license of its source is " + confirmation,
+                       streams.isEmpty());
+        }
+    }
+
+    @Test
+    public void testTextOfSourceWithAnonymousLicenseIsIndexed() throws Exception {
+        publicTextOfLicensedSource("doc.pdf");
+        when(licenseMapping.getLicense()).thenReturn(license);
+        for (Confirmation confirmation : Arrays.asList(Confirmation.NOT_REQUIRED, Confirmation.ALLOW_ANONYMOUS)) {
+            when(license.getConfirmation()).thenReturn(confirmation);
+
+            streams.init(item);
+
+            assertEquals("Text must be indexed when the license of its source is " + confirmation,
+                         "doc.pdf.txt", streams.getName());
+        }
+    }
+
+    @Test
+    public void testTextOfRenamedSourceIsCheckedAgainstAllOriginals() throws Exception {
+        // doc.pdf was renamed after its text was extracted, so no ORIGINAL file is called doc.pdf
+        publicTextOfLicensedSource("renamed.pdf");
+        when(licenseMapping.getLicense()).thenReturn(license);
+        when(license.getConfirmation()).thenReturn(Confirmation.ASK_ALWAYS);
+
+        streams.init(item);
+
+        assertTrue("Text must be excluded when an ORIGINAL file has a sign-in license", streams.isEmpty());
+    }
+
+    @Test
+    public void testTextIsNotIndexedWhenLicenseMappingHasNoLicense() throws Exception {
+        publicTextOfLicensedSource("doc.pdf");
+
+        streams.init(item);
+
+        assertTrue("Text must be excluded when the license cannot be checked", streams.isEmpty());
+    }
+
+    /**
+     * Anonymous may read the ORIGINAL file and doc.pdf.txt, and the ORIGINAL file has a license mapping.
+     */
+    private void publicTextOfLicensedSource(String sourceName) throws Exception {
+        UUID sourceId = UUID.randomUUID();
+        when(derivedTextBitstream.getName()).thenReturn("doc.pdf.txt");
+        when(sourceBitstream.getName()).thenReturn(sourceName);
+        when(sourceBitstream.getID()).thenReturn(sourceId);
+
+        when(item.getBundles()).thenReturn(Arrays.asList(originalBundle, textBundle));
+        when(originalBundle.getBitstreams()).thenReturn(Arrays.asList(sourceBitstream));
+        when(textBundle.getBitstreams()).thenReturn(Arrays.asList(derivedTextBitstream));
+
+        when(authorizeService.getPoliciesActionFilter(null, derivedTextBitstream, Constants.READ))
+            .thenReturn(Collections.singletonList(anonymousReadPolicy));
+        when(authorizeService.getPoliciesActionFilter(null, sourceBitstream, Constants.READ))
+            .thenReturn(Collections.singletonList(anonymousReadPolicy));
+
+        when(clarinLicenseResourceMappingService.findByBitstreamUUID(null, sourceId))
+            .thenReturn(Collections.singletonList(licenseMapping));
     }
 
 }
