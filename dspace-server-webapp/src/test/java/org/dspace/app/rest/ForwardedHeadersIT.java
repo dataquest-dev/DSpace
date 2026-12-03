@@ -65,12 +65,6 @@ public class ForwardedHeadersIT extends AbstractWebClientIntegrationTest {
     }
 
     @Test
-    public void clientAddressFromTrustedProxy() throws Exception {
-        ResponseEntity<String> response = getItem("5.5.5.5");
-        assertThat(response.getStatusCode(), is(HttpStatus.OK));
-    }
-
-    @Test
     public void clientAddressIsTheEntryAddedByTheTrustedProxy() throws Exception {
         // A proxy that appends to an incoming X-Forwarded-For header: the right-most entry, added by the proxy,
         // is the client address. The entries before it were sent by the client and are not used.

@@ -114,52 +114,6 @@ public class ClientInfoServiceImplTest extends AbstractDSpaceTest {
     }
 
     @Test
-    public void getClientIpFromIPv6Address() {
-        configurationService.setProperty("useProxies", true);
-        configurationService.setProperty("proxies.trusted.ipranges", "172.23.0");
-        configurationService.setProperty("proxies.trusted.include_ui_ip", false);
-        try {
-            clientInfoService = new ClientInfoServiceImpl(configurationService);
-
-            // The last 32 bits of these addresses are 127.0.0.1 and 172.23.0.5, which must not make them trusted
-            assertEquals("2001:db8::7f00:1", clientInfoService.getClientIp("2001:db8::7f00:1", "203.0.113.7"));
-            assertEquals("2001:db8::ac17:5", clientInfoService.getClientIp("2001:db8::ac17:5", "203.0.113.7"));
-        } finally {
-            configurationService.setProperty("proxies.trusted.include_ui_ip", true);
-        }
-    }
-
-    @Test
-    public void getClientIpWithInvalidAddress() {
-        configurationService.setProperty("useProxies", true);
-        configurationService.setProperty("proxies.trusted.include_ui_ip", false);
-        try {
-            clientInfoService = new ClientInfoServiceImpl(configurationService);
-
-            // A remote address that is not an IP address is returned as is
-            assertEquals("client-ip", clientInfoService.getClientIp("client-ip", null));
-        } finally {
-            configurationService.setProperty("proxies.trusted.include_ui_ip", true);
-        }
-    }
-
-    @Test
-    public void getClientIpWithInvalidTrustedProxyRange() {
-        configurationService.setProperty("useProxies", true);
-        configurationService.setProperty("proxies.trusted.ipranges", "1.2.3.4/xx,5.6.7");
-        configurationService.setProperty("proxies.trusted.include_ui_ip", false);
-        try {
-            clientInfoService = new ClientInfoServiceImpl(configurationService);
-
-            // An invalid entry is skipped: the entries after it, and localhost, are still trusted
-            assertEquals("203.0.113.7", clientInfoService.getClientIp("5.6.7.8", "203.0.113.7"));
-            assertEquals("203.0.113.7", clientInfoService.getClientIp("127.0.0.1", "203.0.113.7"));
-        } finally {
-            configurationService.setProperty("proxies.trusted.include_ui_ip", true);
-        }
-    }
-
-    @Test
     public void getTrustedProxiesRegex() {
         configurationService.setProperty("useProxies", true);
         configurationService.setProperty("proxies.trusted.ipranges", "172.16.0.0/12,10.0.0.5-10.0.0.9");

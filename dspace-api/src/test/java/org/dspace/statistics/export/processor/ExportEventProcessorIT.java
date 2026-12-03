@@ -87,12 +87,12 @@ public class ExportEventProcessorIT extends AbstractIntegrationTestWithDatabase 
 
         ExportEventProcessor exportEventProcessor = new ItemEventProcessor(context, request, item);
 
-        when(request.getRemoteAddr()).thenReturn("192.0.2.1");
+        when(request.getRemoteAddr()).thenReturn("test-client-ip");
         when(request.getHeader("USER-AGENT")).thenReturn("test-user-agent");
         when(request.getHeader("referer")).thenReturn("test-referer");
 
         String result = exportEventProcessor.getBaseParameters(item);
-        String expected = "url_ver=Z39.88-2004&req_id=192.0.2.1&req_dat=test-user-agent&rft.artnum=" +
+        String expected = "url_ver=Z39.88-2004&req_id=test-client-ip&req_dat=test-user-agent&rft.artnum=" +
                 "oai%3Alocalhost%3A" + encodedHandle + "&rfr_dat=test-referer&rfr_id=localhost&url_tim=";
 
         assertThat(result, startsWith(expected));

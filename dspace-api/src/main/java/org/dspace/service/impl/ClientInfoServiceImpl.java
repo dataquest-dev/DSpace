@@ -118,13 +118,13 @@ public class ClientInfoServiceImpl implements ClientInfoService {
         if (!ArrayUtils.contains(trustedIpRanges, localhostIP)) {
             trustedIpRanges = ArrayUtils.add(trustedIpRanges, localhostIP);
         }
-        // Load all IPs into our IP Table, skipping (only) the invalid ones
-        for (String ipRange : trustedIpRanges) {
-            try {
+        try {
+            // Load all IPs into our IP Table
+            for (String ipRange : trustedIpRanges) {
                 ipTable.add(ipRange);
-            } catch (IPTable.IPFormatException e) {
-                log.error("Property 'proxies.trusted.ipranges' contains an invalid IP range", e);
             }
+        } catch (IPTable.IPFormatException e) {
+            log.error("Property 'proxies.trusted.ipranges' contains an invalid IP range", e);
         }
 
         // Is the UI IP address always trusted (default = true)
