@@ -10,7 +10,6 @@ package org.dspace.app.rest;
 import java.io.IOException;
 import java.sql.SQLException;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.TimeZone;
 
@@ -27,10 +26,8 @@ import org.dspace.app.rest.utils.DSpaceAPIRequestLoggingFilter;
 import org.dspace.app.sitemap.GenerateSitemaps;
 import org.dspace.app.solrdatabaseresync.SolrDatabaseResyncCli;
 import org.dspace.app.util.DSpaceContextListener;
-import org.dspace.core.Utils;
 import org.dspace.google.GoogleAsyncEventListener;
-import org.dspace.services.ConfigurationService;
-import org.dspace.services.factory.DSpaceServicesFactory;
+import org.dspace.service.ClientInfoService;
 import org.dspace.utils.servlet.DSpaceWebappServletFilter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -78,6 +75,9 @@ public class WebApplication {
 
     @Autowired
     private GoogleAsyncEventListener googleAsyncEventListener;
+
+    @Autowired
+    private ClientInfoService clientInfoService;
 
     @Scheduled(cron = "${sitemap.cron:-}")
     public void generateSitemap() throws IOException, SQLException {
@@ -160,95 +160,37 @@ public class WebApplication {
     }
 
     /**
-     * Reverse-proxy addresses always trusted by {@link #remoteIpFilter()}: the IPv4 and IPv6 loopback.
-     * The rest of the trusted set is derived from the existing "proxies.trusted.*" configuration, so the
-     * filter and {@link org.dspace.service.ClientInfoService} share a single trusted-proxy source.
+     * Loopback addresses trusted by {@link #remoteIpFilter()} in addition to the trusted proxies of
+     * {@link ClientInfoService} (which include 127.0.0.1): the rest of the IPv4 loopback
+     * range and the IPv6 loopback address, which a proxy on the same host may connect from.
      */
     private static final String LOOPBACK_PROXIES =
         "127\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|0:0:0:0:0:0:0:1|::1";
 
     /**
      * Resolve the originating client address, scheme and host from the reverse proxy's X-Forwarded-*
-     * headers, but only when the request arrives from a trusted proxy. The trusted proxies come from the
-     * same configuration DSpace already uses for forwarded headers (loopback, "proxies.trusted.ipranges",
-     * and the UI/SSR address when "proxies.trusted.include_ui_ip" is set), so this filter and
-     * {@link org.dspace.service.ClientInfoService} agree on which proxies to trust. Registered with the
-     * highest precedence (see {@link #remoteIpFilterRegistration()}), so the resolved values are available
-     * to every downstream filter and controller (request.getRemoteAddr(), link generation, authentication,
-     * statistics). Used together with server.forward-headers-strategy=NONE.
+     * headers, but only when the request arrives from a trusted proxy. The trusted proxies are those of
+     * {@link ClientInfoService} ("proxies.trusted.ipranges", localhost and the UI/SSR
+     * address when "proxies.trusted.include_ui_ip" is set), so this filter and ClientInfoService agree on
+     * which proxies to trust. When "useProxies" is disabled no proxy is trusted and the forwarded headers are
+     * ignored. Registered with the highest precedence (see {@link #remoteIpFilterRegistration()}), so the
+     * resolved values are available to every downstream filter and controller (request.getRemoteAddr(), link
+     * generation, authentication, statistics). Used together with server.forward-headers-strategy=NONE.
      *
      * @return the configured RemoteIpFilter
      */
     @Bean
     @Order(Ordered.HIGHEST_PRECEDENCE)
     protected Filter remoteIpFilter() {
-        ConfigurationService configurationService = DSpaceServicesFactory.getInstance().getConfigurationService();
+        String trustedProxies = clientInfoService.getTrustedProxiesRegex();
         RemoteIpFilter remoteIpFilter = new RemoteIpFilter();
-        remoteIpFilter.setInternalProxies(trustedProxiesRegex(configurationService));
+        // A null pattern makes the filter trust no address at all
+        remoteIpFilter.setInternalProxies(trustedProxies == null ? null : LOOPBACK_PROXIES + "|" + trustedProxies);
         remoteIpFilter.setRemoteIpHeader("x-forwarded-for");
         remoteIpFilter.setProtocolHeader("x-forwarded-proto");
         remoteIpFilter.setPortHeader("x-forwarded-port");
         remoteIpFilter.setHostHeader("x-forwarded-host");
         return remoteIpFilter;
-    }
-
-    /**
-     * Build the RemoteIpFilter "internalProxies" regex from the existing trusted-proxy configuration, so it
-     * matches {@link org.dspace.service.ClientInfoService}: loopback, every "proxies.trusted.ipranges"
-     * entry, and (when "proxies.trusted.include_ui_ip" is true, the default) the IP address(es) of
-     * "dspace.ui.url".
-     */
-    private String trustedProxiesRegex(ConfigurationService configurationService) {
-        List<String> patterns = new ArrayList<>();
-        patterns.add(LOOPBACK_PROXIES);
-        String[] ranges = configurationService.getArrayProperty("proxies.trusted.ipranges");
-        if (ranges != null) {
-            for (String range : ranges) {
-                String pattern = ipRangeToRegex(range);
-                if (pattern != null) {
-                    patterns.add(pattern);
-                }
-            }
-        }
-        if (configurationService.getBooleanProperty("proxies.trusted.include_ui_ip", true)) {
-            String[] uiIps = Utils.getIPAddresses(configurationService.getProperty("dspace.ui.url"));
-            if (uiIps != null) {
-                for (String uiIp : uiIps) {
-                    patterns.add(uiIp.replace(".", "\\."));
-                }
-            }
-        }
-        return String.join("|", patterns);
-    }
-
-    /**
-     * Convert a "proxies.trusted.ipranges" entry to a regex fragment. Supports a full IPv4 address and a
-     * dotted 1-to-3 octet prefix (an implicit /8, /16 or /24, as in DSpace's IPTable). Returns null for
-     * anything else (empty, CIDR, hyphenated range or IPv6), which the caller skips.
-     */
-    private String ipRangeToRegex(String range) {
-        String value = range == null ? "" : range.trim();
-        if (value.isEmpty() || value.contains("/") || value.contains("-") || value.contains(":")) {
-            return null;
-        }
-        String[] octets = value.split("\\.");
-        if (octets.length < 1 || octets.length > 4) {
-            return null;
-        }
-        StringBuilder regex = new StringBuilder();
-        for (int i = 0; i < octets.length; i++) {
-            if (!octets[i].matches("\\d{1,3}")) {
-                return null;
-            }
-            if (i > 0) {
-                regex.append("\\.");
-            }
-            regex.append(octets[i]);
-        }
-        for (int i = octets.length; i < 4; i++) {
-            regex.append("\\.\\d{1,3}");
-        }
-        return regex.toString();
     }
 
     /**

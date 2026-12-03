@@ -118,13 +118,13 @@ public class ClientInfoServiceImpl implements ClientInfoService {
         if (!ArrayUtils.contains(trustedIpRanges, localhostIP)) {
             trustedIpRanges = ArrayUtils.add(trustedIpRanges, localhostIP);
         }
-        try {
-            // Load all IPs into our IP Table
-            for (String ipRange : trustedIpRanges) {
+        // Load all IPs into our IP Table, skipping (only) the invalid ones
+        for (String ipRange : trustedIpRanges) {
+            try {
                 ipTable.add(ipRange);
+            } catch (IPTable.IPFormatException e) {
+                log.error("Property 'proxies.trusted.ipranges' contains an invalid IP range", e);
             }
-        } catch (IPTable.IPFormatException e) {
-            log.error("Property 'proxies.trusted.ipranges' contains an invalid IP range", e);
         }
 
         // Is the UI IP address always trusted (default = true)
@@ -172,6 +172,14 @@ public class ClientInfoServiceImpl implements ClientInfoService {
             log.error("Request contains invalid remote address", e);
             return false;
         }
+    }
+
+    @Override
+    public String getTrustedProxiesRegex() {
+        if (!isUseProxiesEnabled() || trustedProxies == null) {
+            return null;
+        }
+        return trustedProxies.toRegex();
     }
 
     /**
@@ -237,6 +245,7 @@ public class ClientInfoServiceImpl implements ClientInfoService {
     }
 
     private boolean isIPv4Address(String ipAddress) {
-        return InetAddresses.forString(ipAddress) instanceof Inet4Address;
+        // forString() throws an exception for a value that is not an IP address (e.g. "unknown" sent by a proxy)
+        return InetAddresses.isInetAddress(ipAddress) && InetAddresses.forString(ipAddress) instanceof Inet4Address;
     }
 }

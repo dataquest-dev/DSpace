@@ -7,11 +7,15 @@
  */
 package org.dspace.statistics.util;
 
+import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Set;
+import java.util.StringJoiner;
 
 import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.LogManager;
@@ -70,14 +74,21 @@ public class IPTable {
      *       Class C subnet:  "1.2.3.0-1.2.3.255".
      *   <li>A range is two dotted-quad addresses separated by hyphen:
      *       {@code "1.2.3.4-1.2.3.14"}.  Only the final octet may be different.
+     *   <li>A CIDR block:  {@code "172.16.0.0/12"}.
      * </ul>
      *
-     * Any attempt at CIDR notation is ignored.
+     * Only IPv4 is supported: an IPv6 address is ignored (and a warning logged).
      *
      * @param ip IP address(es)
      * @throws IPFormatException Exception Class to deal with IPFormat errors.
      */
     public void add(String ip) throws IPFormatException {
+
+        // ipToLong() keeps just the last 64 bits of an IPv6 address, which would then be read as an IPv4 range
+        if (ip.contains(":")) {
+            log.warn("Ignoring {}: only IPv4 addresses are supported", ip);
+            return;
+        }
 
         String start;
 
@@ -179,7 +190,13 @@ public class IPTable {
         }
 
         try {
-            long ipToTest = ipToLong(InetAddress.getByName(ip));
+            InetAddress address = InetAddress.getByName(ip);
+            // Only IPv4 is supported: ipToLong() keeps just the last 64 bits of an IPv6 address, which could
+            // then fall within an IPv4 range
+            if (!(address instanceof Inet4Address)) {
+                return false;
+            }
+            long ipToTest = ipToLong(address);
             return ipRanges.stream()
                     .anyMatch(ipRange -> (ipToTest >= ipRange.getIpLo() && ipToTest <= ipRange.getIpHi()));
         } catch (UnknownHostException e) {
@@ -206,6 +223,63 @@ public class IPTable {
         }
 
         return set;
+    }
+
+    /**
+     * Represent this IP table as a regular expression, for components that are configured with a pattern of
+     * addresses. The expression matches the dotted-quad form of an IPv4 address exactly when
+     * {@link #contains(String)} is true for it.
+     *
+     * @return the regular expression, or null if the table contains no IPv4 address
+     */
+    public String toRegex() {
+        List<String> patterns = new ArrayList<>();
+        for (IPRange ipRange : ipRanges) {
+            // contains() only ever tests IPv4 addresses, i.e. values from 0 to 2^32 - 1
+            long ip = Math.max(ipRange.getIpLo(), 0L);
+            long ipHi = Math.min(ipRange.getIpHi(), 0xFFFFFFFFL);
+            // Split the range into the largest CIDR blocks that fit in it
+            while (ip <= ipHi) {
+                int hostBits = Long.numberOfTrailingZeros(ip | (1L << 32));
+                while (ip + (1L << hostBits) - 1 > ipHi) {
+                    hostBits--;
+                }
+                patterns.add(cidrToRegex(ip, 32 - hostBits));
+                ip += 1L << hostBits;
+            }
+        }
+        return patterns.isEmpty() ? null : String.join("|", patterns);
+    }
+
+    /**
+     * Regular expression matching the dotted-quad form of every address in a CIDR block.
+     *
+     * @param ip           the first address of the block
+     * @param prefixLength the number of leading bits shared by every address of the block
+     * @return the regular expression
+     */
+    private static String cidrToRegex(long ip, int prefixLength) {
+        StringBuilder regex = new StringBuilder();
+        for (int i = 0; i < 4; i++) {
+            int octet = (int) ((ip >> (24 - 8 * i)) & 0xFF);
+            int fixedBits = Math.max(0, Math.min(8, prefixLength - 8 * i));
+            if (i > 0) {
+                regex.append("\\.");
+            }
+            if (fixedBits == 8) {
+                regex.append(octet);
+            } else if (fixedBits == 0) {
+                regex.append("\\d{1,3}");
+            } else {
+                // Only some bits of this octet are fixed: list every value it can take
+                StringJoiner values = new StringJoiner("|", "(?:", ")");
+                for (int value = octet; value < octet + (1 << (8 - fixedBits)); value++) {
+                    values.add(String.valueOf(value));
+                }
+                regex.append(values);
+            }
+        }
+        return regex.toString();
     }
 
     /**
