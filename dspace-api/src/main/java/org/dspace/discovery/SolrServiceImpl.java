@@ -117,10 +117,13 @@ public class SolrServiceImpl implements SearchService, IndexingService {
      * parses a query (parser selection, nested queries). A user-supplied search query is meant to use
      * the standard query syntax only, so these constructs are rejected rather than passed through.
      * The magic fields only take effect as a field name (followed by ":"), so ordinary words that merely
-     * contain them (e.g. "cross_val_score") are still allowed.
+     * contain them (e.g. "cross_val_score") are still allowed. There is deliberately no boundary before
+     * the field name: the parser can start a new token directly after characters that look like part of
+     * a longer field name, so a field name that merely ends in a magic field name is rejected as well.
+     * U+3000 is listed because the parser skips it as whitespace, while "\s" does not match it.
      */
     private static final Pattern SOLR_LOCAL_PARAMS =
-        Pattern.compile("\\{\\s*!|_(?:query|val)_\\s*:", Pattern.CASE_INSENSITIVE);
+        Pattern.compile("\\{\\s*!|_(?:query|val)_[\\s\\u3000]*:", Pattern.CASE_INSENSITIVE);
 
     @Autowired
     protected ContentServiceFactory contentServiceFactory;

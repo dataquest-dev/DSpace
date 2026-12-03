@@ -60,6 +60,9 @@ public class SolrServiceRangeQueryTest {
         assertFalse(SolrServiceImpl.isRangeQuery("[a TO b{!join}]"));
         assertFalse(SolrServiceImpl.isRangeQuery("[a TO \\u005d]"));
         assertFalse(SolrServiceImpl.isRangeQuery("[a TO b\\ c]"));
+        assertFalse(SolrServiceImpl.isRangeQuery("[a TO b\"c]"));
+        assertFalse(SolrServiceImpl.isRangeQuery("[a[ TO b]"));
+        assertFalse(SolrServiceImpl.isRangeQuery("[a TO b]c]"));
     }
 
     /**

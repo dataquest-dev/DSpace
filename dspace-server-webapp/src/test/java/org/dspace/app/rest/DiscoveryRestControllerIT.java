@@ -6946,6 +6946,12 @@ public class DiscoveryRestControllerIT extends AbstractControllerIntegrationTest
         getClient().perform(get("/api/discover/search/objects")
                         .param("query", "\\u005Fquery\\u005F:\"x\""))
                    .andExpect(status().isBadRequest());
+        // U+3000 is whitespace to the query parser, so it may separate a magic field from its ":"
+        getClient().perform(get("/api/discover/search/objects").param("query", "_val_" + (char) 0x3000 + ":1"))
+                   .andExpect(status().isBadRequest());
+        // the facets endpoint must reject it up front, as it does not report a failed search as a 400
+        getClient().perform(get("/api/discover/search/facets").param("query", "{!lucene}*:*"))
+                   .andExpect(status().isBadRequest());
 
         // words that merely contain a magic field name are ordinary search terms
         getClient().perform(get("/api/discover/search/objects").param("query", "cross_val_score my_query_tool"))
