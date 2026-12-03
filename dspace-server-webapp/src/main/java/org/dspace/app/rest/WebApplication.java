@@ -158,14 +158,12 @@ public class WebApplication {
 
     /**
      * Default set of reverse-proxy addresses (as a regular expression) whose X-Forwarded-* headers are
-     * trusted by {@link #remoteIpFilter()}. Matches loopback and the standard private ranges. Override
-     * per deployment via the "proxies.trusted.internal-proxies" configuration, set to your proxy / UI
-     * addresses.
+     * trusted by {@link #remoteIpFilter()}. Conservative by default: only loopback is trusted, matching
+     * the default of "proxies.trusted.ipranges". Set "proxies.trusted.internal-proxies" to your proxy /
+     * SSR addresses so the originating client is resolved when the request comes through a proxy.
      */
     private static final String DEFAULT_INTERNAL_PROXIES =
-        "10\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|192\\.168\\.\\d{1,3}\\.\\d{1,3}|169\\.254\\.\\d{1,3}\\.\\d{1,3}"
-            + "|127\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|172\\.(1[6-9]|2\\d|3[0-1])\\.\\d{1,3}\\.\\d{1,3}"
-            + "|0:0:0:0:0:0:0:1|::1";
+        "127\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|0:0:0:0:0:0:0:1|::1";
 
     /**
      * Resolve the originating client address, scheme and host from the reverse proxy's X-Forwarded-*
