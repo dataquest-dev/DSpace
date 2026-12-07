@@ -163,6 +163,22 @@ public class ClientInfoServiceImplTest extends AbstractDSpaceTest {
     }
 
     @Test
+    public void invalidTrustedProxyRangeDoesNotDropTheOtherRanges() {
+        configurationService.setProperty("useProxies", true);
+        configurationService.setProperty("proxies.trusted.ipranges", "10.0.0.0/33,172.16.0.0/12");
+        configurationService.setProperty("proxies.trusted.include_ui_ip", false);
+        try {
+            clientInfoService = new ClientInfoServiceImpl(configurationService);
+
+            // The ranges after the invalid one, and localhost, are still trusted
+            assertTrue(clientInfoService.isRequestFromTrustedProxy("172.20.1.1"));
+            assertTrue(clientInfoService.isRequestFromTrustedProxy("127.0.0.1"));
+        } finally {
+            configurationService.setProperty("proxies.trusted.include_ui_ip", true);
+        }
+    }
+
+    @Test
     public void getTrustedProxiesRegexWithoutUseProxies() {
         configurationService.setProperty("useProxies", false);
 
