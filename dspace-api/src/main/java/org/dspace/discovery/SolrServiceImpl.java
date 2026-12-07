@@ -121,9 +121,10 @@ public class SolrServiceImpl implements SearchService, IndexingService {
      * the field name: the parser can start a new token directly after characters that look like part of
      * a longer field name, so a field name that merely ends in a magic field name is rejected as well.
      * U+3000 is listed because the parser skips it as whitespace, while "\s" does not match it.
+     * The parser also skips (nested) C-style comments, so a magic field name followed by "/*" is rejected too.
      */
     private static final Pattern SOLR_LOCAL_PARAMS =
-        Pattern.compile("\\{\\s*!|_(?:query|val)_[\\s\\u3000]*:", Pattern.CASE_INSENSITIVE);
+        Pattern.compile("\\{\\s*!|_(?:query|val)_[\\s\\u3000]*(?::|/\\*)", Pattern.CASE_INSENSITIVE);
 
     @Autowired
     protected ContentServiceFactory contentServiceFactory;
