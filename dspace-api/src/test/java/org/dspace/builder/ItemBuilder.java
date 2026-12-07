@@ -292,9 +292,6 @@ public class ItemBuilder extends AbstractDSpaceObjectBuilder<Item> {
         return this;
     }
 
-<<<<<<< HEAD
-    public ItemBuilder withEmbargoPeriod(String embargoPeriod) {
-=======
     public ItemBuilder inArchive() {
         inArchive = true;
         return this;
@@ -306,8 +303,7 @@ public class ItemBuilder extends AbstractDSpaceObjectBuilder<Item> {
      * @param embargoPeriod embargo starting "now", for this long.
      * @return the ItemBuilder.
      */
-    public ItemBuilder withEmbargoPeriod(Period embargoPeriod) {
->>>>>>> ddeebfff17 (restrict bitstreams in internal bundles on a configurable restricted list)
+    public ItemBuilder withEmbargoPeriod(String embargoPeriod) {
         return setEmbargo(embargoPeriod, item);
     }
 

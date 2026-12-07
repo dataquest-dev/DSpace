@@ -489,11 +489,6 @@ public class ItemServiceImpl extends DSpaceObjectServiceImpl<Item> implements It
             return;
         }
 
-<<<<<<< HEAD
-        // now add authorization policies from owning item
-        // hmm, not very "multiple-inclusion" friendly
-        authorizeService.inheritPolicies(context, item, bundle);
-=======
         // If this item is archived (not in-progress) and the bundle is restricted
         // simply clear all policies, otherwise proceed with normal inheritance
         var restrictedBundles = List.of(configurationService.getArrayProperty(
@@ -504,9 +499,8 @@ public class ItemServiceImpl extends DSpaceObjectServiceImpl<Item> implements It
             // inherit as normal
             // TODO: does the following comment still apply? misleading?
             // hmm, not very "multiple-inclusion" friendly
-            authorizeService.inheritPolicies(context, item, bundle, true);
+            authorizeService.inheritPolicies(context, item, bundle);
         }
->>>>>>> ddeebfff17 (restrict bitstreams in internal bundles on a configurable restricted list)
 
         // Add the bundle to in-memory list
         item.addBundle(bundle);

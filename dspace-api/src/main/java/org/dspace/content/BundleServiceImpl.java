@@ -194,12 +194,16 @@ public class BundleServiceImpl extends DSpaceObjectServiceImpl<Bundle> implement
         } else {
             // add authorization policies from owning bundle and handle embargoes
             // hmm, not very "multiple-inclusion" friendly
-            authorizeService.inheritPolicies(context, bundle, bitstream, true);
+            authorizeService.inheritPolicies(context, bundle, bitstream);
             applyDefaultReadPermissionsToBitstream(context, owningItem, bitstream);
         }
 
 
         bitstreamService.update(context, bitstream);
+
+        clarinItemService.updateItemFilesMetadata(context, owningItem, bundle);
+        // Add clarin license to the bitstream and clarin license values to the item metadata
+        clarinLicenseService.addClarinLicenseToBitstream(context, owningItem, bundle, bitstream);
     }
 
     /**
@@ -243,14 +247,6 @@ public class BundleServiceImpl extends DSpaceObjectServiceImpl<Bundle> implement
                 }
             }
         }
-<<<<<<< HEAD
-        bitstreamService.update(context, bitstream);
-
-        clarinItemService.updateItemFilesMetadata(context, owningItem, bundle);
-        // Add clarin license to the bitstream and clarin license values to the item metadata
-        clarinLicenseService.addClarinLicenseToBitstream(context, owningItem, bundle, bitstream);
-=======
->>>>>>> ddeebfff17 (restrict bitstreams in internal bundles on a configurable restricted list)
     }
 
     @Override
