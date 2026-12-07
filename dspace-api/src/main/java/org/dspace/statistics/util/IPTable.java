@@ -30,6 +30,9 @@ import org.apache.logging.log4j.Logger;
 public class IPTable {
     private static final Logger log = LogManager.getLogger(IPTable.class);
 
+    /* Regular expression matching any octet (0 to 255) of a dotted-quad address, as used by toRegex() */
+    private static final String ANY_OCTET = "(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)";
+
     /* A lookup tree for IP addresses and SubnetRanges */
     private final Set<IPRange> ipRanges = new HashSet<>();
 
@@ -227,7 +230,7 @@ public class IPTable {
 
     /**
      * Represent this IP table as a regular expression, for components that are configured with a pattern of
-     * addresses. The expression matches the dotted-quad form of an IPv4 address exactly when
+     * addresses. The expression matches the canonical dotted-quad form of an IPv4 address exactly when
      * {@link #contains(String)} is true for it.
      *
      * @return the regular expression, or null if the table contains no IPv4 address
@@ -269,7 +272,7 @@ public class IPTable {
             if (fixedBits == 8) {
                 regex.append(octet);
             } else if (fixedBits == 0) {
-                regex.append("\\d{1,3}");
+                regex.append(ANY_OCTET);
             } else {
                 // Only some bits of this octet are fixed: list every value it can take
                 StringJoiner values = new StringJoiner("|", "(?:", ")");

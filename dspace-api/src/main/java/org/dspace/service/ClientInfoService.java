@@ -45,7 +45,8 @@ public interface ClientInfoService {
 
     /**
      * Get the trusted proxies as a regular expression, for components that are configured with a pattern of
-     * addresses. When "useProxies" is enabled, the expression matches an IPv4 address exactly when
+     * addresses. When "useProxies" is enabled, the expression matches an IPv4 address (in its canonical
+     * dotted-quad form, e.g. 10.1.0.1 and not 10.01.0.1) exactly when
      * {@link #isRequestFromTrustedProxy(String)} is true for it.
      * @return the regular expression, or null if no proxy is trusted (e.g. because "useProxies" is disabled)
      */

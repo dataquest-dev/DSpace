@@ -231,6 +231,20 @@ public class IPTableTest {
     }
 
     @Test
+    public void testToRegexOctetRange() throws Exception {
+        IPTable instance = new IPTable();
+        instance.add("10");
+        Pattern pattern = Pattern.compile(instance.toRegex());
+
+        assertTrue(pattern.matcher("10.0.0.0").matches());
+        assertTrue(pattern.matcher("10.255.255.255").matches());
+        assertTrue(pattern.matcher("10.199.249.9").matches());
+        assertFalse("An octet above 255 is not an address", pattern.matcher("10.256.0.1").matches());
+        assertFalse("An octet above 255 is not an address", pattern.matcher("10.999.1.1").matches());
+        assertFalse("A leading zero is not a canonical address", pattern.matcher("10.01.0.1").matches());
+    }
+
+    @Test
     public void testToRegexEmpty() {
         assertNull("An empty table has no regex", new IPTable().toRegex());
     }

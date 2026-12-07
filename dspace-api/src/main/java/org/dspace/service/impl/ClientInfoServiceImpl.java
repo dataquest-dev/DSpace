@@ -60,10 +60,12 @@ public class ClientInfoServiceImpl implements ClientInfoService {
         String ip = remoteIp;
 
         if (isUseProxiesEnabled()) {
-            String xForwardedForIp = getXForwardedForIpValue(remoteIp, xForwardedForHeaderValue);
-
-            if (StringUtils.isNotBlank(xForwardedForIp) && isRequestFromTrustedProxy(ip)) {
-                ip = xForwardedForIp;
+            // Check the sender first: the header of a client that is not a trusted proxy is not read at all
+            if (StringUtils.isNotBlank(xForwardedForHeaderValue) && isRequestFromTrustedProxy(ip)) {
+                String xForwardedForIp = getXForwardedForIpValue(remoteIp, xForwardedForHeaderValue);
+                if (StringUtils.isNotBlank(xForwardedForIp)) {
+                    ip = xForwardedForIp;
+                }
             }
 
         } else if (StringUtils.isNotBlank(xForwardedForHeaderValue)) {
@@ -167,7 +169,9 @@ public class ClientInfoServiceImpl implements ClientInfoService {
     @Override
     public boolean isRequestFromTrustedProxy(String ipAddress) {
         try {
-            return trustedProxies != null && trustedProxies.contains(ipAddress);
+            // Only an IP address is checked, as contains() would look up a host name in DNS
+            return trustedProxies != null && ipAddress != null && InetAddresses.isInetAddress(ipAddress)
+                && trustedProxies.contains(ipAddress);
         } catch (IPTable.IPFormatException e) {
             log.error("Request contains invalid remote address", e);
             return false;

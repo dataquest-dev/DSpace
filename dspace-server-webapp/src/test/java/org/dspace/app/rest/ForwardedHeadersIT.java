@@ -65,6 +65,13 @@ public class ForwardedHeadersIT extends AbstractWebClientIntegrationTest {
     }
 
     @Test
+    public void clientAddressFromTrustedProxy() throws Exception {
+        // Proxies on the same host may connect from any loopback address: their entries are skipped
+        ResponseEntity<String> response = getItem("5.5.5.5, 127.0.0.2");
+        assertThat(response.getStatusCode(), is(HttpStatus.OK));
+    }
+
+    @Test
     public void clientAddressIsTheEntryAddedByTheTrustedProxy() throws Exception {
         // A proxy that appends to an incoming X-Forwarded-For header: the right-most entry, added by the proxy,
         // is the client address. The entries before it were sent by the client and are not used.
