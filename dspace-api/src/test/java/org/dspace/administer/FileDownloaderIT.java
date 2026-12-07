@@ -267,18 +267,21 @@ public class FileDownloaderIT extends AbstractIntegrationTestWithDatabase {
         // a proxy resolves the target itself, so it would skip the address check; nothing listens on this
         // port, so the download fails if either the DSpace proxy or the JVM proxy is used
         String deadProxyPort = String.valueOf(findUnusedPort());
-        configurationService.setProperty("http.proxy.host", "127.0.0.1");
-        configurationService.setProperty("http.proxy.port", deadProxyPort);
-        configurationService.setProperty("http.proxy.hosts-to-ignore", null);
         Map<String, String> previousJvmProperties = new HashMap<>();
         for (String key : JVM_PROXY_PROPERTIES) {
             previousJvmProperties.put(key, System.getProperty(key));
         }
+        String previousProxyHost = configurationService.getProperty("http.proxy.host");
+        String previousProxyPort = configurationService.getProperty("http.proxy.port");
+        String[] previousHostsToIgnore = configurationService.getArrayProperty("http.proxy.hosts-to-ignore");
 
         String[] args = new String[] {"file-downloader", "-w", workspaceItem.getID().toString(),
                 "-u", String.format("http://localhost:%s/test", mockServerRule.getPort()),
                 "-e", eperson.getEmail()};
         try {
+            configurationService.setProperty("http.proxy.host", "127.0.0.1");
+            configurationService.setProperty("http.proxy.port", deadProxyPort);
+            configurationService.setProperty("http.proxy.hosts-to-ignore", null);
             System.setProperty("http.proxyHost", "127.0.0.1");
             System.setProperty("http.proxyPort", deadProxyPort);
             // empty, so the JDK does not add its default localhost exclusions
@@ -286,6 +289,9 @@ public class FileDownloaderIT extends AbstractIntegrationTestWithDatabase {
             runDSpaceScript(args);
         } finally {
             previousJvmProperties.forEach(FileDownloaderIT::restoreSystemProperty);
+            configurationService.setProperty("http.proxy.host", previousProxyHost);
+            configurationService.setProperty("http.proxy.port", previousProxyPort);
+            configurationService.setProperty("http.proxy.hosts-to-ignore", previousHostsToIgnore);
         }
 
         assertEquals(1, i.getBundles("ORIGINAL").size());
