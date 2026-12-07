@@ -1315,6 +1315,8 @@ public class SolrServiceImpl implements SearchService, IndexingService {
             }
 
             SolrQuery solrQuery = new SolrQuery();
+            // Defense in depth: this entry point also places a caller-supplied query straight into Solr.
+            rejectSolrLocalParameters(query);
             solrQuery.setQuery(query);
             //Only return obj identifier fields in result doc
             solrQuery.setFields(SearchUtils.RESOURCE_ID_FIELD, SearchUtils.RESOURCE_TYPE_FIELD);
