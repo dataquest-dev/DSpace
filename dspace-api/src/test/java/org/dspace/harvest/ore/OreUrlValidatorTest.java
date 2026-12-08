@@ -143,6 +143,10 @@ public class OreUrlValidatorTest {
         assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/../admin", policy);
         assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/%2e%2e/admin", policy);
         assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files%2F..%2Fadmin", policy);
+        // servlet containers drop ";params" and some servers split on a backslash before resolving "..", so
+        // both of these reach /admin
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/..;/admin", policy);
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/..%5cadmin", policy);
         assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + ":8983/files/a.pdf", policy);
     }
 

@@ -184,9 +184,13 @@ public class SafeResourceFetcher {
         URI next;
         try {
             next = current.resolve(new URI(location.getValue().trim()));
-        } catch (URISyntaxException | IllegalArgumentException e) {
+        } catch (URISyntaxException e) {
+            // not chained: the exception's own message repeats the whole Location value, query string included
             throw new OreResourceRejectedException(RejectionReason.MALFORMED_AUTHORITY, current.toString(),
-                                                   "unparseable Location header", e);
+                                                   "unparseable Location header: " + e.getReason());
+        } catch (IllegalArgumentException e) {
+            throw new OreResourceRejectedException(RejectionReason.MALFORMED_AUTHORITY, current.toString(),
+                                                   "unparseable Location header");
         }
         if (HTTPS.equals(lower(current.getScheme())) && !HTTPS.equals(lower(next.getScheme()))) {
             throw new OreResourceRejectedException(RejectionReason.REDIRECT_DOWNGRADE, next.toString(),
