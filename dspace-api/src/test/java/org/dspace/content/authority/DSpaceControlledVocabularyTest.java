@@ -8,7 +8,9 @@
 package org.dspace.content.authority;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 
 import java.io.IOException;
 
@@ -86,7 +88,129 @@ public class DSpaceControlledVocabularyTest extends AbstractDSpaceTest {
             CoreServiceFactory.getInstance().getPluginService().getNamedPlugin(Class.forName(PLUGIN_INTERFACE), "farm");
         assertNotNull(instance);
         Choices result = instance.getMatches(text, start, limit, locale);
+        assertNotEquals("At least one match expected", 0, result.values.length);
         assertEquals("north 40", result.values[0].value);
+    }
+
+    private DSpaceControlledVocabulary getFarmVocabulary() throws ClassNotFoundException {
+        final String pluginInterface = "org.dspace.content.authority.ChoiceAuthority";
+        DSpaceControlledVocabulary instance = (DSpaceControlledVocabulary)
+            CoreServiceFactory.getInstance().getPluginService()
+                              .getNamedPlugin(Class.forName(pluginInterface), "farm");
+        assertNotNull(instance);
+        return instance;
+    }
+
+    /**
+     * An entryID is matched literally, so XPath metacharacters cannot be used to
+     * select unrelated nodes.
+     */
+    @Test
+    public void testGetChoiceRejectsXPathInjection() throws ClassNotFoundException {
+        DSpaceControlledVocabulary instance = getFarmVocabulary();
+
+        // Exact id still resolves
+        assertEquals("s40", instance.getChoice("s40", null).authority);
+
+        // Injection attempts must not resolve to any node
+        assertNull(instance.getChoice("s40' or '1'='1", null));
+        assertNull(instance.getChoice("x'] | //node | foo['", null));
+        assertNull(instance.getChoice("' or '1'='1", null));
+    }
+
+    /**
+     * A value containing an apostrophe is bound as a variable, so it matches the
+     * node whose id/label is exactly that value.
+     */
+    @Test
+    public void testApostropheBearingValueMatchesExactly() throws ClassNotFoundException {
+        DSpaceControlledVocabulary instance = getFarmVocabulary();
+
+        assertEquals("o'reilly", instance.getChoice("o'reilly", null).authority);
+
+        Choices best = instance.getBestMatch("o'reilly", null);
+        assertEquals(1, best.values.length);
+        assertEquals("o'reilly", best.values[0].authority);
+    }
+
+    /**
+     * getMatches filters are bound as variables, so XPath metacharacters cannot
+     * broaden the match.
+     */
+    @Test
+    public void testGetMatchesRejectsXPathInjection() throws ClassNotFoundException {
+        DSpaceControlledVocabulary instance = getFarmVocabulary();
+
+        assertEquals(0, instance.getMatches("' or '1'='1", 0, 10, null).values.length);
+        assertEquals(0, instance.getMatches("x'] | //node | foo['", 0, 10, null).values.length);
+    }
+
+    /**
+     * getBestMatch filters are bound as variables, so XPath metacharacters cannot
+     * broaden the match.
+     */
+    @Test
+    public void testGetBestMatchRejectsXPathInjection() throws ClassNotFoundException {
+        DSpaceControlledVocabulary instance = getFarmVocabulary();
+
+        assertEquals(0, instance.getBestMatch("' or '1'='1", null).values.length);
+        assertEquals(0, instance.getBestMatch("x'] | //node | foo['", null).values.length);
+    }
+
+    /**
+     * A parent id is matched literally, so injection cannot select an unrelated
+     * parent and leak its children.
+     */
+    @Test
+    public void testGetChoicesByParentRejectsXPathInjection() throws ClassNotFoundException {
+        DSpaceControlledVocabulary instance = getFarmVocabulary();
+
+        assertEquals(0,
+            instance.getChoicesByParent("farm", "' or '1'='1", 0, 10, null).values.length);
+        assertEquals(0,
+            instance.getChoicesByParent("farm", "x'] | //node | foo['", 0, 10, null).values.length);
+    }
+
+    /**
+     * A child id is matched literally when resolving its parent.
+     */
+    @Test
+    public void testGetParentChoiceRejectsXPathInjection() throws ClassNotFoundException {
+        DSpaceControlledVocabulary instance = getFarmVocabulary();
+
+        assertNull(instance.getParentChoice("farm", "' or '1'='1", null));
+    }
+
+    /**
+     * Node ids (entryID, parent, child) must be compared as plain strings, not spliced into the XPath expression.
+     * @throws java.lang.ClassNotFoundException passed through.
+     */
+    @Test
+    public void testNodeIdIsNotEvaluatedAsXPath() throws ClassNotFoundException {
+        DSpaceControlledVocabulary instance = (DSpaceControlledVocabulary)
+            CoreServiceFactory.getInstance().getPluginService()
+                .getNamedPlugin(Class.forName("org.dspace.content.authority.ChoiceAuthority"), "farm");
+        assertNotNull(instance);
+
+        Choice choice = instance.getChoice("s40", null);
+        assertNotNull(choice);
+        assertEquals("south 40", choice.label);
+
+        // Spliced into the expression this would select //node[@id = 'x' or @label='south 40']
+        assertNull(instance.getChoice("x' or @label='south 40", null));
+        // ... and here the root node, returning its children
+        Choices children = instance.getChoicesByParent("farm", "x' or @label='the farm", 0, 10, null);
+        assertEquals(0, children.values.length);
+
+        children = instance.getChoicesByParent("farm", "s40", 0, 10, null);
+        assertEquals(1, children.values.length);
+        assertEquals("pond", children.values[0].authority);
+
+        Choice parent = instance.getParentChoice("farm", "pond", null);
+        assertNotNull(parent);
+        assertEquals("s40", parent.authority);
+        // ... and here the parent of 'pond'
+        assertNull(instance.getParentChoice("farm", "x' or @id='pond", null));
     }
 
     /**
