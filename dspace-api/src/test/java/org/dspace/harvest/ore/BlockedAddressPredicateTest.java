@@ -12,6 +12,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 
@@ -93,6 +94,18 @@ public class BlockedAddressPredicateTest {
         // ::ffff:0:0:0/96 (RFC 6052 IPv4-translated) carries the IPv4 address two bytes further along
         assertBlocked("::ffff:0:7f00:1");
         assertBlocked("::ffff:0:a9fe:a9fe");
+    }
+
+    @Test
+    public void judgesAnIPv4MappedInet6AddressByItsIPv4Part() throws Exception {
+        // InetAddress.getByName turns ::ffff:a.b.c.d into an Inet4Address, so only a resolver that hands back
+        // the raw 16 bytes reaches the IPv4-mapped branch
+        InetAddress mappedLoopback = Inet6Address.getByAddress(null, bytes(0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                                                          0xff, 0xff, 127, 0, 0, 1), -1);
+        assertTrue(mappedLoopback instanceof Inet6Address);
+        assertBlocked(mappedLoopback);
+        assertAllowed(Inet6Address.getByAddress(null, bytes(0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                                            0xff, 0xff, 8, 8, 8, 8), -1));
     }
 
     @Test

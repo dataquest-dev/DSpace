@@ -24,7 +24,7 @@ public class OreResourceRejectedExceptionTest {
         OreResourceRejectedException rejected =
             new OreResourceRejectedException(RejectionReason.HOST_NOT_ALLOWED, presigned, "host s3.example.org");
 
-        assertEquals("https://s3.example.org/bucket/f.pdf?[redacted]", rejected.getLoggableUrl());
+        assertEquals("https://s3.example.org/bucket/f.pdf?[redacted]", rejected.getRedactedUrl());
         assertFalse(rejected.getMessage(), rejected.getMessage().contains("s3cr3t"));
         assertFalse(rejected.getMessage(), rejected.getMessage().contains("frag"));
         assertTrue(rejected.getMessage(), rejected.getMessage().contains("https://s3.example.org/bucket/f.pdf"));
@@ -37,7 +37,7 @@ public class OreResourceRejectedExceptionTest {
         OreResourceRejectedException rejected = new OreResourceRejectedException(
             RejectionReason.USERINFO_PRESENT, "http://user:s3cr3t@8.8.8.8:8080/x", "credentials in authority");
 
-        assertEquals("http://8.8.8.8:8080/x", rejected.getLoggableUrl());
+        assertEquals("http://8.8.8.8:8080/x", rejected.getRedactedUrl());
         assertFalse(rejected.getMessage(), rejected.getMessage().contains("s3cr3t"));
     }
 
@@ -46,7 +46,7 @@ public class OreResourceRejectedExceptionTest {
         OreResourceRejectedException rejected = new OreResourceRejectedException(
             RejectionReason.MALFORMED_AUTHORITY, "http://user:s3cr3t@8.8.8.8/a b?token=s3cr3t", "unparseable URL");
 
-        assertFalse(rejected.getLoggableUrl(), rejected.getLoggableUrl().contains("s3cr3t"));
+        assertFalse(rejected.getRedactedUrl(), rejected.getRedactedUrl().contains("s3cr3t"));
         assertFalse(rejected.getMessage(), rejected.getMessage().contains("s3cr3t"));
     }
 
@@ -55,7 +55,7 @@ public class OreResourceRejectedExceptionTest {
         OreResourceRejectedException rejected = new OreResourceRejectedException(
             RejectionReason.FETCH_FAILED, "http://8.8.8.8/f?sig=s3cr3t\nnext", "transfer failed");
 
-        assertEquals("http://8.8.8.8/f", rejected.getLoggableUrl());
+        assertEquals("http://8.8.8.8/f", rejected.getRedactedUrl());
         assertFalse(rejected.getMessage(), rejected.getMessage().contains("s3cr3t"));
     }
 
@@ -64,7 +64,7 @@ public class OreResourceRejectedExceptionTest {
         OreResourceRejectedException rejected = new OreResourceRejectedException(
             RejectionReason.FETCH_FAILED, "https://8.8.8.8/files/f.pdf;jsessionid=s3cr3t", null);
 
-        assertEquals("https://8.8.8.8/files/f.pdf;[redacted]", rejected.getLoggableUrl());
+        assertEquals("https://8.8.8.8/files/f.pdf;[redacted]", rejected.getRedactedUrl());
     }
 
     @Test
@@ -72,8 +72,8 @@ public class OreResourceRejectedExceptionTest {
         OreResourceRejectedException rejected = new OreResourceRejectedException(
             RejectionReason.FETCH_FAILED, "http://[2001:db8::1]/files/a%20b.pdf", null);
 
-        assertEquals("http://[2001:db8::1]/files/a%20b.pdf", rejected.getLoggableUrl());
+        assertEquals("http://[2001:db8::1]/files/a%20b.pdf", rejected.getRedactedUrl());
         assertEquals(null, new OreResourceRejectedException(RejectionReason.FETCH_FAILED, null, null)
-            .getLoggableUrl());
+            .getRedactedUrl());
     }
 }

@@ -52,7 +52,7 @@ public class OreResourceRejectedException extends CrosswalkException {
      * @return the refused URL without credentials, query or fragment, which can hold presigned-URL signatures and
      *         tokens; use this one in log lines
      */
-    public String getLoggableUrl() {
+    public String getRedactedUrl() {
         return redact(url);
     }
 
