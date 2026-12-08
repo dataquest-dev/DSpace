@@ -98,12 +98,14 @@ RUN chmod a+rx redebug.sh undebug.sh custom_run.sh
 # Tomcat's bin, conf and lib stay root's. webapps is dspace's, because the deploy entrypoint links the namespace
 # there. Auto deploy is off, and custom_run.sh removes anything else from webapps before Tomcat starts.
 # Session persistence is off, so Tomcat does not load SESSIONS.ser from its writable work folder.
+# The default context.xml has the same Manager line commented out, so the check looks for it right before </Context>.
 RUN chown root:dspace /dspace \
     && chmod 1775 /dspace \
     && chown dspace:dspace /usr/local/tomcat/webapps \
     && mkdir -p /usr/local/tomcat/conf/Catalina/localhost \
     && sed -i 's/autoDeploy="true"/autoDeploy="false"/' /usr/local/tomcat/conf/server.xml \
     && grep -q 'autoDeploy="false"' /usr/local/tomcat/conf/server.xml \
-    && sed -i 's#</Context>#    <Manager pathname="" />\n</Context>#' /usr/local/tomcat/conf/context.xml
+    && sed -i 's#</Context>#    <Manager pathname="" />\n</Context>#' /usr/local/tomcat/conf/context.xml \
+    && grep -B1 '</Context>' /usr/local/tomcat/conf/context.xml | grep -q '<Manager pathname="" />'
 
 USER dspace
