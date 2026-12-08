@@ -26,6 +26,7 @@ import java.io.Serializable;
 import java.io.UnsupportedEncodingException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.net.IDN;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.net.URLDecoder;
@@ -41,6 +42,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -1157,16 +1159,30 @@ public class Utils {
         if (redirectUrl == null || !PLAIN_HTTP_URL.matcher(redirectUrl).matches()) {
             return false;
         }
-        String redirectHostName = org.dspace.core.Utils.getHostName(redirectUrl);
+        String redirectHostName = getAsciiHostName(redirectUrl);
         if (redirectHostName == null) {
             return false;
         }
-        List<String> trustedHostNames = new ArrayList<>();
-        trustedHostNames.add(org.dspace.core.Utils.getHostName(configurationService.getProperty("dspace.server.url")));
-        for (String url : configurationService.getArrayProperty("rest.cors.allowed-origins")) {
-            trustedHostNames.add(org.dspace.core.Utils.getHostName(url));
+        List<String> trustedUrls = new ArrayList<>();
+        trustedUrls.add(configurationService.getProperty("dspace.server.url"));
+        trustedUrls.addAll(Arrays.asList(configurationService.getArrayProperty("rest.cors.allowed-origins")));
+        return trustedUrls.stream().map(Utils::getAsciiHostName).anyMatch(redirectHostName::equals);
+    }
+
+    /**
+     * The host name of the URL in its lower case ASCII (punycode) form, or null. An ignore-case compare of
+     * Unicode host names takes the dotless and the dotted i for i, while a browser goes to a different host.
+     */
+    private static String getAsciiHostName(String url) {
+        String hostName = org.dspace.core.Utils.getHostName(url);
+        if (hostName == null) {
+            return null;
         }
-        return StringUtils.equalsAnyIgnoreCase(redirectHostName, trustedHostNames.toArray(new String[0]));
+        try {
+            return IDN.toASCII(hostName).toLowerCase(Locale.ROOT);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     /**

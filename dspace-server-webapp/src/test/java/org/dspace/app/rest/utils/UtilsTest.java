@@ -103,6 +103,16 @@ public class UtilsTest extends AbstractUnitTest {
         }
     }
 
+    @Test
+    public void testIsTrustedRedirectUrlComparesHostsInAsciiForm() {
+        ConfigurationService config = redirectConfig();
+        // An ignore-case compare takes the dotless and the dotted i for i, browsers go to a different host
+        assertFalse(Utils.isTrustedRedirectUrl("https://l\u0131ndat.example.org/home", config));
+        assertFalse(Utils.isTrustedRedirectUrl("https://L\u0130NDAT.example.org/home", config));
+        assertTrue(Utils.isTrustedRedirectUrl("https://LINDAT.example.org/home", config));
+        assertTrue(Utils.isTrustedRedirectUrl("https://K\u016e\u0147.example.org/home", config));
+    }
+
     private ConfigurationService redirectConfig() {
         ConfigurationService config = mock(ConfigurationService.class);
         when(config.getProperty("dspace.server.url")).thenReturn("http://localhost:8080/server");
