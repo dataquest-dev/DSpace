@@ -379,6 +379,24 @@ public class FullTextContentStreamsTest {
         assertTrue("Text must be excluded when the license cannot be checked", streams.isEmpty());
     }
 
+    @Test
+    public void testTextWithSignInLicenseOfItsOwnIsNotIndexed() throws Exception {
+        UUID textId = UUID.randomUUID();
+        when(derivedTextBitstream.getID()).thenReturn(textId);
+        when(item.getBundles()).thenReturn(Arrays.asList(textBundle));
+        when(textBundle.getBitstreams()).thenReturn(Arrays.asList(derivedTextBitstream));
+        when(authorizeService.getPoliciesActionFilter(null, derivedTextBitstream, Constants.READ))
+            .thenReturn(Collections.singletonList(anonymousReadPolicy));
+        when(clarinLicenseResourceMappingService.findByBitstreamUUID(null, textId))
+            .thenReturn(Collections.singletonList(licenseMapping));
+        when(licenseMapping.getLicense()).thenReturn(license);
+        when(license.getConfirmation()).thenReturn(Confirmation.ASK_ALWAYS);
+
+        streams.init(item);
+
+        assertTrue("Text must be excluded when its own license requires sign-in", streams.isEmpty());
+    }
+
     /**
      * Anonymous may read the ORIGINAL file and doc.pdf.txt, and the ORIGINAL file has a license mapping.
      */
