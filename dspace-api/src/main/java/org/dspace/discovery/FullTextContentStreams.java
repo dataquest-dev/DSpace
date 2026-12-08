@@ -120,14 +120,19 @@ public class FullTextContentStreams extends ContentStreamBase {
 
     /**
      * Full text is indexed only when Anonymous can download the TEXT bitstream and its ORIGINAL source.
-     * The text gets a copy of the source policies only once, so both are checked. An error counts as no.
+     * The text gets a copy of the source policies only once, so both are checked. Text of an item without
+     * ORIGINAL files is skipped, because its license can no longer be checked. An error counts as no.
      */
     private boolean isAnonymousReadable(Item parentItem, Bitstream textBitstream) {
         try {
             if (!anonymousCanDownload(textBitstream)) {
                 return false;
             }
-            for (Bitstream source : findSourceBitstreams(parentItem, textBitstream)) {
+            List<Bitstream> sources = findSourceBitstreams(parentItem, textBitstream);
+            if (sources.isEmpty()) {
+                return false;
+            }
+            for (Bitstream source : sources) {
                 if (!anonymousCanDownload(source)) {
                     return false;
                 }
