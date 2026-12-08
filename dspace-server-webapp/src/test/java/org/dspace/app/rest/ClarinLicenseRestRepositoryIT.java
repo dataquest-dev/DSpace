@@ -548,10 +548,10 @@ public class ClarinLicenseRestRepositoryIT extends AbstractControllerIntegration
                 .andExpect(jsonPath("$.name", is(firstCLicense.getName())));
     }
 
-    // 405 - a licence id must never be resolved as a workspace item id, so a submitter who can edit
-    // their own workspace item must not get any licence metadata written to it through this endpoint
+    // 405 - the removed PATCH never looked up a licence, it loaded a workspace item by the path id,
+    // so passing the submitter's own workspace item id was enough; no licence with that id is needed
     @Test
-    public void patchClarinLicenseDoesNotChangeWorkspaceItemWithTheSameId() throws Exception {
+    public void patchWithWorkspaceItemIdDoesNotChangeTheWorkspaceItem() throws Exception {
         context.turnOffAuthorisationSystem();
         Collection collection = CollectionBuilder.createCollection(context, parentCommunity)
                 .withName("Submission collection")
