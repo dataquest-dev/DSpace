@@ -166,10 +166,20 @@ public class OreUrlValidatorTest {
         config.put(PREFIX + "allowedInternalHosts", new String[] {"127.0.0.1"});
         assertAllowed(solr, anchoredOn("127.0.0.1:8983"));
 
-        // CIDR entries are matched against the resolved address instead of the host name
+        // a CIDR entry covers a URL that names an address inside the range
         config.put(PREFIX + "allowedInternalHosts", new String[] {"10.0.0.0/8"});
         assertAllowed("http://10.1.2.3/internal", anchoredOn("10.1.2.3"));
         assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://192.168.1.1/internal", anchoredOn("192.168.1.1"));
+    }
+
+    @Test
+    public void aCidrEntryDoesNotCoverAHostnameThatResolvesIntoIt() {
+        // whoever owns a name decides what it resolves to, so a collection admin could point an oai_source of
+        // their own at a name inside the range; localhost stands in for that name without a network lookup
+        config.put(PREFIX + "allowedInternalHosts", new String[] {"127.0.0.0/8", "::1/128"});
+        assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://localhost:6379/x", anchoredOn("localhost:6379"));
+        assertAllowed("http://127.0.0.1:6379/x", anchoredOn("127.0.0.1:6379"));
+        assertAllowed("http://[::1]:6379/x", anchoredOn("[::1]:6379"));
     }
 
     @Test
