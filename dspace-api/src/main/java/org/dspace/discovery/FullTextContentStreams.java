@@ -30,7 +30,6 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.Logger;
 import org.apache.solr.common.util.ContentStreamBase;
 import org.dspace.authorize.AuthorizationBitstreamUtils;
-import org.dspace.authorize.AuthorizeException;
 import org.dspace.authorize.ResourcePolicy;
 import org.dspace.authorize.factory.AuthorizeServiceFactory;
 import org.dspace.authorize.service.AuthorizeService;
@@ -40,8 +39,6 @@ import org.dspace.content.BitstreamFormat;
 import org.dspace.content.Bundle;
 import org.dspace.content.Item;
 import org.dspace.content.factory.ClarinServiceFactory;
-import org.dspace.content.factory.ContentServiceFactory;
-import org.dspace.content.service.BitstreamService;
 import org.dspace.content.service.clarin.ClarinLicenseResourceMappingService;
 import org.dspace.core.Constants;
 import org.dspace.core.Context;
@@ -50,6 +47,8 @@ import org.dspace.eperson.factory.EPersonServiceFactory;
 import org.dspace.eperson.service.GroupService;
 import org.dspace.services.ConfigurationService;
 import org.dspace.services.factory.DSpaceServicesFactory;
+import org.dspace.storage.bitstore.factory.StorageServiceFactory;
+import org.dspace.storage.bitstore.service.BitstreamStorageService;
 
 /**
  * Construct a <code>ContentStream</code> from a <code>File</code>
@@ -61,7 +60,7 @@ public class FullTextContentStreams extends ContentStreamBase {
 
     protected final Context context;
     protected List<FullTextBitstream> fullTextStreams;
-    protected BitstreamService bitstreamService;
+    protected BitstreamStorageService bitstreamStorageService;
     protected AuthorizeService authorizeService;
     protected ResourcePolicyService resourcePolicyService;
     protected GroupService groupService;
@@ -129,15 +128,20 @@ public class FullTextContentStreams extends ContentStreamBase {
      * ORIGINAL files is skipped, because its license can no longer be checked. An error counts as no.
      *
      * <p>When TEXT is on the {@code core.authorization.restricted-bundle} list, its bitstreams carry no
-     * policies at all (admin only), so only the source files decide.</p>
+     * policies at all (admin only), so only the source files decide. A TEXT bitstream that still has READ
+     * policies (created before the bundle was restricted) is checked as before.</p>
      */
     private boolean isAnonymousReadable(Item parentItem, Bitstream textBitstream) {
         try {
-            if (!isTextBundleRestricted() && !anonymousCanDownload(textBitstream)) {
-                return false;
-            }
             List<Bitstream> sources = findSourceBitstreams(parentItem, textBitstream);
             if (sources.isEmpty()) {
+                return false;
+            }
+            boolean adminOnlyText = isTextBundleRestricted() && !hasReadPolicy(textBitstream);
+            if (!adminOnlyText && !hasAnonymousRead(textBitstream)) {
+                return false;
+            }
+            if (!licenseAllowsAnonymous(textBitstream)) {
                 return false;
             }
             for (Bitstream source : sources) {
@@ -158,7 +162,11 @@ public class FullTextContentStreams extends ContentStreamBase {
      * download it (confirmation NOT_REQUIRED or ALLOW_ANONYMOUS).
      */
     private boolean anonymousCanDownload(Bitstream bitstream) throws SQLException {
-        return hasAnonymousRead(bitstream) && AuthorizationBitstreamUtils.licenseAllowsAnonymous(
+        return hasAnonymousRead(bitstream) && licenseAllowsAnonymous(bitstream);
+    }
+
+    private boolean licenseAllowsAnonymous(Bitstream bitstream) throws SQLException {
+        return AuthorizationBitstreamUtils.licenseAllowsAnonymous(
             getClarinLicenseResourceMappingService().findByBitstreamUUID(context, bitstream.getID()));
     }
 
@@ -183,6 +191,10 @@ public class FullTextContentStreams extends ContentStreamBase {
             }
         }
         return false;
+    }
+
+    private boolean hasReadPolicy(Bitstream bitstream) throws SQLException {
+        return !getAuthorizeService().getPoliciesActionFilter(context, bitstream, Constants.READ).isEmpty();
     }
 
     private boolean isTextBundleRestricted() {
@@ -283,11 +295,11 @@ public class FullTextContentStreams extends ContentStreamBase {
         return CollectionUtils.isEmpty(fullTextStreams);
     }
 
-    private BitstreamService getBitstreamService() {
-        if (bitstreamService == null) {
-            bitstreamService = ContentServiceFactory.getInstance().getBitstreamService();
+    private BitstreamStorageService getBitstreamStorageService() {
+        if (bitstreamStorageService == null) {
+            bitstreamStorageService = StorageServiceFactory.getInstance().getBitstreamStorageService();
         }
-        return bitstreamService;
+        return bitstreamStorageService;
     }
 
     private AuthorizeService getAuthorizeService() {
@@ -348,8 +360,11 @@ public class FullTextContentStreams extends ContentStreamBase {
             return bitstream != null ? bitstream.getSizeBytes() : -1;
         }
 
-        public InputStream getInputStream() throws SQLException, IOException, AuthorizeException {
-            return getBitstreamService().retrieve(context, bitstream);
+        public InputStream getInputStream() throws SQLException, IOException {
+            // Read access was already decided when the stream was selected. Reading through BitstreamService
+            // would check READ again for the user whose change triggered the reindex, who usually cannot read
+            // the admin-only text of a restricted TEXT bundle.
+            return getBitstreamStorageService().retrieve(context, bitstream);
         }
 
         public String getItemHandle() {
