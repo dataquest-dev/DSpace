@@ -92,7 +92,8 @@ public class OreUrlValidator {
             return Decision.reject(uri, RejectionReason.MALFORMED_AUTHORITY, "port " + uri.getPort());
         }
 
-        // 4. host confinement: the resource must share scheme+host with the oai_source or an allowed prefix
+        // 4. host confinement: the resource must share scheme, host and port with the oai_source or match an
+        // allowed prefix
         if (!isHostConfined(uri, scheme, host, policy)) {
             return Decision.reject(uri, RejectionReason.HOST_NOT_ALLOWED, "host " + host);
         }
