@@ -16,6 +16,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
+import com.google.common.net.InetAddresses;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -98,11 +99,14 @@ public class OreUrlValidator {
             return Decision.reject(uri, RejectionReason.HOST_UNRESOLVABLE, "host " + host);
         }
 
-        // 6. every returned address must pass, whatever the flag says
+        // 6. every returned address must pass unless it is explicitly exempted, whatever the flag says
         if (policy.isBlockInternalAddresses() && !isHostExempt(host, policy)) {
+            // a CIDR entry covers only a URL that names an address inside it: a hostname resolves to whatever
+            // its owner wants, so any name pointed into the range would pass as well
+            boolean addressLiteral = InetAddresses.isUriInetAddress(host);
             for (InetAddress address : addresses) {
                 String range = blockedAddresses.matchedRange(address);
-                if (range != null && !isAddressExempt(address, policy)) {
+                if (range != null && !(addressLiteral && isAddressExempt(address, policy))) {
                     return Decision.reject(uri, RejectionReason.ADDRESS_BLOCKED, range);
                 }
             }
