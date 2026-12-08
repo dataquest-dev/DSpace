@@ -32,6 +32,7 @@ import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.xpath.XPathExpressionException;
 
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.dspace.authorize.AuthorizeException;
@@ -130,6 +131,9 @@ public class OAIHarvester {
 
     // Number of records dropped because one of their files could not be downloaded at all
     private int failedRecords;
+
+    // OAI identifiers of the dropped records, for the summary at the end of the run
+    private final List<String> skippedRecordIds = new ArrayList<>();
 
     // our context
     Context ourContext;
@@ -477,9 +481,14 @@ public class OAIHarvester {
                 message.append("; ").append(failedRecords)
                        .append(" because a linked file could not be downloaded");
             }
-            message.append("; re-import the collection to retry them");
+            // a re-import is the only retry, and it runs purgeCollection first, so the message has to say so
+            message.append(". The log names them and the reasons. A skipped record is harvested again only when ")
+                   .append("the source changes it. To retry now, fix the cause first, then re-import the ")
+                   .append("collection: a re-import deletes all of its items and harvests them again");
             harvestRow.setHarvestMessage(message.toString());
             harvestRow.setHarvestStatus(HarvestedCollection.STATUS_OAI_ERROR);
+            log.warn("Records skipped while harvesting collection {} from {}: {}", targetCollection.getID(),
+                     oaiSource, String.join(", ", skippedRecordIds));
         } else {
             harvestRow.setHarvestMessage("Harvest from " + oaiSource + " successful");
             harvestRow.setHarvestStatus(HarvestedCollection.STATUS_READY);
@@ -523,9 +532,14 @@ public class OAIHarvester {
         } else {
             rejectedRecords++;
         }
-        log.warn("Skipping record {} for collection {}: ORE file {} harvested from {} was rejected ({})",
-                 itemOaiID, targetCollection.getID(), ore.getRedactedUrl(), harvestRow.getOaiSource(),
-                 ore.getReason());
+        skippedRecordIds.add(itemOaiID);
+        // the message carries the reason, the redacted URL and the detail, such as the HTTP status
+        log.warn("Skipping record {} for collection {} harvested from {}: {}", itemOaiID, targetCollection.getID(),
+                 harvestRow.getOaiSource(), ore.getMessage());
+        if (ore.getCause() != null) {
+            Throwable cause = ExceptionUtils.getRootCause(ore);
+            log.debug("Record {} was skipped after {}: {}", itemOaiID, cause.getClass().getName(), cause.getMessage());
+        }
         ourContext.restoreAuthSystemState();
         ourContext.rollback();
         reloadRequiredEntities();
