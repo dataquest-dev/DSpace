@@ -153,10 +153,11 @@ public class OREIngestionCrosswalk
         Attribute entryIdAttribute = xpathAltHref.evaluateFirst(doc);
         entryId = entryIdAttribute == null ? null : entryIdAttribute.getValue();
 
-        // Validate every aggregated resource URL up front, before any bitstream is created, so a URL rejected
-        // by the egress policy cannot leave the bitstreams of earlier resources orphaned in the assetstore
-        // when the record is rolled back. The fetch below still re-validates each URL (and every redirect hop)
-        // to guard against TOCTOU.
+        // Validate every aggregated resource URL up front, before any bitstream is created, so an href the egress
+        // policy refuses outright cannot leave the files of earlier resources orphaned in the assetstore when the
+        // record is rolled back. A failed transfer, the size cap or a refused redirect hop on a later file still
+        // leaves them: the bitstore cannot remove the file of a bitstream that is never committed. The fetch
+        // below re-validates each URL and every redirect hop, so a DNS answer that changes in between is caught.
         OreUrlValidator preValidator = new OreUrlValidator();
         for (Element resource : aggregatedResources) {
             String href = resource.getAttributeValue("href");
