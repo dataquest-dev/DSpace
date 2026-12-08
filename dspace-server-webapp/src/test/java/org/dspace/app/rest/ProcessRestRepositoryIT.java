@@ -9,9 +9,12 @@ package org.dspace.app.rest;
 
 import static org.dspace.app.rest.matcher.ProcessMatcher.matchProcess;
 import static org.dspace.content.ProcessStatus.SCHEDULED;
+import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.notNullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -32,10 +35,15 @@ import org.apache.commons.io.IOUtils;
 import org.dspace.app.rest.matcher.PageMatcher;
 import org.dspace.app.rest.matcher.ProcessFileTypesMatcher;
 import org.dspace.app.rest.matcher.ProcessMatcher;
+import org.dspace.app.rest.repository.ProcessRestRepository;
 import org.dspace.app.rest.test.AbstractControllerIntegrationTest;
+import org.dspace.authorize.service.AuthorizeService;
 import org.dspace.builder.ProcessBuilder;
 import org.dspace.content.Bitstream;
 import org.dspace.content.ProcessStatus;
+import org.dspace.core.Constants;
+import org.dspace.core.Context;
+import org.dspace.eperson.EPerson;
 import org.dspace.scripts.DSpaceCommandLineParameter;
 import org.dspace.scripts.Process;
 import org.dspace.scripts.ProcessLogLevel;
@@ -49,6 +57,12 @@ public class ProcessRestRepositoryIT extends AbstractControllerIntegrationTest {
 
     @Autowired
     private ProcessService processService;
+
+    @Autowired
+    private ProcessRestRepository processRestRepository;
+
+    @Autowired
+    private AuthorizeService authorizeService;
 
     Process process;
 
@@ -1031,5 +1045,51 @@ public class ProcessRestRepositoryIT extends AbstractControllerIntegrationTest {
         String adminToken = getAuthToken(admin.getEmail(), password);
         getClient(adminToken).perform(get("/api/system/processes/" + process.getID()))
                              .andExpect(status().isOk());
+    }
+
+    @Test
+    public void initFailsLeftoverProcessAndLetsOwnerReadItsLog() throws Exception {
+        Process leftover = createLeftoverProcess(eperson);
+
+        processRestRepository.init();
+
+        try (Context check = new Context()) {
+            Process failed = processService.find(check, leftover.getID());
+            assertThat(failed.getProcessStatus(), is(ProcessStatus.FAILED));
+            // the process from setup() was still SCHEDULED
+            assertThat(processService.find(check, process.getID()).getProcessStatus(), is(ProcessStatus.FAILED));
+            Bitstream logBitstream = processService.getBitstream(check, failed, Process.OUTPUT_TYPE);
+            assertThat(logBitstream, notNullValue());
+            assertThat(authorizeService.authorizeActionBoolean(check, check.reloadEntity(eperson), logBitstream,
+                                                               Constants.READ, false), is(true));
+            assertThat(authorizeService.authorizeActionBoolean(check, null, logBitstream, Constants.READ, false),
+                       is(false));
+        }
+    }
+
+    @Test
+    public void initFailsLeftoverProcessWhoseOwnerWasDeleted() throws Exception {
+        // Deleting the owner sets the process owner to null
+        Process leftover = createLeftoverProcess(null);
+
+        processRestRepository.init();
+
+        try (Context check = new Context()) {
+            Process failed = processService.find(check, leftover.getID());
+            assertThat(failed.getProcessStatus(), is(ProcessStatus.FAILED));
+            Bitstream logBitstream = processService.getBitstream(check, failed, Process.OUTPUT_TYPE);
+            assertThat(logBitstream, notNullValue());
+            assertThat(authorizeService.getPolicies(check, logBitstream), empty());
+        }
+    }
+
+    private Process createLeftoverProcess(EPerson owner) throws Exception {
+        context.turnOffAuthorisationSystem();
+        Process leftover = ProcessBuilder.createProcess(context, owner, "mock-script", parameters)
+                                         .withProcessStatus(ProcessStatus.RUNNING)
+                                         .build();
+        context.restoreAuthSystemState();
+        context.commit();
+        return leftover;
     }
 }

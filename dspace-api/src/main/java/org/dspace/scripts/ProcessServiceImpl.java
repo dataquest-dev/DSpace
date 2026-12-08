@@ -187,12 +187,21 @@ public class ProcessServiceImpl implements ProcessService {
         MetadataField dspaceProcessFileTypeField = metadataFieldService
             .findByString(context, Process.BITSTREAM_TYPE_METADATAFIELD, '.');
         bitstreamService.addMetadata(context, bitstream, dspaceProcessFileTypeField, null, type);
-        authorizeService.addPolicy(context, bitstream, Constants.READ, context.getCurrentUser());
-        authorizeService.addPolicy(context, bitstream, Constants.WRITE, context.getCurrentUser());
-        authorizeService.addPolicy(context, bitstream, Constants.DELETE, context.getCurrentUser());
+        addCurrentUserPolicies(context, bitstream);
         bitstreamService.update(context, bitstream);
         process.addBitstream(bitstream);
         update(context, process);
+    }
+
+    private void addCurrentUserPolicies(Context context, Bitstream bitstream) throws SQLException, AuthorizeException {
+        EPerson user = context.getCurrentUser();
+        // No user, e.g. a process without an owner failed at startup: its files stay admin-only
+        if (user == null) {
+            return;
+        }
+        authorizeService.addPolicy(context, bitstream, Constants.READ, user);
+        authorizeService.addPolicy(context, bitstream, Constants.WRITE, user);
+        authorizeService.addPolicy(context, bitstream, Constants.DELETE, user);
     }
 
     @Override
@@ -368,8 +377,17 @@ public class ProcessServiceImpl implements ProcessService {
         List<Process> processesToBeFailed = findByStatusAndCreationTimeOlderThan(
                 context, List.of(ProcessStatus.RUNNING, ProcessStatus.SCHEDULED), Instant.now());
         for (Process process : processesToBeFailed) {
-            context.setCurrentUser(process.getEPerson());
-            // Fail the process.
+            failLeftoverProcess(context, process);
+        }
+    }
+
+    private void failLeftoverProcess(Context context, Process process)
+            throws SQLException, IOException, AuthorizeException {
+        // The owner becomes the current user so it can read the log. Nobody is logged in at startup and the
+        // owner is null if it was deleted or never set, so the owner-or-admin checks are turned off here.
+        context.setCurrentUser(process.getEPerson());
+        context.turnOffAuthorisationSystem();
+        try {
             log.info("Process with ID {} did not complete before tomcat shutdown, failing it now.", process.getID());
             fail(context, process);
             // But still attach its log to the process.
@@ -377,6 +395,8 @@ public class ProcessServiceImpl implements ProcessService {
                       "Process did not complete before tomcat shutdown.",
                       ProcessLogLevel.ERROR);
             createLogBitstream(context, process);
+        } finally {
+            context.restoreAuthSystemState();
         }
     }
 
