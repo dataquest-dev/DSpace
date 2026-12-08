@@ -79,7 +79,7 @@ public class ShibAuthentication implements AuthenticationMethod {
      * The only request path on which Shibboleth values are read from HTTP headers. This path is handled by the
      * Shibboleth SP; on other paths only request attributes (e.g. AJP) are used.
      */
-    private static final String SHIBBOLETH_LOGIN_PATH = "/api/authn/shibboleth";
+    public static final String SHIBBOLETH_LOGIN_PATH = "/api/authn/shibboleth";
 
     /**
      * Additional metadata mappings
@@ -506,7 +506,7 @@ public class ShibAuthentication implements AuthenticationMethod {
             // Determine the server return URL, where shib will send the user after authenticating.
             // We need it to trigger DSpace's ShibbolethLoginFilter so we will extract the user's information,
             // locally authenticate them & then redirect back to the UI.
-            String returnURL = configurationService.getProperty("dspace.server.url") + "/api/authn/shibboleth"
+            String returnURL = configurationService.getProperty("dspace.server.url") + SHIBBOLETH_LOGIN_PATH
                     + ((redirectUrl != null) ? "?redirectUrl=" + redirectUrl : "");
 
             try {
@@ -1086,7 +1086,9 @@ public class ShibAuthentication implements AuthenticationMethod {
 
     /**
      * Whether the request targets {@value #SHIBBOLETH_LOGIN_PATH}, the only path on which HTTP headers are read.
-     * Compares the raw request URI, so an encoded or otherwise rewritten path does not qualify.
+     * Compares the request URI as received, without decoding it, so a percent-encoded variant of the path or one
+     * with a trailing slash does not qualify. The context path is not normalized either (e.g. "/server;x"), so
+     * the proxy in front of DSpace must pass only the exact login path through mod_shib.
      */
     private static boolean isShibbolethLoginRequest(HttpServletRequest request) {
         return (request.getContextPath() + SHIBBOLETH_LOGIN_PATH).equals(request.getRequestURI());

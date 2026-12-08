@@ -270,6 +270,29 @@ public class ShibbolethLoginFilterIT extends AbstractControllerIntegrationTest {
     }
 
     @Test
+    public void roleHeaderOnTokenRefreshAddsNoSpecialGroup() throws Exception {
+        context.turnOffAuthorisationSystem();
+        GroupBuilder.createGroup(context).withName("Shibboleth Faculty").build();
+        context.restoreAuthSystemState();
+        configurationService.setProperty("authentication-shibboleth.role.faculty", "Shibboleth Faculty");
+
+        String token = getClient().perform(get("/api/authn/shibboleth").requestAttr("SHIB-MAIL", eperson.getEmail()))
+                                  .andExpect(status().is3xxRedirection())
+                                  .andReturn().getResponse().getHeader("Authorization");
+
+        // Refreshing the token re-evaluates the special groups, outside the Shibboleth login path.
+        String refreshedToken = getClient(token).perform(post("/api/authn/login")
+                                                              .header("SHIB-SCOPED-AFFILIATION", "faculty"))
+                                                .andExpect(status().isOk())
+                                                .andReturn().getResponse().getHeader("Authorization");
+
+        getClient(refreshedToken).perform(get("/api/authn/status/specialGroups"))
+                                 .andExpect(status().isOk())
+                                 .andExpect(jsonPath("$._embedded.specialGroups[*].name",
+                                                     not(hasItem("Shibboleth Faculty"))));
+    }
+
+    @Test
     public void shibbolethLoginReadsHeadersWithContextPath() throws Exception {
         getClient().perform(get("/server/api/authn/shibboleth").contextPath("/server")
                                 .header("SHIB-MAIL", eperson.getEmail()))
