@@ -96,7 +96,7 @@ RUN chmod a+rx redebug.sh undebug.sh custom_run.sh
 
 # /dspace is sticky: dspace can add folders there (temp, imports...) and delete its own, but cannot replace root's.
 # Tomcat's bin, conf and lib stay root's. webapps is dspace's, because the deploy entrypoint links the namespace
-# there. Auto deploy is off, so Tomcat deploys webapps only at start, not a file written there while it runs.
+# there. Auto deploy is off, and custom_run.sh removes anything else from webapps before Tomcat starts.
 # Session persistence is off, so Tomcat does not load SESSIONS.ser from its writable work folder.
 RUN chown root:dspace /dspace \
     && chmod 1775 /dspace \
