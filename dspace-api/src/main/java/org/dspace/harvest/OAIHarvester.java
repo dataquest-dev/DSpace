@@ -726,7 +726,8 @@ public class OAIHarvester {
             rejectedRecords++;
         }
         log.warn("Skipping record {} for collection {}: ORE file {} harvested from {} was rejected ({})",
-                 itemOaiID, targetCollection.getID(), ore.getUrl(), harvestRow.getOaiSource(), ore.getReason());
+                 itemOaiID, targetCollection.getID(), ore.getLoggableUrl(), harvestRow.getOaiSource(),
+                 ore.getReason());
         ourContext.restoreAuthSystemState();
         ourContext.rollback();
         reloadRequiredEntities();
