@@ -12,6 +12,9 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.mockserver.model.HttpRequest.request;
 import static org.mockserver.model.HttpResponse.response;
 
@@ -19,19 +22,24 @@ import java.io.IOException;
 import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import com.sun.net.httpserver.HttpServer;
+import org.apache.http.HttpVersion;
 import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.HttpGet;
+import org.apache.http.client.methods.HttpUriRequest;
 import org.apache.http.conn.DnsResolver;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.HttpClientBuilder;
 import org.apache.http.impl.client.HttpClients;
+import org.apache.http.message.BasicHeader;
+import org.apache.http.message.BasicStatusLine;
 import org.apache.http.util.EntityUtils;
 import org.dspace.administer.FileDownloader.InternalAddressBlockingDnsResolver;
 import org.dspace.administer.FileDownloader.InternalAddressException;
@@ -111,19 +119,26 @@ public class FileDownloaderTest {
         }
     }
 
-    /** IPv4-compatible, NAT64 and 6to4 addresses are judged by the IPv4 address they carry. */
+    /** IPv4-compatible, IPv4-translated, NAT64 and 6to4 addresses are judged by the IPv4 address they carry. */
     @Test
     public void testIpv6AddressesWithEmbeddedIpv4AreJudgedByTheIpv4Part() throws Exception {
         // IPv4-compatible ::a.b.c.d, NAT64 64:ff9b::/96 and 6to4 2002::/16
-        String[] internal = {"::7f00:1", "::a00:1", "64:ff9b::7f00:1", "64:ff9b::a9fe:a9fe", "2002:7f00:1::1",
-            "2002:c0a8:101::1"};
+        String[] internal = {"::7f00:1", "::a00:1", "::ffff:0:7f00:1", "::ffff:0:a00:1", "64:ff9b::7f00:1",
+            "64:ff9b::a9fe:a9fe", "2002:7f00:1::1", "2002:c0a8:101::1"};
         for (String address : internal) {
             assertTrue(address, FileDownloader.isInternal(InetAddress.getByName(address)));
         }
-        String[] external = {"::808:808", "64:ff9b::808:808", "2002:808:808::1"};
+        String[] external = {"::808:808", "::ffff:0:808:808", "64:ff9b::808:808", "2002:808:808::1"};
         for (String address : external) {
             assertFalse(address, FileDownloader.isInternal(InetAddress.getByName(address)));
         }
+    }
+
+    /** Teredo addresses hide their IPv4 addresses, so the whole 2001::/32 range is internal. */
+    @Test
+    public void testTeredoAddressesAreBlocked() throws Exception {
+        assertTrue(FileDownloader.isInternal(InetAddress.getByName("2001:0:4136:e378:8000:63bf:3fff:fdd2")));
+        assertFalse(FileDownloader.isInternal(InetAddress.getByName("2001:4860:4860::8888")));
     }
 
     /** One internal address among the answers is enough to refuse the host. */
@@ -236,6 +251,71 @@ public class FileDownloaderTest {
         } finally {
             server.stop(0);
         }
+    }
+
+    /** A chain of exactly five redirects is followed to the file. */
+    @Test
+    public void testFiveRedirectsAreFollowed() throws Exception {
+        for (int hop = 0; hop < 5; hop++) {
+            redirect("/chain/" + hop, hop < 4 ? "/chain/" + (hop + 1) : "/test");
+        }
+        try (CloseableHttpClient client = newClient(HttpClients.custom(), allowTestHost());
+             CloseableHttpResponse response = FileDownloader.download(client, testUri("/chain/0"))) {
+            assertEquals(200, response.getStatusLine().getStatusCode());
+            assertEquals("test", EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8));
+        }
+    }
+
+    /** A redirect loop stops after five redirects. */
+    @Test
+    public void testRedirectLoopIsStopped() throws Exception {
+        redirect("/loop", "/loop");
+        try (CloseableHttpClient client = newClient(HttpClients.custom(), allowTestHost())) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> FileDownloader.download(client, testUri("/loop")));
+            assertTrue(e.getMessage(), e.getMessage().startsWith("Too many redirects"));
+        }
+        mockServerRule.getClient().verify(request().withPath("/loop"), VerificationTimes.exactly(6));
+    }
+
+    /** The scheme is checked on every hop, not only for the URL the user gave. */
+    @Test
+    public void testRedirectToOtherSchemeIsRejected() throws Exception {
+        redirect("/to-ftp", "ftp://localhost/x");
+        try (CloseableHttpClient client = newClient(HttpClients.custom(), allowTestHost())) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> FileDownloader.download(client, testUri("/to-ftp")));
+            assertTrue(e.getMessage(), e.getMessage().startsWith("Only http and https"));
+        }
+    }
+
+    /** A redirect from https to http is refused before the http URL is requested. */
+    @Test
+    public void testRedirectFromHttpsToHttpIsRejected() throws Exception {
+        CloseableHttpResponse redirect = mock(CloseableHttpResponse.class);
+        when(redirect.getStatusLine()).thenReturn(new BasicStatusLine(HttpVersion.HTTP_1_1, 302, "Found"));
+        when(redirect.getFirstHeader("Location"))
+                .thenReturn(new BasicHeader("Location", testUri("/test").toString()));
+        CloseableHttpClient client = mock(CloseableHttpClient.class);
+        when(client.execute(any(HttpUriRequest.class))).thenReturn(redirect);
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            () -> FileDownloader.download(client, URI.create("https://" + TEST_HOST + "/start")));
+        assertTrue(e.getMessage(), e.getMessage().startsWith("Redirect from https to"));
+        mockServerRule.getClient().verify(request().withPath("/test"), VerificationTimes.never());
+    }
+
+    private void redirect(String path, String location) {
+        mockServerRule.getClient().when(request().withMethod("GET").withPath(path))
+                .respond(response().withStatusCode(302).withHeader("Location", location));
+    }
+
+    private static DnsResolver allowTestHost() {
+        return new InternalAddressBlockingDnsResolver(host -> addresses("127.0.0.1"), new String[] {TEST_HOST});
+    }
+
+    private URI testUri(String path) {
+        return URI.create(String.format("http://%s:%d%s", TEST_HOST, mockServerRule.getPort(), path));
     }
 
     // DSpaceHttpClientFactory needs the DSpace kernel, which this test does not start

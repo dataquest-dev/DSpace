@@ -27,6 +27,7 @@ import org.apache.commons.cli.ParseException;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.http.Header;
 import org.apache.http.HttpEntity;
+import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.conn.DnsResolver;
@@ -56,6 +57,7 @@ import org.dspace.identifier.factory.IdentifierServiceFactory;
 import org.dspace.identifier.service.IdentifierService;
 import org.dspace.scripts.DSpaceRunnable;
 import org.dspace.scripts.configuration.ScriptConfiguration;
+import org.dspace.services.ConfigurationService;
 import org.dspace.services.factory.DSpaceServicesFactory;
 import org.dspace.utils.DSpace;
 import org.slf4j.Logger;
@@ -66,11 +68,17 @@ public class FileDownloader extends DSpaceRunnable<FileDownloaderConfiguration> 
 
     private static final Logger log = LoggerFactory.getLogger(FileDownloader.class);
     private static final String ALLOWED_INTERNAL_HOSTS = "file-downloader.allowed-internal-hosts";
+    private static final String CONNECT_TIMEOUT = "file-downloader.connect-timeout";
+    private static final String READ_TIMEOUT = "file-downloader.read-timeout";
+    private static final int DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
+    private static final int DEFAULT_READ_TIMEOUT_MS = 60_000;
     private static final int MAX_REDIRECTS = 5;
     private static final Set<Integer> REDIRECT_CODES = Set.of(301, 302, 303, 307, 308);
     private static final Set<String> SUPPORTED_SCHEMES = Set.of("http", "https");
     private static final byte[] IPV4_MAPPED_PREFIX = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (byte) 0xff, (byte) 0xff};
     private static final byte[] IPV4_COMPATIBLE_PREFIX = new byte[12];
+    private static final byte[] IPV4_TRANSLATED_PREFIX = {0, 0, 0, 0, 0, 0, 0, 0, (byte) 0xff, (byte) 0xff, 0, 0};
+    private static final byte[] TEREDO_PREFIX = {0x20, 0x01, 0, 0};
     private static final byte[] NAT64_PREFIX = {0, 0x64, (byte) 0xff, (byte) 0x9b, 0, 0, 0, 0, 0, 0, 0, 0};
     private static final byte[] SIX_TO_FOUR_PREFIX = {0x20, 0x02};
     private boolean help = false;
@@ -178,9 +186,17 @@ public class FileDownloader extends DSpaceRunnable<FileDownloaderConfiguration> 
 
         DnsResolver dnsResolver = new InternalAddressBlockingDnsResolver(SystemDefaultDnsResolver.INSTANCE,
                 DSpaceServicesFactory.getInstance().getConfigurationService().getArrayProperty(ALLOWED_INTERNAL_HOSTS));
+        ConfigurationService configurationService = DSpaceServicesFactory.getInstance().getConfigurationService();
+        // without timeouts a server that accepts the connection and never answers holds a script thread forever
+        int connectTimeout = configurationService.getIntProperty(CONNECT_TIMEOUT, DEFAULT_CONNECT_TIMEOUT_MS);
+        RequestConfig timeouts = RequestConfig.custom()
+                .setConnectTimeout(connectTimeout)
+                .setConnectionRequestTimeout(connectTimeout)
+                .setSocketTimeout(configurationService.getIntProperty(READ_TIMEOUT, DEFAULT_READ_TIMEOUT_MS))
+                .build();
         // no proxy: a proxy resolves the host itself, so the address check would not apply
-        try (CloseableHttpClient client = buildClient(DSpaceHttpClientFactory.getInstance().builder(false),
-                dnsResolver);
+        try (CloseableHttpClient client = buildClient(DSpaceHttpClientFactory.getInstance().builder(false)
+                .setDefaultRequestConfig(timeouts), dnsResolver);
              CloseableHttpResponse response = download(client, uri)) {
             int status = response.getStatusLine().getStatusCode();
             if (status >= 300) {
@@ -231,7 +247,7 @@ public class FileDownloader extends DSpaceRunnable<FileDownloaderConfiguration> 
      * GET the URL. Redirects are followed here, not by the client, so that every hop goes through the address
      * check again. The caller closes the returned response.
      */
-    private CloseableHttpResponse download(CloseableHttpClient client, URI target) throws IOException {
+    static CloseableHttpResponse download(CloseableHttpClient client, URI target) throws IOException {
         URI current = target;
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
             CloseableHttpResponse response = get(client, current);
@@ -252,7 +268,7 @@ public class FileDownloader extends DSpaceRunnable<FileDownloaderConfiguration> 
         throw new IllegalArgumentException("Too many redirects for " + target);
     }
 
-    private CloseableHttpResponse get(CloseableHttpClient client, URI target) throws IOException {
+    private static CloseableHttpResponse get(CloseableHttpClient client, URI target) throws IOException {
         if (target.getScheme() == null || !SUPPORTED_SCHEMES.contains(target.getScheme().toLowerCase(Locale.ROOT))) {
             throw new IllegalArgumentException("Only http and https URLs are supported: " + target);
         }
@@ -269,9 +285,9 @@ public class FileDownloader extends DSpaceRunnable<FileDownloaderConfiguration> 
     /**
      * True for loopback, private, link-local, multicast, CGNAT (100.64.0.0/10), IETF protocol assignments
      * (192.0.0.0/24, includes a cloud metadata address), benchmarking (198.18.0.0/15), reserved (240.0.0.0/4,
-     * which includes the broadcast address), 0.0.0.0/8 and IPv6 unique local addresses.
-     * An IPv6 address that carries an IPv4 address (IPv4-mapped, IPv4-compatible, NAT64 or 6to4) is judged by
-     * that IPv4 address.
+     * which includes the broadcast address), 0.0.0.0/8, IPv6 unique local addresses and Teredo (2001::/32).
+     * An IPv6 address that carries an IPv4 address (IPv4-mapped, IPv4-compatible, IPv4-translated, NAT64 or
+     * 6to4) is judged by that IPv4 address.
      */
     static boolean isInternal(InetAddress address) throws UnknownHostException {
         if (address.isAnyLocalAddress() || address.isLoopbackAddress() || address.isLinkLocalAddress()
@@ -287,6 +303,10 @@ public class FileDownloader extends DSpaceRunnable<FileDownloaderConfiguration> 
                     || (first == 192 && second == 0 && raw[2] == 0)
                     || (first == 198 && (second == 18 || second == 19));
         }
+        if (startsWith(raw, TEREDO_PREFIX)) {
+            // a Teredo address carries its IPv4 addresses obfuscated, so the whole range is blocked
+            return true;
+        }
         byte[] embedded = embeddedIpv4(raw);
         if (embedded != null) {
             return isInternal(InetAddress.getByAddress(embedded));
@@ -295,12 +315,13 @@ public class FileDownloader extends DSpaceRunnable<FileDownloaderConfiguration> 
     }
 
     /**
-     * The IPv4 address inside an IPv4-mapped (::ffff:a.b.c.d), IPv4-compatible (::a.b.c.d), NAT64
-     * (64:ff9b::a.b.c.d) or 6to4 (2002:aabb:ccdd::/48) IPv6 address, or null for any other address.
+     * The IPv4 address inside an IPv4-mapped (::ffff:a.b.c.d), IPv4-compatible (::a.b.c.d), IPv4-translated
+     * (::ffff:0:a.b.c.d), NAT64 (64:ff9b::a.b.c.d) or 6to4 (2002:aabb:ccdd::/48) IPv6 address, or null for any
+     * other address.
      */
     private static byte[] embeddedIpv4(byte[] ipv6) {
         if (startsWith(ipv6, IPV4_MAPPED_PREFIX) || startsWith(ipv6, IPV4_COMPATIBLE_PREFIX)
-                || startsWith(ipv6, NAT64_PREFIX)) {
+                || startsWith(ipv6, IPV4_TRANSLATED_PREFIX) || startsWith(ipv6, NAT64_PREFIX)) {
             return Arrays.copyOfRange(ipv6, 12, 16);
         }
         if (startsWith(ipv6, SIX_TO_FOUR_PREFIX)) {

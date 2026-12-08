@@ -16,10 +16,12 @@ import static org.mockserver.model.HttpResponse.response;
 
 import java.io.InputStream;
 import java.net.ServerSocket;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 import org.apache.commons.io.IOUtils;
 import org.dspace.AbstractIntegrationTestWithDatabase;
@@ -42,10 +44,12 @@ import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.mockserver.junit.MockServerRule;
+import org.mockserver.model.Delay;
 
 public class FileDownloaderIT extends AbstractIntegrationTestWithDatabase {
 
     private static final String ALLOWED_INTERNAL_HOSTS = "file-downloader.allowed-internal-hosts";
+    private static final String READ_TIMEOUT = "file-downloader.read-timeout";
     private static final String[] JVM_PROXY_PROPERTIES = {"http.proxyHost", "http.proxyPort", "http.nonProxyHosts"};
 
     @Rule
@@ -155,6 +159,24 @@ public class FileDownloaderIT extends AbstractIntegrationTestWithDatabase {
     @After
     public void resetAllowedInternalHosts() {
         configurationService.setProperty(ALLOWED_INTERNAL_HOSTS, null);
+        configurationService.setProperty(READ_TIMEOUT, null);
+    }
+
+    /** A server that accepts the request and never answers fails the download once the read timeout passes. */
+    @Test
+    public void testServerThatNeverAnswersTimesOut() throws Exception {
+        configurationService.setProperty(READ_TIMEOUT, 500);
+        mockServerRule.getClient().when(request().withMethod("GET").withPath("/slow"))
+                .respond(response().withStatusCode(200).withBody("late").withDelay(new Delay(TimeUnit.SECONDS, 30)));
+        context.setCurrentUser(eperson);
+        Item i = workspaceItem.getItem();
+
+        String[] args = new String[] {"file-downloader", "-w", workspaceItem.getID().toString(),
+                "-u", String.format("http://localhost:%s/slow", mockServerRule.getPort()),
+                "-e", eperson.getEmail()};
+
+        assertThrows(SocketTimeoutException.class, () -> runDSpaceScript(args));
+        assertEquals(0, i.getBundles("ORIGINAL").size());
     }
 
     /** A URL on an internal address is refused by the resolver that the download client connects through. */
