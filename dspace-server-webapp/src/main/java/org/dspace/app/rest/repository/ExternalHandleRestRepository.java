@@ -60,6 +60,8 @@ public class ExternalHandleRestRepository {
     // the handle column is VARCHAR(256)
     private static final int MAX_HANDLE_LENGTH = 256;
     private static final int RANDOM_HANDLE_PART_LENGTH = 4;
+    // the longest address RFC 5321 allows, checked before EmailValidator, whose regex is quadratic on long input
+    private static final int MAX_EMAIL_LENGTH = 254;
 
     private static final String UPDATE_ERROR = "Cannot update the external handle.";
     // one before each of the 9 parts of the stored magic URL
@@ -267,7 +269,8 @@ public class ExternalHandleRestRepository {
         // handle parameters cannot be blank
         if (isBlank(handle.url) ||
                 isBlank(handle.title) ||
-                isBlank(handle.reportemail)) {
+                isBlank(handle.reportemail) ||
+                handle.reportemail.length() > MAX_EMAIL_LENGTH) {
             return false;
         }
 

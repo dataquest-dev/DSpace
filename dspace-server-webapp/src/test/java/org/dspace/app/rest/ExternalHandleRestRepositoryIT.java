@@ -28,6 +28,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.dspace.app.rest.matcher.ExternalHandleMatcher;
@@ -505,6 +506,16 @@ public class ExternalHandleRestRepositoryIT extends AbstractControllerIntegratio
     public void createRejectsInvalidReportEmail() throws Exception {
         postHandle(ALLOWED_URL, "title", "not-an-email")
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    public void createRejectsLongReportEmailWithoutParsingIt() throws Exception {
+        // EmailValidator needs about 10 s for this input, so anonymous requests could tie up the CPUs
+        long start = System.nanoTime();
+        postHandle(ALLOWED_URL, "title", "@".repeat(50_000) + " ")
+                .andExpect(status().isBadRequest());
+        long millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+        Assert.assertTrue("Rejecting the e-mail took " + millis + " ms", millis < 3000);
     }
 
     @Test
