@@ -479,16 +479,16 @@ public class OAIHarvester {
                 message.append("; ").append(failedRecords)
                        .append(" because a linked file could not be downloaded");
             }
+            message.append("; re-import the collection to retry them");
             harvestRow.setHarvestMessage(message.toString());
             harvestRow.setHarvestStatus(HarvestedCollection.STATUS_OAI_ERROR);
-            // lastHarvested deliberately not advanced: the skipped records fall outside the next incremental
-            // window otherwise and are never offered again; records already imported are skipped by the
-            // datestamp check in processRecord
         } else {
             harvestRow.setHarvestMessage("Harvest from " + oaiSource + " successful");
             harvestRow.setHarvestStatus(HarvestedCollection.STATUS_READY);
-            harvestRow.setLastHarvested(startTime);
         }
+        // advanced even when records were skipped: the scheduler also picks up OAI_ERROR collections, so a record
+        // that keeps failing would otherwise get the whole collection harvested again at every heartbeat
+        harvestRow.setLastHarvested(startTime);
         log.info(
             "Harvest from " + oaiSource + (skippedRecords > 0
                 ? " completed with " + skippedRecords + " skipped record(s)." : " successful.")
