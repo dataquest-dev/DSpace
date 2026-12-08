@@ -177,6 +177,13 @@ public class ConfigFileServiceImpl implements ConfigFileService {
             throw new IllegalArgumentException("Content cannot be null");
         }
 
+        // Check before the backup, or every failed attempt would leave another backup behind.
+        if (!Files.isWritable(filePath)) {
+            log.error("Configuration file '{}' is not writable: {}", fileName, filePath);
+            throw new ConfigFileUpdateException("Configuration file '" + fileName + "' is not writable at "
+                + filePath + ". Mount it writable to update it through the API.");
+        }
+
         try {
             // Create backup before updating (if file exists)
             Path backupPath = null;

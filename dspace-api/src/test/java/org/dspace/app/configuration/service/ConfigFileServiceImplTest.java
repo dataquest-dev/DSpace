@@ -13,6 +13,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
+import static org.junit.Assume.assumeFalse;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
@@ -25,6 +26,7 @@ import java.util.stream.Stream;
 
 import org.dspace.app.configuration.exception.ConfigFileNotAllowedException;
 import org.dspace.app.configuration.exception.ConfigFileNotFoundException;
+import org.dspace.app.configuration.exception.ConfigFileUpdateException;
 import org.dspace.services.ConfigurationService;
 import org.junit.After;
 import org.junit.Before;
@@ -169,6 +171,27 @@ public class ConfigFileServiceImplTest {
         // The backup goes to var/config-backups, not next to the config file
         assertEquals("Should have created one backup file", 1, countBackupFiles(backupDir, testFileName));
         assertEquals("Should not write into the config folder", 0, countBackupFiles(testConfigDir, testFileName));
+    }
+
+    @Test
+    public void testWriteConfigFile_ReadOnlyFile_FailsWithoutBackup() throws Exception {
+        Path backupDir = tempFolder.getRoot().toPath().resolve("var").resolve("config-backups");
+        testConfigFile.toFile().setWritable(false);
+        try {
+            assumeFalse("Cannot make the file read-only here (running as root?)", Files.isWritable(testConfigFile));
+            try {
+                configFileService.writeConfigFile(testFileName, "# Updated Configuration\n");
+                fail("Should throw ConfigFileUpdateException for a read-only file");
+            } catch (ConfigFileUpdateException e) {
+                assertTrue("Error message should say the file is not writable",
+                          e.getMessage().contains("not writable"));
+            }
+            // Every failed retry used to leave another backup behind
+            assertEquals("Should not create a backup", 0, countBackupFiles(backupDir, testFileName));
+            assertEquals("Content should be unchanged", testContent, Files.readString(testConfigFile));
+        } finally {
+            testConfigFile.toFile().setWritable(true);
+        }
     }
 
     @Test(expected = IllegalArgumentException.class)
