@@ -196,8 +196,7 @@ public class ExternalHandleRestRepository {
                 // create externalHandle based on the handle and the URL with the `@magicLindat` string
                 Handle oldExternalHandle = new Handle(hdl, oldHandleMagicUrl);
 
-                log.info("Handle [{}] changed url from \"{}\" to \"{}\".", hdl, oldExternalHandle.url,
-                        updatedHandle.url);
+                String oldUrl = oldExternalHandle.url;
                 oldExternalHandle.url  = updatedHandle.url;
 
                 // this has the new url and a new token
@@ -217,6 +216,7 @@ public class ExternalHandleRestRepository {
                     context.restoreAuthSystemState();
                 }
                 context.commit();
+                log.info("Handle [{}] changed url from \"{}\" to \"{}\".", hdl, oldUrl, updatedHandle.url);
 
                 // return updated external handle
                 return new ResponseEntity<>(new Handle(hdl, newMagicUrl), HttpStatus.OK);
