@@ -11,12 +11,17 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URI;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
@@ -24,11 +29,16 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
+import org.apache.http.HttpHost;
 import org.apache.http.config.Registry;
 import org.apache.http.config.RegistryBuilder;
 import org.apache.http.conn.DnsResolver;
@@ -37,6 +47,7 @@ import org.apache.http.conn.socket.PlainConnectionSocketFactory;
 import org.apache.http.impl.client.HttpClientBuilder;
 import org.apache.http.impl.client.HttpClients;
 import org.apache.http.impl.conn.PoolingHttpClientConnectionManager;
+import org.apache.http.protocol.HttpContext;
 import org.dspace.app.client.DSpaceHttpClientFactory;
 import org.dspace.services.ConfigurationService;
 import org.junit.After;
@@ -162,6 +173,62 @@ public class SafeResourceFetcherTest {
     }
 
     @Test
+    public void closingAnOversizedBodyDoesNotReadTheRestOfIt() throws Exception {
+        config.put(PREFIX + "maxBytes", 16L);
+        ExecutorService closer = Executors.newSingleThreadExecutor();
+        try (EndlessChunkedServer endless = new EndlessChunkedServer()) {
+            InputStream body = fetcher.fetch(URI.create("http://127.0.0.1:" + endless.getPort() + "/endless"),
+                                             policy());
+            assertThrows(SafeResourceFetcher.ResponseTooLargeException.class, () -> body.readAllBytes());
+            // the bitstore closes the stream right after the cap trips; a close that drains the body never ends
+            Future<?> closing = closer.submit(() -> {
+                body.close();
+                return null;
+            });
+            try {
+                closing.get(10, TimeUnit.SECONDS);
+            } catch (TimeoutException e) {
+                fail("close() kept downloading the body after the size cap was hit");
+            }
+        } finally {
+            closer.shutdownNow();
+        }
+    }
+
+    @Test
+    public void rejectsARedirectToAnotherPortOrHostBeforeSendingIt() {
+        // confined to the server's own origin, so neither another port nor another name for it may be followed
+        config.put(PREFIX + "allowedUrlPrefix", new String[] {"http://127.0.0.1:" + server.getPort()});
+        String otherPort = "http://127.0.0.1:" + (server.getPort() + 1) + "/solr/admin/cores";
+        String otherHost = "http://localhost:" + server.getPort() + "/x";
+        server.enqueue(new MockResponse().setResponseCode(302).addHeader("Location", otherPort));
+        server.enqueue(new MockResponse().setResponseCode(302).addHeader("Location", otherHost));
+
+        OreResourceRejectedException toPort =
+            assertThrows(OreResourceRejectedException.class, () -> fetcher.fetch(url("/a"), policy()));
+        assertEquals(RejectionReason.HOST_NOT_ALLOWED, toPort.getReason());
+        assertEquals(otherPort, toPort.getUrl());
+        OreResourceRejectedException toHost =
+            assertThrows(OreResourceRejectedException.class, () -> fetcher.fetch(url("/b"), policy()));
+        assertEquals(RejectionReason.HOST_NOT_ALLOWED, toHost.getReason());
+        assertEquals(otherHost, toHost.getUrl());
+        assertEquals(2, server.getRequestCount());
+    }
+
+    @Test
+    public void keepsTheDefaultPortOutOfTheHostHeader() throws Exception {
+        // pinning makes the port explicit; a presigned URL signs Host without it and would fail its check
+        httpClientFactory.when(() -> DSpaceHttpClientFactory.getInstance())
+                         .thenReturn(new PortRewritingClientFactory(server.getPort()));
+        server.enqueue(new MockResponse().setBody("signed"));
+
+        try (InputStream body = fetcher.fetch(URI.create("http://127.0.0.1/presigned?X-Amz-Signature=s"), policy())) {
+            assertEquals("signed", new String(body.readAllBytes(), UTF_8));
+        }
+        assertEquals("127.0.0.1", server.takeRequest().getHeader("Host"));
+    }
+
+    @Test
     public void pinsTheConnectionToTheValidatedAddressAndDoesNotReResolve() throws Exception {
         // the validator vets the host once; the connection must then target that exact address rather than
         // look the host up a second time, which is what defeats DNS rebinding between check and connect
@@ -251,6 +318,89 @@ public class SafeResourceFetcherTest {
             PoolingHttpClientConnectionManager manager =
                 new PoolingHttpClientConnectionManager(plaintext, null, null, dnsResolver, -1, TimeUnit.MILLISECONDS);
             return HttpClients.custom().setConnectionManager(manager);
+        }
+    }
+
+    /**
+     * Like {@link PlaintextClientFactory}, but connects every request to the given port, so a URL on the default
+     * port can be served by MockWebServer.
+     */
+    private static class PortRewritingClientFactory extends DSpaceHttpClientFactory {
+
+        private final int port;
+
+        PortRewritingClientFactory(int port) {
+            this.port = port;
+        }
+
+        @Override
+        public HttpClientBuilder builder(boolean setProxy) {
+            ConnectionSocketFactory toPort = new PlainConnectionSocketFactory() {
+                @Override
+                public Socket connectSocket(int connectTimeout, Socket socket, HttpHost host,
+                                            InetSocketAddress remoteAddress, InetSocketAddress localAddress,
+                                            HttpContext context) throws IOException {
+                    return super.connectSocket(connectTimeout, socket, host,
+                                               new InetSocketAddress(remoteAddress.getAddress(), port),
+                                               localAddress, context);
+                }
+            };
+            Registry<ConnectionSocketFactory> registry = RegistryBuilder.<ConnectionSocketFactory>create()
+                .register("http", toPort)
+                .build();
+            return HttpClients.custom().setConnectionManager(new PoolingHttpClientConnectionManager(registry));
+        }
+    }
+
+    /**
+     * Answers every request with a chunked body that never ends, which MockWebServer cannot do because it
+     * buffers the whole body first.
+     */
+    private static class EndlessChunkedServer implements AutoCloseable {
+
+        private final ServerSocket serverSocket;
+        private final Thread writer;
+
+        EndlessChunkedServer() throws IOException {
+            serverSocket = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
+            writer = new Thread(this::serve, "endless-chunked-body");
+            writer.setDaemon(true);
+            writer.start();
+        }
+
+        int getPort() {
+            return serverSocket.getLocalPort();
+        }
+
+        private void serve() {
+            try (Socket socket = serverSocket.accept()) {
+                skipRequestHeaders(socket.getInputStream());
+                OutputStream out = socket.getOutputStream();
+                out.write("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n".getBytes(UTF_8));
+                byte[] chunk = ("1000\r\n" + body(4096) + "\r\n").getBytes(UTF_8);
+                while (!serverSocket.isClosed()) {
+                    out.write(chunk);
+                }
+            } catch (IOException e) {
+                // the client went away or the test closed the server, either ends the body
+            }
+        }
+
+        private static void skipRequestHeaders(InputStream in) throws IOException {
+            int matched = 0;
+            byte[] end = "\r\n\r\n".getBytes(UTF_8);
+            while (matched < end.length) {
+                int read = in.read();
+                if (read < 0) {
+                    return;
+                }
+                matched = read == end[matched] ? matched + 1 : (read == end[0] ? 1 : 0);
+            }
+        }
+
+        @Override
+        public void close() throws IOException {
+            serverSocket.close();
         }
     }
 
