@@ -63,6 +63,8 @@ public class ExternalHandleRestRepository {
     private static final int RANDOM_HANDLE_PART_LENGTH = 4;
     // the longest address RFC 5321 allows, checked before EmailValidator, whose regex is quadratic on long input
     private static final int MAX_EMAIL_LENGTH = 254;
+    // the subprefix becomes part of the handle path and is logged, so no URL delimiters, spaces or line breaks
+    private static final Pattern SUBPREFIX_PATTERN = Pattern.compile("[A-Za-z0-9_.-]+");
     // browsers leave these unencoded in the query and fragment (e.g. in a URL copied from the address bar), but
     // java.net.URI rejects them; a host that contains one stays invalid after encoding
     private static final String[] CHARS_BROWSERS_KEEP_UNENCODED = {"|", "{", "}", "^", "`"};
@@ -276,6 +278,10 @@ public class ExternalHandleRestRepository {
                 isBlank(handle.title) ||
                 isBlank(handle.reportemail) ||
                 handle.reportemail.length() > MAX_EMAIL_LENGTH) {
+            return false;
+        }
+
+        if (isNotBlank(handle.subprefix) && !SUBPREFIX_PATTERN.matcher(handle.subprefix).matches()) {
             return false;
         }
 

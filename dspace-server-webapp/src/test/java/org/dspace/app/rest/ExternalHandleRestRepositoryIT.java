@@ -521,6 +521,23 @@ public class ExternalHandleRestRepositoryIT extends AbstractControllerIntegratio
     }
 
     @Test
+    public void createRejectsSubprefixThatIsNotAWord() throws Exception {
+        for (String subprefix : List.of("a/b", "a?b", "a#b", "a\r\nb", "a b")) {
+            getClient().perform(post("/api/services/handles")
+                            .content(mapper.writeValueAsBytes(Map.of(
+                                    "url", ALLOWED_URL,
+                                    "title", "title",
+                                    "reportemail", TEST_EMAIL,
+                                    "subprefix", subprefix
+                            )))
+                            .contentType(contentType))
+                    .andExpect(status().isBadRequest());
+        }
+        createHandle(null, Map.of("url", ALLOWED_URL, "title", "title", "reportemail", TEST_EMAIL,
+                "subprefix", "UD_2.15-x"));
+    }
+
+    @Test
     public void createRejectsInvalidReportEmail() throws Exception {
         postHandle(ALLOWED_URL, "title", "not-an-email")
                 .andExpect(status().isBadRequest());
