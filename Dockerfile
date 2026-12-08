@@ -92,11 +92,11 @@ RUN ln -s $DSPACE_INSTALL/webapps/server   /usr/local/tomcat/webapps/server
 #    ln -s $DSPACE_INSTALL/webapps/server   /usr/local/tomcat/webapps/ROOT
 
 WORKDIR /usr/local/tomcat/bin
-RUN chmod a+rx redebug.sh undebug.sh custom_run.sh
+RUN chmod a+rx redebug.sh undebug.sh custom_run.sh setenv.sh
 
 # /dspace is sticky: dspace can add folders there (temp, imports...) and delete its own, but cannot replace root's.
 # Tomcat's bin, conf and lib stay root's. webapps is dspace's, because the deploy entrypoint links the namespace
-# there. Auto deploy is off, and custom_run.sh removes anything else from webapps before Tomcat starts.
+# there. Auto deploy is off, and bin/setenv.sh removes anything else from webapps every time Tomcat starts.
 # Session persistence is off, so Tomcat does not load SESSIONS.ser from its writable work folder.
 # The default context.xml has the same Manager line commented out, so the check looks for it right before </Context>.
 RUN chown root:dspace /dspace \
