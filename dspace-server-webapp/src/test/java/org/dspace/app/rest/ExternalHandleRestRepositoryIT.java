@@ -521,6 +521,23 @@ public class ExternalHandleRestRepositoryIT extends AbstractControllerIntegratio
     }
 
     @Test
+    public void updateRejectsUrlsThatCreateRejects() throws Exception {
+        configurationService.setProperty(urlBlacklistConfig, null);
+        configurationService.setProperty(hostBlacklistConfig, "evil\\.example");
+        for (String url : List.of("https://evil.example\\@lindat.cz/", "file://lindat.cz/etc/passwd",
+                "https://EVIL.example/", "https://evil.example./")) {
+            getClient().perform(put("/api/services/handles")
+                            .content(mapper.writeValueAsBytes(Map.of(
+                                    "handle", prefix + "0",
+                                    "token", "token0",
+                                    "url", url
+                            )))
+                            .contentType(contentType))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
     public void createRejectsSubprefixThatIsNotAWord() throws Exception {
         for (String subprefix : List.of("a/b", "a?b", "a#b", "a\r\nb", "a b")) {
             getClient().perform(post("/api/services/handles")
