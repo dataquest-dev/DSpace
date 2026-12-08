@@ -25,6 +25,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.apache.commons.collections4.CollectionUtils;
+import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.Logger;
 import org.dspace.app.requestitem.RequestItem;
@@ -820,7 +821,17 @@ public class ItemServiceImpl extends DSpaceObjectServiceImpl<Item> implements It
                                    "REINSTATE", getIdentifiers(context, item)));
 
         // restore all WITHDRAWN_READ authorization policies back to READ
+        String[] restrictedBundles = configurationService.getArrayProperty(
+            "core.authorization.restricted-bundle", Constants.DEFAULT_RESTRICTED_BUNDLES);
         for (Bundle bnd : item.getBundles()) {
+            // A restricted bundle withdrawn before the restriction existed still has policies: keep it admin-only
+            if (ArrayUtils.contains(restrictedBundles, bnd.getName())) {
+                authorizeService.removeAllPolicies(context, bnd);
+                for (Bitstream bs : bnd.getBitstreams()) {
+                    authorizeService.removeAllPolicies(context, bs);
+                }
+                continue;
+            }
             authorizeService.switchPoliciesAction(context, bnd, Constants.WITHDRAWN_READ, Constants.READ);
             for (Bitstream bs : bnd.getBitstreams()) {
                 authorizeService.switchPoliciesAction(context, bs, Constants.WITHDRAWN_READ, Constants.READ);

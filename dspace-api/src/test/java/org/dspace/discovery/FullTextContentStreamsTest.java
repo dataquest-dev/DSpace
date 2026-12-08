@@ -11,6 +11,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayInputStream;
@@ -27,11 +29,11 @@ import org.dspace.authorize.service.ResourcePolicyService;
 import org.dspace.content.Bitstream;
 import org.dspace.content.Bundle;
 import org.dspace.content.Item;
-import org.dspace.content.service.BitstreamService;
 import org.dspace.core.Constants;
 import org.dspace.eperson.Group;
 import org.dspace.eperson.service.GroupService;
 import org.dspace.services.ConfigurationService;
+import org.dspace.storage.bitstore.service.BitstreamStorageService;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -50,7 +52,7 @@ public class FullTextContentStreamsTest {
     private FullTextContentStreams streams;
 
     @Mock
-    private BitstreamService bitstreamService;
+    private BitstreamStorageService bitstreamStorageService;
 
     @Mock
     private AuthorizeService authorizeService;
@@ -115,11 +117,11 @@ public class FullTextContentStreamsTest {
         when(textBitstream2.getSizeBytes()).thenReturn(2L);
         when(textBitstream3.getSizeBytes()).thenReturn(3L);
 
-        when(bitstreamService.retrieve(null, textBitstream1))
+        when(bitstreamStorageService.retrieve(null, textBitstream1))
             .thenReturn(new ByteArrayInputStream("This is text 1".getBytes(StandardCharsets.UTF_8)));
-        when(bitstreamService.retrieve(null, textBitstream2))
+        when(bitstreamStorageService.retrieve(null, textBitstream2))
             .thenReturn(new ByteArrayInputStream("This is text 2".getBytes(StandardCharsets.UTF_8)));
-        when(bitstreamService.retrieve(null, textBitstream3))
+        when(bitstreamStorageService.retrieve(null, textBitstream3))
             .thenReturn(new ByteArrayInputStream("This is text 3".getBytes(StandardCharsets.UTF_8)));
 
         // By default every TEXT bitstream is readable by anonymous users.
@@ -137,7 +139,7 @@ public class FullTextContentStreamsTest {
         when(configurationService.getArrayProperty(RESTRICTED_BUNDLES_PROPERTY, Constants.DEFAULT_RESTRICTED_BUNDLES))
             .thenReturn(new String[0]);
 
-        streams.bitstreamService = bitstreamService;
+        streams.bitstreamStorageService = bitstreamStorageService;
         streams.authorizeService = authorizeService;
         streams.resourcePolicyService = resourcePolicyService;
         streams.groupService = groupService;
@@ -234,7 +236,7 @@ public class FullTextContentStreamsTest {
     public void testBitstreamThrowingExceptionShouldNotStopIndexing() throws Exception {
         when(item.getBundles()).thenReturn(Arrays.asList(originalBundle, textBundle));
         when(textBundle.getBitstreams()).thenReturn(Arrays.asList(textBitstream1, textBitstream2, textBitstream3));
-        when(bitstreamService.retrieve(null, textBitstream2)).thenThrow(new IOException("NOTFOUND"));
+        when(bitstreamStorageService.retrieve(null, textBitstream2)).thenThrow(new IOException("NOTFOUND"));
 
         streams.init(item);
 
@@ -381,6 +383,55 @@ public class FullTextContentStreamsTest {
 
         assertTrue("Text in a restricted TEXT bundle must be excluded when no source file matches",
                    streams.isEmpty());
+    }
+
+    @Test
+    public void testRestrictedTextBundleKeepsCheckingLegacyTextPolicies() throws Exception {
+        restrictTextBundle();
+        when(derivedTextBitstream.getName()).thenReturn("doc.pdf.txt");
+        when(sourceBitstream.getName()).thenReturn("doc.pdf");
+
+        when(item.getBundles()).thenReturn(Arrays.asList(originalBundle, textBundle));
+        when(originalBundle.getBitstreams()).thenReturn(Arrays.asList(sourceBitstream));
+        when(textBundle.getBitstreams()).thenReturn(Arrays.asList(derivedTextBitstream));
+
+        // A text bitstream created before TEXT was restricted keeps its own READ policies; here an admin
+        // limited it to a non-anonymous group, so the public source file alone must not open it.
+        ResourcePolicy groupReadPolicy = mock(ResourcePolicy.class);
+        Group otherGroup = mock(Group.class);
+        when(groupReadPolicy.getGroup()).thenReturn(otherGroup);
+        when(resourcePolicyService.isDateValid(groupReadPolicy)).thenReturn(true);
+        when(authorizeService.getPoliciesActionFilter(null, derivedTextBitstream, Constants.READ))
+            .thenReturn(Collections.singletonList(groupReadPolicy));
+        // lenient: the source is not consulted once the text itself is found unreadable
+        lenient().when(authorizeService.getPoliciesActionFilter(null, sourceBitstream, Constants.READ))
+            .thenReturn(Collections.singletonList(anonymousReadPolicy));
+
+        streams.init(item);
+
+        assertTrue("Text with READ policies that exclude anonymous users must not be indexed",
+                   streams.isEmpty());
+    }
+
+    @Test
+    public void testRestrictedTextBundleIndexesLegacyPublicTextWithoutSource() throws Exception {
+        restrictTextBundle();
+        when(derivedTextBitstream.getName()).thenReturn("notes.txt");
+        when(sourceBitstream.getName()).thenReturn("doc.pdf");
+
+        when(item.getBundles()).thenReturn(Arrays.asList(originalBundle, textBundle));
+        when(originalBundle.getBitstreams()).thenReturn(Arrays.asList(sourceBitstream));
+        when(textBundle.getBitstreams()).thenReturn(Arrays.asList(derivedTextBitstream));
+
+        // A public text bitstream created before TEXT was restricted, whose name matches no source file
+        when(authorizeService.getPoliciesActionFilter(null, derivedTextBitstream, Constants.READ))
+            .thenReturn(Collections.singletonList(anonymousReadPolicy));
+
+        streams.init(item);
+
+        assertFalse("Public text created before TEXT was restricted must still be indexed",
+                    streams.isEmpty());
+        assertEquals("The name should match the text bitstream", "notes.txt", streams.getName());
     }
 
     private void restrictTextBundle() {

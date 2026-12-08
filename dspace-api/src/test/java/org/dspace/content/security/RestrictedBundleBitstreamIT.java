@@ -11,6 +11,8 @@ import java.io.InputStream;
 
 import org.apache.commons.codec.CharEncoding;
 import org.apache.commons.io.IOUtils;
+import org.apache.solr.client.solrj.SolrQuery;
+import org.apache.solr.common.SolrDocumentList;
 import org.dspace.AbstractIntegrationTestWithDatabase;
 import org.dspace.app.mediafilter.factory.MediaFilterServiceFactory;
 import org.dspace.app.mediafilter.service.MediaFilterService;
@@ -21,6 +23,7 @@ import org.dspace.builder.BundleBuilder;
 import org.dspace.builder.CollectionBuilder;
 import org.dspace.builder.CommunityBuilder;
 import org.dspace.builder.ItemBuilder;
+import org.dspace.builder.ResourcePolicyBuilder;
 import org.dspace.builder.WorkspaceItemBuilder;
 import org.dspace.content.Bitstream;
 import org.dspace.content.Bundle;
@@ -33,6 +36,11 @@ import org.dspace.content.service.BundleService;
 import org.dspace.content.service.InstallItemService;
 import org.dspace.content.service.ItemService;
 import org.dspace.core.Constants;
+import org.dspace.discovery.MockSolrSearchCore;
+import org.dspace.eperson.Group;
+import org.dspace.eperson.factory.EPersonServiceFactory;
+import org.dspace.eperson.service.GroupService;
+import org.dspace.services.factory.DSpaceServicesFactory;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
@@ -51,6 +59,7 @@ public class RestrictedBundleBitstreamIT extends AbstractIntegrationTestWithData
     private final InstallItemService installItemService = ContentServiceFactory.getInstance().getInstallItemService();
     private final ItemService itemService = ContentServiceFactory.getInstance().getItemService();
     private final AuthorizeService authorizeService = AuthorizeServiceFactory.getInstance().getAuthorizeService();
+    private final GroupService groupService = EPersonServiceFactory.getInstance().getGroupService();
 
     Collection collection;
 
@@ -90,9 +99,9 @@ public class RestrictedBundleBitstreamIT extends AbstractIntegrationTestWithData
 
         // Expect license bundle and bitstream to have NO policies
         Assert.assertTrue("Installed license bundle should have NO policies",
-                reloadedLicenseBundle.getResourcePolicies().isEmpty());
+                authorizeService.getPolicies(context, reloadedLicenseBundle).isEmpty());
         Assert.assertTrue("Installed license bitstream should have NO policies",
-                reloadedBitstream.getResourcePolicies().isEmpty());
+                authorizeService.getPolicies(context, reloadedBitstream).isEmpty());
 
     }
 
@@ -115,9 +124,9 @@ public class RestrictedBundleBitstreamIT extends AbstractIntegrationTestWithData
         Bundle reloadedSwordBundle = context.reloadEntity(swordBundle);
         Bitstream reloadedSwordBitstream = context.reloadEntity(bitstream);
         Assert.assertTrue("SWORD bundle should contain no resource policies",
-                reloadedSwordBundle.getResourcePolicies().isEmpty());
+                authorizeService.getPolicies(context, reloadedSwordBundle).isEmpty());
         Assert.assertTrue("SWORD bitstream should contain no resource policies",
-                reloadedSwordBitstream.getResourcePolicies().isEmpty());
+                authorizeService.getPolicies(context, reloadedSwordBitstream).isEmpty());
     }
 
     @Test
@@ -141,9 +150,9 @@ public class RestrictedBundleBitstreamIT extends AbstractIntegrationTestWithData
         Bundle reloadedSwordBundle = context.reloadEntity(textBundle);
         Bitstream reloadedSwordBitstream = context.reloadEntity(bitstream);
         Assert.assertTrue("TEXT bundle should contain no resource policies",
-                reloadedSwordBundle.getResourcePolicies().isEmpty());
+                authorizeService.getPolicies(context, reloadedSwordBundle).isEmpty());
         Assert.assertTrue("TEXT bitstream should contain no resource policies",
-                reloadedSwordBitstream.getResourcePolicies().isEmpty());
+                authorizeService.getPolicies(context, reloadedSwordBitstream).isEmpty());
     }
 
     @Test
@@ -171,5 +180,65 @@ public class RestrictedBundleBitstreamIT extends AbstractIntegrationTestWithData
                 authorizeService.getPolicies(context, licenseBundle).isEmpty());
         Assert.assertTrue("Reinstated item's license bitstream should have NO policies",
                 authorizeService.getPolicies(context, licenseBitstream).isEmpty());
+    }
+
+    @Test
+    public void testRestrictedBundleWithdrawnBeforeRestrictionStaysAdminOnlyOnReinstate() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Item item = ItemBuilder.createItem(context, collection)
+                .withTitle("Item withdrawn while its license was still public")
+                .inArchive()
+                .build();
+        Bundle licenseBundle = BundleBuilder.createBundle(context, item).withName("LICENSE").build();
+        Bitstream licenseBitstream = BitstreamBuilder.createBitstream(context, licenseBundle,
+                IOUtils.toInputStream("TEST LICENCE", CharEncoding.UTF_8)).build();
+        // The anonymous READ policies a LICENSE bundle got before the bundle was restricted
+        Group anonymous = groupService.findByName(context, Group.ANONYMOUS);
+        authorizeService.addPolicy(context, licenseBundle, Constants.READ, anonymous);
+        authorizeService.addPolicy(context, licenseBitstream, Constants.READ, anonymous);
+
+        itemService.withdraw(context, item);
+        itemService.reinstate(context, item);
+        context.restoreAuthSystemState();
+
+        Assert.assertTrue("Reinstated item's license bundle should have NO policies",
+                authorizeService.getPolicies(context, licenseBundle).isEmpty());
+        Assert.assertTrue("Reinstated item's license bitstream should have NO policies",
+                authorizeService.getPolicies(context, licenseBitstream).isEmpty());
+    }
+
+    @Test
+    public void testRestrictedTextIsIndexedWhenNonAdminReindexes() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Item item = ItemBuilder.createItem(context, collection)
+                .withTitle("Archived item with extracted text")
+                .inArchive()
+                .build();
+        BitstreamBuilder.createBitstream(context, item, IOUtils.toInputStream("source", CharEncoding.UTF_8))
+                .withName("source.pdf").build();
+        Bundle textBundle = BundleBuilder.createBundle(context, item).withName("TEXT").build();
+        BitstreamBuilder.createBitstream(context, textBundle,
+                IOUtils.toInputStream("restrictedfulltextword", CharEncoding.UTF_8))
+                .withName("source.pdf.txt").build();
+        // A user with WRITE on the item (e.g. allowed to edit metadata) is not allowed to read the admin-only TEXT
+        ResourcePolicyBuilder.createResourcePolicy(context, eperson, null)
+                .withDspaceObject(item).withAction(Constants.WRITE).build();
+        context.restoreAuthSystemState();
+
+        // The edit is reindexed with the editor's context, so the authorization system is on.
+        context.setCurrentUser(eperson);
+        item = context.reloadEntity(item);
+        itemService.addMetadata(context, item, "dc", "description", null, null, "edited by a non-admin");
+        itemService.update(context, item);
+        context.commit();
+
+        MockSolrSearchCore solrSearchCore = DSpaceServicesFactory.getInstance().getServiceManager()
+                .getServiceByName(null, MockSolrSearchCore.class);
+        SolrDocumentList documents = solrSearchCore.getSolr()
+                .query(new SolrQuery("search.resourceid:" + item.getID())).getResults();
+        Assert.assertEquals(1, documents.size());
+        String fullText = String.valueOf(documents.get(0).getFieldValues("fulltext"));
+        Assert.assertTrue("The extracted text should be indexed, but was: " + fullText,
+                fullText.contains("restrictedfulltextword"));
     }
 }
