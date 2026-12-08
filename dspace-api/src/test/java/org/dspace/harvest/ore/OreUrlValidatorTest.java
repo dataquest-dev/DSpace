@@ -113,6 +113,40 @@ public class OreUrlValidatorTest {
     }
 
     @Test
+    public void allowedUrlPrefixPathMatchesWholeSegmentsOnly() {
+        config.put(PREFIX + "allowedUrlPrefix", new String[] {"http://" + OTHER_HOST + "/files"});
+        OreEgressPolicy policy = policy(false, null);
+        assertAllowed("http://" + OTHER_HOST + "/files", policy);
+        assertAllowed("http://" + OTHER_HOST + "/files/sub/a.pdf", policy);
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files-private/a.pdf", policy);
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/filesx", policy);
+
+        // a trailing slash in the configured prefix means the same directory
+        config.put(PREFIX + "allowedUrlPrefix", new String[] {"http://" + OTHER_HOST + "/files/"});
+        assertAllowed("http://" + OTHER_HOST + "/files/a.pdf", policy(false, null));
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files-private/a.pdf",
+                       policy(false, null));
+    }
+
+    @Test
+    public void allowedUrlPrefixPathRejectsDotSegments() {
+        config.put(PREFIX + "allowedUrlPrefix", new String[] {"http://" + OTHER_HOST + "/files"});
+        OreEgressPolicy policy = policy(false, null);
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/../private/a.pdf", policy);
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/./a.pdf", policy);
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/%2e%2e/private", policy);
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/%2E%2E%2Fprivate", policy);
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/..%5Cprivate", policy);
+        // servlet containers drop ";params" from a segment before resolving it
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/..;/private/a.pdf", policy);
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/%2e%2e%3b/private", policy);
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/.;x=1/a.pdf", policy);
+        // dots inside a name are not a dot segment
+        assertAllowed("http://" + OTHER_HOST + "/files/report..v2.pdf", policy);
+        assertAllowed("http://" + OTHER_HOST + "/files/a.pdf;v=1", policy);
+    }
+
+    @Test
     public void blocksInternalAddressesEvenWhenExternalUrlsAreOn() {
         OreEgressPolicy policy = policy(true, OAI_SOURCE);
         assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://169.254.169.254/latest/meta-data/iam/", policy);
