@@ -212,17 +212,26 @@ public class OREIngestionCrosswalk
 
             // Make sure the url string escapes all the oddball characters
             String processedURL = encodeForURL(href);
-            Bitstream newBitstream;
-            // try-with-resources so the fetched stream - and the underlying HTTP connection/client it holds -
-            // is always closed, including when bitstream creation fails part way through.
             // The trust anchor of the egress policy is the collection's oai_source, not entryId: entryId is
             // read from this remote document and is therefore attacker-controlled.
-            try (InputStream in = resourceFetcher.fetch(OreUrlValidator.parse(processedURL), egressPolicy())) {
+            InputStream fetched;
+            try {
+                fetched = resourceFetcher.fetch(OreUrlValidator.parse(processedURL), egressPolicy());
+            } catch (IOException ioe) {
+                // a transport failure has to drop this record only; escaping would stop the whole collection
+                // and, after removeAllBundles, commit the item without its files
+                throw transferFailed(href, ioe);
+            }
+            Bitstream newBitstream;
+            // try-with-resources so the HTTP connection and client the stream holds are always released
+            try (InputStream in = fetched) {
                 newBitstream = bitstreamService.create(context, targetBundle, in);
             } catch (IOException ioe) {
-                // a transport failure - or the size cap, which the bitstore surfaces here wrapped in an
-                // IOException - has to drop this record only; escaping would stop the whole collection and,
-                // after removeAllBundles, commit the item without its files
+                // the bitstore wraps whatever it catches, so only the marker tells a download that broke off,
+                // or hit the size cap, from a full disk or a failed upload; those must stop the harvest
+                if (ExceptionUtils.indexOfType(ioe, SafeResourceFetcher.TransferFailedException.class) < 0) {
+                    throw ioe;
+                }
                 throw transferFailed(href, ioe);
             }
 
@@ -286,7 +295,7 @@ public class OREIngestionCrosswalk
     }
 
     /**
-     * Turn an I/O failure while fetching or storing a file into a rejection of this one record.
+     * Turn a failed download of a file into a rejection of this one record.
      *
      * @param href  the resource that could not be transferred
      * @param cause the failure, kept so the real reason still reaches the log
