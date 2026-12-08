@@ -854,7 +854,8 @@ public class SolrServiceImpl implements SearchService, IndexingService {
      * Reject a user-supplied query that carries Solr local parameters ("{!...}") or a magic field
      * ("_query_" / "_val_"), which would change how Solr parses the query. The check runs on both the
      * raw query and a de-escaped copy, because the standard parser decodes "\\uXXXX" and backslash
-     * escapes before it resolves magic fields and nested queries.
+     * escapes in a field name before it resolves magic fields. An escaped query character such as
+     * "\\{\\!" or "\\:" stays literal text to the parser, so an already escaped query is accepted.
      *
      * @param query the user-supplied query, may be {@code null}
      * @throws IllegalArgumentException if the query carries local parameters or a magic field
@@ -870,6 +871,8 @@ public class SolrServiceImpl implements SearchService, IndexingService {
     /**
      * Decode the escape mechanisms the Solr standard parser applies ("\\uXXXX" sequences and backslash
      * escapes), used only to decide whether to reject a query; the query sent to Solr is untouched.
+     * Only escaped field name characters are decoded: any other escaped character is literal text to the
+     * parser (never syntax), so it is kept escaped and cannot complete a match.
      */
     private static String decodeSolrEscapes(String query) {
         StringBuilder out = new StringBuilder(query.length());
@@ -882,17 +885,29 @@ public class SolrServiceImpl implements SearchService, IndexingService {
             char next = query.charAt(i + 1);
             if (next == 'u' && i + 6 <= query.length()) {
                 try {
-                    out.append((char) Integer.parseInt(query.substring(i + 2, i + 6), 16));
+                    char decoded = (char) Integer.parseInt(query.substring(i + 2, i + 6), 16);
+                    out.append(isFieldNameChar(decoded) ? String.valueOf(decoded) : query.substring(i, i + 6));
                     i += 5;
                     continue;
                 } catch (NumberFormatException e) {
-                    // Not a valid "\\uXXXX": fall through and simply drop the backslash.
+                    // Not a valid "\\uXXXX": fall through and treat it as an escaped "u".
                 }
             }
-            out.append(next);
+            if (isFieldNameChar(next)) {
+                out.append(next);
+            } else {
+                out.append(c).append(next);
+            }
             i++;
         }
         return out.toString();
+    }
+
+    /**
+     * Whether the character can be part of the magic field names "_query_" / "_val_".
+     */
+    private static boolean isFieldNameChar(char c) {
+        return Character.isLetterOrDigit(c) || c == '_';
     }
 
     protected SolrQuery resolveToSolrQuery(Context context, DiscoverQuery discoveryQuery)
