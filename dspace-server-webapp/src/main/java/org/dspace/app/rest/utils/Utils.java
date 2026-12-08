@@ -126,6 +126,12 @@ import org.springframework.web.multipart.MultipartFile;
 @Component
 public class Utils {
 
+    /**
+     * An absolute http(s) URL with no user info and no backslash in the host part.
+     */
+    private static final Pattern PLAIN_HTTP_URL =
+            Pattern.compile("(?i)https?://[^/?#@\\\\]+([/?#].*)?", Pattern.DOTALL);
+
     private static final Logger log = LogManager.getLogger(Utils.class);
 
     /**
@@ -1135,6 +1141,32 @@ public class Utils {
         } catch (NoSuchAlgorithmException | KeyManagementException e) {
             throw new RuntimeException("Error disabling SSL certificate validation", e);
         }
+    }
+
+    /**
+     * Check a URL that a login endpoint redirects to after the login. It must be an absolute http(s) URL and its
+     * host must be the host of dspace.server.url or of one of the rest.cors.allowed-origins.
+     * User info and a backslash are rejected in the host part, because java.net.URL and the browsers read a
+     * different host from such URLs, e.g. http://evil.org\@trusted.org/ goes to evil.org in a browser.
+     *
+     * @param redirectUrl the redirect URL from the request
+     * @param configurationService the DSpace configuration service
+     * @return true if the user can be redirected to this URL
+     */
+    public static boolean isTrustedRedirectUrl(String redirectUrl, ConfigurationService configurationService) {
+        if (redirectUrl == null || !PLAIN_HTTP_URL.matcher(redirectUrl).matches()) {
+            return false;
+        }
+        String redirectHostName = org.dspace.core.Utils.getHostName(redirectUrl);
+        if (redirectHostName == null) {
+            return false;
+        }
+        List<String> trustedHostNames = new ArrayList<>();
+        trustedHostNames.add(org.dspace.core.Utils.getHostName(configurationService.getProperty("dspace.server.url")));
+        for (String url : configurationService.getArrayProperty("rest.cors.allowed-origins")) {
+            trustedHostNames.add(org.dspace.core.Utils.getHostName(url));
+        }
+        return StringUtils.equalsAnyIgnoreCase(redirectHostName, trustedHostNames.toArray(new String[0]));
     }
 
     /**
