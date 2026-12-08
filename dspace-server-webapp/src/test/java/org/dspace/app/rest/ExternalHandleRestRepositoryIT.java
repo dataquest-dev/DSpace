@@ -453,6 +453,22 @@ public class ExternalHandleRestRepositoryIT extends AbstractControllerIntegratio
     }
 
     @Test
+    public void createRejectsMagicDelimiterSplitAcrossMetadata() throws Exception {
+        // no part contains the whole delimiter, but the joined record does and moves the destination
+        getClient().perform(post("/api/services/handles")
+                        .content(mapper.writeValueAsBytes(Map.of(
+                                "url", ALLOWED_URL,
+                                "title", "title",
+                                "reportemail", TEST_EMAIL,
+                                "datasetName", "a@magicLindat",
+                                "datasetVersion", "magicLindat@b@magicLindat",
+                                "query", "magicLindat@https://evil.example/"
+                        )))
+                        .contentType(contentType))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     public void createRejectsUrlWithBackslashBeforeAt() throws Exception {
         // java.net.URL reads the allowed host after '@', browsers end the host at the backslash
         postHandle("https://evil.example\\@lindat.cz/", "title", TEST_EMAIL)

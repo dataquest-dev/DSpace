@@ -63,6 +63,8 @@ public class ExternalHandleRestRepository {
     private static final int RANDOM_HANDLE_PART_LENGTH = 4;
 
     private static final String UPDATE_ERROR = "Cannot update the external handle.";
+    // the delimiter overlaps itself only in '@', so a delimiter formed across two parts needs this word from a part
+    private static final String MAGIC_WORD = "magicLindat";
 
     private final String EXTERNAL_HANDLE_ENDPOINT_FIND_ALL = "handles/magic";
     private final String EXTERNAL_HANDLE_ENDPOINT_SHORTEN = "handles";
@@ -271,9 +273,10 @@ public class ExternalHandleRestRepository {
             return false;
         }
 
-        // the delimiter in a part shifts the parts of the stored magic URL, including the destination URL
+        // a delimiter in a part, or formed with the neighbouring part, shifts the parts of the stored magic URL,
+        // including the destination URL
         return Stream.of(handle.title, handle.reportemail, handle.datasetName, handle.datasetVersion, handle.query)
-                .noneMatch(part -> contains(part, MAGIC_BEAN));
+                .noneMatch(part -> contains(part, MAGIC_WORD));
     }
 
     private boolean validHandleUrl(String url) {
