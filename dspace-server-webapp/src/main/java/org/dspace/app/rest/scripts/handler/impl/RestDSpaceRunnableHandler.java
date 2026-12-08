@@ -76,8 +76,8 @@ public class RestDSpaceRunnableHandler implements DSpaceRunnableHandler {
 
             context.complete();
         } catch (SQLException e) {
-            log.error("RestDSpaceRunnableHandler with ePerson: " + ePerson
-                .getEmail() + " for Script with name: " + scriptName +
+            log.error("RestDSpaceRunnableHandler with ePerson: " + (ePerson != null ? ePerson.getEmail() : null) +
+                          " for Script with name: " + scriptName +
                           " and parameters: " + parameters + " could nto be created", e);
         } finally {
             if (context.isValid()) {
