@@ -361,9 +361,12 @@ public class ProcessServiceImpl implements ProcessService {
             if (process == null) {
                 return false;
             }
-            // Only the process owner or an administrator may perform any action
-            if ((null != context.getCurrentUser() && context.getCurrentUser().equals(process.getEPerson()) )
-                    || authorizeService.isAdmin(context)) {
+            // Only the process owner or an administrator may perform any action. Compare IDs: the current user may
+            // be an instance loaded before the owner changed their profile.
+            EPerson currentUser = context.getCurrentUser();
+            EPerson owner = process.getEPerson();
+            boolean isOwner = currentUser != null && owner != null && currentUser.getID().equals(owner.getID());
+            if (isOwner || authorizeService.isAdmin(context)) {
                 return true;
             }
         } catch (SQLException e) {
