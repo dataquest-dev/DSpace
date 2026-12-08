@@ -101,6 +101,12 @@ public class FullTextContentStreamsTest {
     private Bitstream sourceBitstream;
 
     @Mock
+    private Bitstream publicOriginalBitstream;
+
+    @Mock
+    private Bitstream otherOriginalBitstream;
+
+    @Mock
     private ClarinLicenseResourceMappingService clarinLicenseResourceMappingService;
 
     @Mock
@@ -139,6 +145,11 @@ public class FullTextContentStreamsTest {
         when(authorizeService.getPoliciesActionFilter(null, textBitstream2, Constants.READ))
             .thenReturn(Collections.singletonList(anonymousReadPolicy));
         when(authorizeService.getPoliciesActionFilter(null, textBitstream3, Constants.READ))
+            .thenReturn(Collections.singletonList(anonymousReadPolicy));
+        // By default the ORIGINAL bundle holds one public file without a license: text without any ORIGINAL
+        // file is never indexed.
+        when(originalBundle.getBitstreams()).thenReturn(Arrays.asList(publicOriginalBitstream));
+        when(authorizeService.getPoliciesActionFilter(null, publicOriginalBitstream, Constants.READ))
             .thenReturn(Collections.singletonList(anonymousReadPolicy));
 
         streams.bitstreamService = bitstreamService;
@@ -383,7 +394,7 @@ public class FullTextContentStreamsTest {
     public void testTextWithSignInLicenseOfItsOwnIsNotIndexed() throws Exception {
         UUID textId = UUID.randomUUID();
         when(derivedTextBitstream.getID()).thenReturn(textId);
-        when(item.getBundles()).thenReturn(Arrays.asList(textBundle));
+        when(item.getBundles()).thenReturn(Arrays.asList(originalBundle, textBundle));
         when(textBundle.getBitstreams()).thenReturn(Arrays.asList(derivedTextBitstream));
         when(authorizeService.getPoliciesActionFilter(null, derivedTextBitstream, Constants.READ))
             .thenReturn(Collections.singletonList(anonymousReadPolicy));
@@ -395,6 +406,43 @@ public class FullTextContentStreamsTest {
         streams.init(item);
 
         assertTrue("Text must be excluded when its own license requires sign-in", streams.isEmpty());
+    }
+
+    @Test
+    public void testTextWithoutAnyOriginalFileIsNotIndexed() throws Exception {
+        // the ORIGINAL file was deleted, its text and the copied Anonymous READ policy stayed
+        when(item.getBundles()).thenReturn(Arrays.asList(textBundle));
+        when(textBundle.getBitstreams()).thenReturn(Arrays.asList(textBitstream1));
+
+        streams.init(item);
+
+        assertTrue("Text must be excluded when no ORIGINAL file is left to check", streams.isEmpty());
+    }
+
+    @Test
+    public void testTextOfPublicSourceIsIndexedNextToRestrictedOriginal() throws Exception {
+        publicTextOfLicensedSource("doc.pdf");
+        // doc.pdf itself has no license; the other ORIGINAL file has no READ policy at all, so it is restricted
+        when(clarinLicenseResourceMappingService.findByBitstreamUUID(null, sourceBitstream.getID()))
+            .thenReturn(Collections.emptyList());
+        when(otherOriginalBitstream.getName()).thenReturn("restricted.pdf");
+        when(originalBundle.getBitstreams()).thenReturn(Arrays.asList(sourceBitstream, otherOriginalBitstream));
+
+        streams.init(item);
+
+        assertEquals("Only the matching source decides about its text", "doc.pdf.txt", streams.getName());
+    }
+
+    @Test
+    public void testTextOfRenamedSourceIsIndexedWhenAllOriginalsArePublic() throws Exception {
+        publicTextOfLicensedSource("renamed.pdf");
+        when(clarinLicenseResourceMappingService.findByBitstreamUUID(null, sourceBitstream.getID()))
+            .thenReturn(Collections.emptyList());
+        when(originalBundle.getBitstreams()).thenReturn(Arrays.asList(sourceBitstream, publicOriginalBitstream));
+
+        streams.init(item);
+
+        assertEquals("Text must be indexed when every ORIGINAL file is public", "doc.pdf.txt", streams.getName());
     }
 
     /**

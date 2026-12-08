@@ -129,14 +129,20 @@ public class FullTextContentStreams extends ContentStreamBase {
      * that copy is not kept in sync when the source policies change later, so the matching source
      * file in the ORIGINAL bundle is checked as well. Access is denied when either the text
      * bitstream or any of its source files is not anonymously readable, or has a CLARIN license
-     * that anonymous users may not download. On any error the text is skipped (fail closed).</p>
+     * that anonymous users may not download. Text without any ORIGINAL file is skipped too, because
+     * the license it was published under can no longer be checked. On any error the text is skipped
+     * (fail closed).</p>
      */
     private boolean isAnonymousReadable(Item parentItem, Bitstream textBitstream) {
         try {
             if (!anonymousCanDownload(textBitstream)) {
                 return false;
             }
-            for (Bitstream source : findSourceBitstreams(parentItem, textBitstream)) {
+            List<Bitstream> sources = findSourceBitstreams(parentItem, textBitstream);
+            if (sources.isEmpty()) {
+                return false;
+            }
+            for (Bitstream source : sources) {
                 if (!anonymousCanDownload(source)) {
                     return false;
                 }
