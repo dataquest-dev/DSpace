@@ -605,12 +605,9 @@ public class OAIHarvester {
             if (harvestRow.getHarvestType() == 3) {
                 log.info("Running ORE ingest on: " + item.getHandle());
                 itemService.removeAllBundles(ourContext, item);
-                try {
-                    ORExwalk.ingest(ourContext, item, oreREM, true);
-                } catch (OreResourceRejectedException ore) {
-                    // the metadata and the bundles are already gone at this point, so the whole record has to
-                    // go back rather than leave the existing item stripped of its files
-                    rejectRecord(itemOaiID, ore);
+                // the metadata and the bundles are already gone at this point, so a failure has to take the whole
+                // record back rather than leave the existing item stripped of its files
+                if (!ingestFiles(ORExwalk, item, oreREM, itemOaiID)) {
                     return;
                 }
             }
@@ -630,13 +627,8 @@ public class OAIHarvester {
                 MDxwalk.ingest(ourContext, item, descMD, true);
             }
 
-            if (harvestRow.getHarvestType() == 3) {
-                try {
-                    ORExwalk.ingest(ourContext, item, oreREM, true);
-                } catch (OreResourceRejectedException ore) {
-                    rejectRecord(itemOaiID, ore);
-                    return;
-                }
+            if (harvestRow.getHarvestType() == 3 && !ingestFiles(ORExwalk, item, oreREM, itemOaiID)) {
+                return;
             }
 
             // see if a handle can be extracted for the item
@@ -745,6 +737,34 @@ public class OAIHarvester {
         ourContext.restoreAuthSystemState();
         ourContext.rollback();
         reloadRequiredEntities();
+    }
+
+    /**
+     * Fetch and store the files of one record through the ORE crosswalk.
+     *
+     * @param oreCrosswalk the ORE ingestion crosswalk
+     * @param item         the item the files belong to
+     * @param oreREM       the ORE resource map of the record
+     * @param itemOaiID    the OAI identifier of the record
+     * @return false if the record was dropped and rolled back because one of its files was refused or not delivered
+     */
+    private boolean ingestFiles(IngestionCrosswalk oreCrosswalk, Item item, Element oreREM, String itemOaiID)
+        throws CrosswalkException, IOException, SQLException, AuthorizeException {
+        try {
+            oreCrosswalk.ingest(ourContext, item, oreREM, true);
+            return true;
+        } catch (OreResourceRejectedException ore) {
+            rejectRecord(itemOaiID, ore);
+            return false;
+        } catch (CrosswalkException | IOException | SQLException | AuthorizeException | RuntimeException e) {
+            // any other failure, such as a full disk, stops the harvest, and runHarvest commits what is pending
+            // when it records the error: an existing item stripped of its files, or a new one that is never
+            // installed because the next run finds it and takes the update path. Roll the record back first.
+            ourContext.restoreAuthSystemState();
+            ourContext.rollback();
+            reloadRequiredEntities();
+            throw e;
+        }
     }
 
 
