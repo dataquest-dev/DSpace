@@ -153,6 +153,25 @@ public class OREIngestionCrosswalk
         Attribute entryIdAttribute = xpathAltHref.evaluateFirst(doc);
         entryId = entryIdAttribute == null ? null : entryIdAttribute.getValue();
 
+        // Validate every aggregated resource URL up front, before any bitstream is created, so a URL rejected
+        // by the egress policy cannot leave the bitstreams of earlier resources orphaned in the assetstore
+        // when the record is rolled back. The fetch below still re-validates each URL (and every redirect hop)
+        // to guard against TOCTOU.
+        OreUrlValidator preValidator = new OreUrlValidator();
+        for (Element resource : aggregatedResources) {
+            String href = resource.getAttributeValue("href");
+            if (href == null) {
+                // entryId is absent when the record carries no rel="alternate" link, so name it only if we have it
+                throw new CrosswalkException(entryId == null ? "Entry did not contain link to resource"
+                    : "Entry did not contain link to resource: " + entryId);
+            }
+            OreUrlValidator.Decision decision =
+                preValidator.validate(OreUrlValidator.parse(encodeForURL(href)), egressPolicy());
+            if (!decision.isAllowed()) {
+                throw new OreResourceRejectedException(decision.getReason(), href, decision.getDetail());
+            }
+        }
+
         // Next for each resource, create a bitstream
         NumberFormat nf = NumberFormat.getInstance();
         nf.setGroupingUsed(false);
@@ -217,11 +236,15 @@ public class OREIngestionCrosswalk
             // ingest and update
             if (in != null) {
                 Bitstream newBitstream;
-                try {
-                    newBitstream = bitstreamService.create(context, targetBundle, in);
+                // try-with-resources so the HTTP connection and client the stream holds are always released
+                try (InputStream body = in) {
+                    newBitstream = bitstreamService.create(context, targetBundle, body);
                 } catch (IOException ioe) {
-                    // the body is only read here, and the bitstore wraps everything it catches in a plain
-                    // IOException, so both the size cap and a mid-transfer failure surface at this point
+                    // the bitstore wraps whatever it catches, so only the marker tells a download that broke off,
+                    // or hit the size cap, from a full disk or a failed upload; those must stop the harvest
+                    if (ExceptionUtils.indexOfType(ioe, SafeResourceFetcher.TransferFailedException.class) < 0) {
+                        throw ioe;
+                    }
                     throw transferFailed(href, ioe);
                 }
 
@@ -251,7 +274,7 @@ public class OREIngestionCrosswalk
 
 
     /**
-     * Turn an I/O failure while fetching or storing a file into a rejection of this one record.
+     * Turn a failed download of a file into a rejection of this one record.
      *
      * @param href  the resource that could not be transferred
      * @param cause the failure, kept so the real reason still reaches the log
