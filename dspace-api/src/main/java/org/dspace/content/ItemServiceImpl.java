@@ -489,11 +489,12 @@ public class ItemServiceImpl extends DSpaceObjectServiceImpl<Item> implements It
             return;
         }
 
-        // If this item is archived (not in-progress) and the bundle is restricted
-        // simply clear all policies, otherwise proceed with normal inheritance
+        // If this item is archived or withdrawn (not in-progress) and the bundle is restricted
+        // simply clear all policies, otherwise proceed with normal inheritance.
+        // A withdrawn item is not archived, but anything added here would be public once it is reinstated.
         var restrictedBundles = List.of(configurationService.getArrayProperty(
             "core.authorization.restricted-bundle",Constants.DEFAULT_RESTRICTED_BUNDLES));
-        if (item.isArchived() && restrictedBundles.contains(bundle.getName())) {
+        if ((item.isArchived() || item.isWithdrawn()) && restrictedBundles.contains(bundle.getName())) {
             resourcePolicyService.removeAllPolicies(context, bundle);
         } else {
             // inherit as normal
