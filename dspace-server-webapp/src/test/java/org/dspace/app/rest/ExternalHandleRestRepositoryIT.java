@@ -469,6 +469,11 @@ public class ExternalHandleRestRepositoryIT extends AbstractControllerIntegratio
     }
 
     @Test
+    public void createAcceptsMagicWordThatFormsNoDelimiter() throws Exception {
+        createHandle(null, Map.of("url", ALLOWED_URL, "title", "The magicLindat corpus", "reportemail", TEST_EMAIL));
+    }
+
+    @Test
     public void createRejectsUrlWithBackslashBeforeAt() throws Exception {
         // java.net.URL reads the allowed host after '@', browsers end the host at the backslash
         postHandle("https://evil.example\\@lindat.cz/", "title", TEST_EMAIL)

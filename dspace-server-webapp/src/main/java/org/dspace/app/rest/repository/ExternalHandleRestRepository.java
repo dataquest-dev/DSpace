@@ -7,7 +7,7 @@
  */
 package org.dspace.app.rest.repository;
 
-import static org.apache.commons.lang.StringUtils.contains;
+import static org.apache.commons.lang.StringUtils.countMatches;
 import static org.apache.commons.lang.StringUtils.isBlank;
 import static org.apache.commons.lang.StringUtils.isNotBlank;
 import static org.apache.commons.lang.StringUtils.removeEnd;
@@ -21,7 +21,6 @@ import java.util.Date;
 import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.ws.rs.core.MediaType;
@@ -63,8 +62,8 @@ public class ExternalHandleRestRepository {
     private static final int RANDOM_HANDLE_PART_LENGTH = 4;
 
     private static final String UPDATE_ERROR = "Cannot update the external handle.";
-    // the delimiter overlaps itself only in '@', so a delimiter formed across two parts needs this word from a part
-    private static final String MAGIC_WORD = "magicLindat";
+    // one before each of the 9 parts of the stored magic URL
+    private static final int MAGIC_URL_DELIMITERS = 9;
 
     private final String EXTERNAL_HANDLE_ENDPOINT_FIND_ALL = "handles/magic";
     private final String EXTERNAL_HANDLE_ENDPOINT_SHORTEN = "handles";
@@ -129,7 +128,10 @@ public class ExternalHandleRestRepository {
                 String subprefix = (isNotBlank(handle.subprefix)) ? handle.subprefix + "-" : "";
                 String magicURL = handle.generateMagicUrl();
                 this.loadPrefix();
-                if (magicURL.length() > MAX_MAGIC_URL_LENGTH ||
+                // an extra delimiter, in a part or formed across two parts, makes the resolver take the text after
+                // the 9th delimiter as the destination instead of the validated URL
+                if (countMatches(magicURL, MAGIC_BEAN) != MAGIC_URL_DELIMITERS ||
+                        magicURL.length() > MAX_MAGIC_URL_LENGTH ||
                         (prefix + "/" + subprefix).length() + RANDOM_HANDLE_PART_LENGTH > MAX_HANDLE_LENGTH) {
                     return invalidShortenRequest();
                 }
@@ -269,14 +271,7 @@ public class ExternalHandleRestRepository {
             return false;
         }
 
-        if (!EmailValidator.getInstance().isValid(handle.reportemail)) {
-            return false;
-        }
-
-        // a delimiter in a part, or formed with the neighbouring part, shifts the parts of the stored magic URL,
-        // including the destination URL
-        return Stream.of(handle.title, handle.reportemail, handle.datasetName, handle.datasetVersion, handle.query)
-                .noneMatch(part -> contains(part, MAGIC_WORD));
+        return EmailValidator.getInstance().isValid(handle.reportemail);
     }
 
     private boolean validHandleUrl(String url) {
