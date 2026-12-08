@@ -32,6 +32,7 @@ public class OreUrlValidator {
     private static final String HTTPS = "https";
     private static final int DEFAULT_HTTP_PORT = 80;
     private static final int DEFAULT_HTTPS_PORT = 443;
+    private static final int MAX_PORT = 65535;
 
     private final BlockedAddressPredicate blockedAddresses = new BlockedAddressPredicate();
 
@@ -82,6 +83,10 @@ public class OreUrlValidator {
         String host = uri.getHost();
         if (StringUtils.isBlank(host) || host.indexOf('%') >= 0) {
             return Decision.reject(uri, RejectionReason.MALFORMED_AUTHORITY, "authority " + authority);
+        }
+        // URI keeps any number as the port; HttpClient throws an unchecked exception for one outside the TCP range
+        if (uri.getPort() != -1 && (uri.getPort() < 1 || uri.getPort() > MAX_PORT)) {
+            return Decision.reject(uri, RejectionReason.MALFORMED_AUTHORITY, "port " + uri.getPort());
         }
 
         // 4. host confinement: the resource must share scheme+host with the oai_source or an allowed prefix

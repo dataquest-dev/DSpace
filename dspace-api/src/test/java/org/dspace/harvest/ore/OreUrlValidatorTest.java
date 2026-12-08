@@ -75,6 +75,14 @@ public class OreUrlValidatorTest {
     }
 
     @Test
+    public void rejectsAPortOutsideTheTcpRange() {
+        OreEgressPolicy policy = policy(OAI_SOURCE);
+        assertRejected(RejectionReason.MALFORMED_AUTHORITY, "http://8.8.8.8:65536/file.pdf", policy);
+        assertRejected(RejectionReason.MALFORMED_AUTHORITY, "http://8.8.8.8:0/file.pdf", policy);
+        assertAllowed("http://8.8.8.8:65535/file.pdf", policy("http://8.8.8.8:65535/oai/request"));
+    }
+
+    @Test
     public void blocksADifferentHost() {
         assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/file.pdf", policy(OAI_SOURCE));
     }
