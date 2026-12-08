@@ -11,6 +11,7 @@ import static org.apache.commons.lang.StringUtils.countMatches;
 import static org.apache.commons.lang.StringUtils.isBlank;
 import static org.apache.commons.lang.StringUtils.isNotBlank;
 import static org.apache.commons.lang.StringUtils.removeEnd;
+import static org.apache.commons.lang.StringUtils.replaceEach;
 import static org.dspace.handle.external.ExternalHandleConstants.MAGIC_BEAN;
 
 import java.net.URI;
@@ -62,6 +63,10 @@ public class ExternalHandleRestRepository {
     private static final int RANDOM_HANDLE_PART_LENGTH = 4;
     // the longest address RFC 5321 allows, checked before EmailValidator, whose regex is quadratic on long input
     private static final int MAX_EMAIL_LENGTH = 254;
+    // browsers leave these unencoded in the query and fragment (e.g. in a URL copied from the address bar), but
+    // java.net.URI rejects them; a host that contains one stays invalid after encoding
+    private static final String[] CHARS_BROWSERS_KEEP_UNENCODED = {"|", "{", "}", "^", "`"};
+    private static final String[] PERCENT_ENCODED_CHARS = {"%7C", "%7B", "%7D", "%5E", "%60"};
 
     private static final String UPDATE_ERROR = "Cannot update the external handle.";
     // one before each of the 9 parts of the stored magic URL
@@ -287,7 +292,7 @@ public class ExternalHandleRestRepository {
         try {
             // java.net.URI rejects characters that browsers parse differently (e.g. a backslash in the authority)
             // and has a host only for an ASCII host name, so an IDN host must be sent in its punycode form
-            final URI uri = new URI(url);
+            final URI uri = new URI(replaceEach(url, CHARS_BROWSERS_KEEP_UNENCODED, PERCENT_ENCODED_CHARS));
             final String scheme = uri.getScheme();
             if (!("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) || isBlank(uri.getHost())) {
                 return false;

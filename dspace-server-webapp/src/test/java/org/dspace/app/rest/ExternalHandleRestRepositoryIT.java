@@ -503,6 +503,24 @@ public class ExternalHandleRestRepositoryIT extends AbstractControllerIntegratio
     }
 
     @Test
+    public void createAndUpdateAcceptCharactersBrowsersLeaveUnencoded() throws Exception {
+        // browsers keep | { } ^ ` unencoded in the query and fragment, e.g. in a URL copied from the address bar
+        String url = "https://lindat.mff.cuni.cz/services/kontext/query?q=[lemma=%22a|b%22]&x={^`}#a|b";
+        MvcResult result = createHandle(null, Map.of("url", url, "title", "title", "reportemail", TEST_EMAIL));
+        Map<String, String> created = mapper.readValue(result.getResponse().getContentAsString(), Map.class);
+        updateHandle(null, Map.of("handle", created.get("handle"), "token", created.get("token"),
+                "url", url + "|c"));
+    }
+
+    @Test
+    public void createRejectsUnencodedCharacterInAllowedHost() throws Exception {
+        postHandle("https://lindat.cz{.evil.example/", "title", TEST_EMAIL)
+                .andExpect(status().isBadRequest());
+        postHandle("https://lindat.cz|.evil.example/", "title", TEST_EMAIL)
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     public void createRejectsInvalidReportEmail() throws Exception {
         postHandle(ALLOWED_URL, "title", "not-an-email")
                 .andExpect(status().isBadRequest());
