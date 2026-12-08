@@ -184,9 +184,13 @@ public class SafeResourceFetcher {
         URI next;
         try {
             next = current.resolve(new URI(location.getValue().trim()));
-        } catch (URISyntaxException | IllegalArgumentException e) {
+        } catch (URISyntaxException e) {
+            // not chained: the exception's own message repeats the whole Location value, query string included
             throw new OreResourceRejectedException(RejectionReason.MALFORMED_AUTHORITY, current.toString(),
-                                                   "unparseable Location header", e);
+                                                   "unparseable Location header: " + e.getReason());
+        } catch (IllegalArgumentException e) {
+            throw new OreResourceRejectedException(RejectionReason.MALFORMED_AUTHORITY, current.toString(),
+                                                   "unparseable Location header");
         }
         if (HTTPS.equals(lower(current.getScheme())) && !HTTPS.equals(lower(next.getScheme()))) {
             throw new OreResourceRejectedException(RejectionReason.REDIRECT_DOWNGRADE, next.toString(),
@@ -206,12 +210,23 @@ public class SafeResourceFetcher {
     }
 
     /**
+     * Marks a failure on the remote side of a transfer while the body is read. The bitstore wraps whatever the
+     * stream throws in a plain {@link IOException}, so a caller finds this one in the cause chain to tell a
+     * download that broke off from a local storage failure.
+     */
+    public static class TransferFailedException extends IOException {
+        public TransferFailedException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
+    /**
      * Signals that the response outgrew the configured cap while it was being read. It has to be an
      * {@link IOException} to be throwable from {@link InputStream#read()}.
      */
-    public static class ResponseTooLargeException extends IOException {
+    public static class ResponseTooLargeException extends TransferFailedException {
         public ResponseTooLargeException(long maxBytes) {
-            super("ORE resource exceeded the configured maximum of " + maxBytes + " bytes");
+            super("ORE resource exceeded the configured maximum of " + maxBytes + " bytes", null);
         }
     }
 
@@ -225,6 +240,7 @@ public class SafeResourceFetcher {
         private final CloseableHttpClient client;
         private final long maxBytes;
         private long consumed;
+        private boolean endReached;
 
         CappedStream(InputStream in, CloseableHttpResponse response, CloseableHttpClient client, long maxBytes) {
             super(in);
@@ -235,20 +251,34 @@ public class SafeResourceFetcher {
 
         @Override
         public int read() throws IOException {
-            int read = super.read();
+            int read = readRemote(() -> super.read());
             if (read >= 0) {
                 count(1);
+            } else {
+                endReached = true;
             }
             return read;
         }
 
         @Override
         public int read(byte[] buffer, int offset, int length) throws IOException {
-            int read = super.read(buffer, offset, length);
+            int read = readRemote(() -> super.read(buffer, offset, length));
             if (read > 0) {
                 count(read);
+            } else if (read < 0) {
+                endReached = true;
             }
             return read;
+        }
+
+        private static int readRemote(RemoteRead read) throws IOException {
+            try {
+                return read.read();
+            } catch (TransferFailedException e) {
+                throw e;
+            } catch (IOException e) {
+                throw new TransferFailedException("ORE resource transfer failed", e);
+            }
         }
 
         private void count(long bytes) throws IOException {
@@ -261,7 +291,11 @@ public class SafeResourceFetcher {
         @Override
         public void close() throws IOException {
             try {
-                super.close();
+                if (endReached) {
+                    super.close();
+                }
+                // otherwise the connection is shut down below without closing the entity stream first: for a
+                // chunked body that stream reads and discards the rest, which never ends if the server says so
             } finally {
                 try {
                     response.close();
@@ -270,5 +304,10 @@ public class SafeResourceFetcher {
                 }
             }
         }
+    }
+
+    @FunctionalInterface
+    private interface RemoteRead {
+        int read() throws IOException;
     }
 }
