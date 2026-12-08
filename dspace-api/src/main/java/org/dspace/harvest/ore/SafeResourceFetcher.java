@@ -42,6 +42,9 @@ public class SafeResourceFetcher {
     /** HttpClient 4.5 has no HttpStatus constant for 308. */
     private static final int SC_PERMANENT_REDIRECT = 308;
 
+    /** Nor for 429. */
+    private static final int SC_TOO_MANY_REQUESTS = 429;
+
     private final OreUrlValidator validator = new OreUrlValidator();
 
     /**
@@ -95,8 +98,9 @@ public class SafeResourceFetcher {
         throws OreResourceRejectedException, IOException {
         int status = response.getStatusLine().getStatusCode();
         if (status != HttpStatus.SC_OK) {
-            throw new OreResourceRejectedException(RejectionReason.FETCH_FAILED, current.toString(),
-                                                   "HTTP status " + status);
+            throw new OreResourceRejectedException(mayRecover(status) ? RejectionReason.FETCH_FAILED_TEMPORARILY
+                                                       : RejectionReason.FETCH_FAILED,
+                                                   current.toString(), "HTTP status " + status);
         }
         HttpEntity entity = response.getEntity();
         if (entity == null) {
@@ -197,6 +201,11 @@ public class SafeResourceFetcher {
                                                    "https redirected to " + next.getScheme());
         }
         return next;
+    }
+
+    private static boolean mayRecover(int status) {
+        return status >= HttpStatus.SC_INTERNAL_SERVER_ERROR || status == HttpStatus.SC_REQUEST_TIMEOUT
+            || status == SC_TOO_MANY_REQUESTS;
     }
 
     private static boolean isRedirect(int status) {

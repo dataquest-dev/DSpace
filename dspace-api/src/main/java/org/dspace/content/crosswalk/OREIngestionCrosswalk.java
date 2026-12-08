@@ -282,11 +282,12 @@ public class OREIngestionCrosswalk
      * @return the rejection to throw
      */
     private OreResourceRejectedException transferFailed(String href, IOException cause) {
-        // the cap is enforced while the body streams, so it arrives wrapped rather than as itself
+        // the cap is enforced while the body streams, so it arrives wrapped rather than as itself; anything else
+        // here is a timeout or a dropped connection, which may well work on the next run
         boolean tooLarge =
             ExceptionUtils.indexOfType(cause, SafeResourceFetcher.ResponseTooLargeException.class) >= 0;
         return new OreResourceRejectedException(
-            tooLarge ? RejectionReason.RESPONSE_TOO_LARGE : RejectionReason.FETCH_FAILED, href,
+            tooLarge ? RejectionReason.RESPONSE_TOO_LARGE : RejectionReason.FETCH_FAILED_TEMPORARILY, href,
             tooLarge ? "size cap exceeded" : "transfer failed", cause);
     }
 

@@ -139,6 +139,9 @@ public class OAIHarvester {
     // Number of records dropped because one of their files could not be downloaded at all
     private int failedRecords;
 
+    // Number of records dropped because one of their files could not be downloaded for now
+    private int postponedRecords;
+
     // OAI identifiers of the dropped records, for the summary at the end of the run
     private final List<String> skippedRecordIds = new ArrayList<>();
 
@@ -459,7 +462,7 @@ public class OAIHarvester {
         Instant finishTime = Instant.now();
         long timeTaken = finishTime.toEpochMilli() - startTime.toEpochMilli();
         harvestRow.setHarvestStartTime(startTime);
-        int skippedRecords = rejectedRecords + failedRecords;
+        int skippedRecords = rejectedRecords + failedRecords + postponedRecords;
         if (skippedRecords > 0) {
             // deliberately generic: the rejected URLs and the addresses they resolved to belong in the log only
             StringBuilder message = new StringBuilder("Harvest from ").append(oaiSource)
@@ -472,21 +475,39 @@ public class OAIHarvester {
                 message.append("; ").append(failedRecords)
                        .append(" because a linked file could not be downloaded");
             }
-            // a re-import is the only retry, and it runs purgeCollection first, so the message has to say so
-            message.append(". The log names them and the reasons. A skipped record is harvested again only when ")
-                   .append("the source changes it. To retry now, fix the cause first, then re-import the ")
-                   .append("collection: a re-import deletes all of its items and harvests them again");
+            if (postponedRecords > 0) {
+                message.append("; ").append(postponedRecords)
+                       .append(" because a linked file was temporarily unavailable");
+            }
+            message.append(". The log names them and the reasons.");
+            if (postponedRecords > 0) {
+                // lastHarvested stays where it was, or these records would fall out of the next incremental window
+                // for good. The scheduler retries OAI_ERROR at every heartbeat, which would list the whole window
+                // again for as long as the source is down, so the collection waits for a run started by hand.
+                message.append(" Automatic harvesting of this collection is paused so that they are not lost. ")
+                       .append("Once the files are reachable, run the harvest again (not a re-import): it continues ")
+                       .append("from the last complete run and deletes nothing");
+                harvestRow.setHarvestStatus(HarvestedCollection.STATUS_UNKNOWN_ERROR);
+            } else {
+                // a permanent refusal would fail the same way on every run, so the harvest moves past it; a
+                // re-import is the only retry, and it runs purgeCollection first, so the message has to say so
+                message.append(" A skipped record is harvested again only when the source changes it. To retry ")
+                       .append("now, fix the cause first, then re-import the collection: a re-import deletes all ")
+                       .append("of its items and harvests them again");
+                harvestRow.setHarvestStatus(HarvestedCollection.STATUS_OAI_ERROR);
+                harvestRow.setLastHarvested(startTime);
+            }
             harvestRow.setHarvestMessage(message.toString());
-            harvestRow.setHarvestStatus(HarvestedCollection.STATUS_OAI_ERROR);
             log.warn("Records skipped while harvesting collection {} from {}: {}", targetCollection.getID(),
                      oaiSource, String.join(", ", skippedRecordIds));
+            if (postponedRecords > 0) {
+                alertAdmin(HarvestedCollection.STATUS_UNKNOWN_ERROR, new HarvestingException(message.toString()));
+            }
         } else {
             harvestRow.setHarvestMessage("Harvest from " + oaiSource + " successful");
             harvestRow.setHarvestStatus(HarvestedCollection.STATUS_READY);
+            harvestRow.setLastHarvested(startTime);
         }
-        // advanced even when records were skipped: the scheduler also picks up OAI_ERROR collections, so a record
-        // that keeps failing would otherwise get the whole collection harvested again at every heartbeat
-        harvestRow.setLastHarvested(startTime);
         log.info(
             "Harvest from " + oaiSource + (skippedRecords > 0
                 ? " completed with " + skippedRecords + " skipped record(s)." : " successful.")
@@ -720,8 +741,10 @@ public class OAIHarvester {
      */
     protected void rejectRecord(String itemOaiID, OreResourceRejectedException ore) throws SQLException {
         // a remote server that would not serve the file is a transport problem, not a policy decision, and the
-        // administrator has to be told which of the two it was
-        if (ore.getReason() == RejectionReason.FETCH_FAILED) {
+        // administrator has to be told which of the two it was; a temporary failure also holds lastHarvested back
+        if (ore.getReason().isTemporary()) {
+            postponedRecords++;
+        } else if (ore.getReason() == RejectionReason.FETCH_FAILED) {
             failedRecords++;
         } else {
             rejectedRecords++;
