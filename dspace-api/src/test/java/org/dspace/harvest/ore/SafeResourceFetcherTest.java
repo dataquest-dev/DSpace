@@ -9,6 +9,7 @@ package org.dspace.harvest.ore;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -173,6 +174,19 @@ public class SafeResourceFetcherTest {
     }
 
     @Test
+    public void tellsAServerThatMayRecoverFromAMissingFile() {
+        // the harvester keeps a temporarily failed record for the next run, but moves on past a permanent one
+        server.enqueue(new MockResponse().setResponseCode(503));
+        server.enqueue(new MockResponse().setResponseCode(429));
+        server.enqueue(new MockResponse().setResponseCode(404));
+        assertEquals(RejectionReason.FETCH_FAILED_TEMPORARILY, rejectionOf(url("/busy")));
+        assertEquals(RejectionReason.FETCH_FAILED_TEMPORARILY, rejectionOf(url("/throttled")));
+        assertEquals(RejectionReason.FETCH_FAILED, rejectionOf(url("/missing")));
+        assertTrue(RejectionReason.HOST_UNRESOLVABLE.isTemporary());
+        assertFalse(RejectionReason.ADDRESS_BLOCKED.isTemporary());
+    }
+
+    @Test
     public void closingAnOversizedBodyDoesNotReadTheRestOfIt() throws Exception {
         config.put(PREFIX + "maxBytes", 16L);
         ExecutorService closer = Executors.newSingleThreadExecutor();
@@ -245,6 +259,10 @@ public class SafeResourceFetcherTest {
         // target by name, which sends the connect back through the resolver; a pinned address never does
         assertTrue("the connection must not re-resolve the pinned host, but it looked up " + dns.resolvedHosts(),
                    dns.resolvedHosts().isEmpty());
+    }
+
+    private RejectionReason rejectionOf(URI url) {
+        return assertThrows(OreResourceRejectedException.class, () -> fetcher.fetch(url, policy())).getReason();
     }
 
     private URI url(String path) {

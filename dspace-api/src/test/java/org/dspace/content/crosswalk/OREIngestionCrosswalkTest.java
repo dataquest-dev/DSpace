@@ -140,13 +140,31 @@ public class OREIngestionCrosswalkTest {
     }
 
     @Test
-    public void aBrokenDownloadDropsTheRecord() throws Exception {
+    public void aBrokenDownloadDropsTheRecordForNow() throws Exception {
         server.enqueue(new MockResponse().setBody("x".repeat(65536))
                                          .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY));
         when(bitstreamService.create(any(), any(), any())).thenAnswer(storedLikeTheBitstore());
         OreResourceRejectedException rejected =
             assertThrows(OreResourceRejectedException.class, () -> ingest(fileUrl("/bitstreams/1")));
-        assertEquals(RejectionReason.FETCH_FAILED, rejected.getReason());
+        assertEquals(RejectionReason.FETCH_FAILED_TEMPORARILY, rejected.getReason());
+    }
+
+    @Test
+    public void ingestsAnEntryWithoutAnAlternateLinkOrAnRdfType() throws Exception {
+        // both are optional in a harvested document, so neither may be dereferenced blindly
+        server.enqueue(new MockResponse().setBody("file"));
+        when(bitstreamService.create(any(), any(), any())).thenAnswer(storedLikeTheBitstore());
+        String href = fileUrl("/bitstreams/1");
+        String xml = "<atom:entry xmlns:atom=\"http://www.w3.org/2005/Atom\""
+            + " xmlns:oreatom=\"http://www.openarchives.org/ore/atom/\""
+            + " xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
+            + "<atom:link rel=\"http://www.openarchives.org/ore/terms/aggregates\" href=\"" + href + "\""
+            + " title=\"file\" type=\"application/pdf\"/>"
+            + "<oreatom:triples><rdf:Description rdf:about=\"" + href + "\"/></oreatom:triples>"
+            + "</atom:entry>";
+        crosswalk.setOreEgressPolicy(OreEgressPolicy.strictest(configuration()));
+        crosswalk.ingest(context, item, new SAXBuilder().build(new StringReader(xml)).getRootElement(), true);
+        assertEquals(1, server.getRequestCount());
     }
 
     @Test

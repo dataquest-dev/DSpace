@@ -29,6 +29,16 @@ public enum RejectionReason {
     REDIRECT_DOWNGRADE,
     /** The response was larger than the configured byte cap. */
     RESPONSE_TOO_LARGE,
-    /** The remote server did not return a usable response. */
-    FETCH_FAILED
+    /** The remote server did not return a usable response, and asking again will not change that. */
+    FETCH_FAILED,
+    /** The file could not be fetched for now: a timeout, a dropped connection, HTTP 5xx, 408 or 429. */
+    FETCH_FAILED_TEMPORARILY;
+
+    /**
+     * @return true if the same fetch may well succeed on a later run, so the record must not be given up on
+     */
+    public boolean isTemporary() {
+        // a host that does not resolve is as likely to be a DNS outage as a typo
+        return this == FETCH_FAILED_TEMPORARILY || this == HOST_UNRESOLVABLE;
+    }
 }
