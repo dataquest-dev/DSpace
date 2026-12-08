@@ -188,6 +188,30 @@ public class ClarinWorkspaceItemRestRepositoryIT extends AbstractControllerInteg
     }
 
     @Test
+    public void serverFilePathCannotBeStoredBySubmitterThroughItemEndpoint() throws Exception {
+        File file = tempFolder.newFile("data.txt");
+        WorkspaceItem wItem = createSimpleWorkspaceItem();
+
+        // The admin check runs only on the submission endpoint. It relies on the submitter not being able to
+        // store the path on the in-progress item any other way and let a later admin save upload it.
+        List<Operation> addServerFile = List.of(new AddOperation("/metadata/local.bitstream.redirectToURL",
+                List.of(Map.of("value", file.getAbsolutePath()))));
+        getClient(getAuthToken(eperson.getEmail(), password))
+                .perform(patch("/api/core/items/" + wItem.getItem().getID())
+                        .content(getPatchContent(addServerFile))
+                        .contentType(MediaType.APPLICATION_JSON_PATCH_JSON))
+                .andExpect(status().isForbidden());
+
+        getClient(getAuthToken(admin.getEmail(), password))
+                .perform(patch("/api/submission/workspaceitems/" + wItem.getID())
+                        .content(getReplaceTitlePatch())
+                        .contentType(MediaType.APPLICATION_JSON_PATCH_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sections.upload.files", hasSize(0)));
+        Assert.assertTrue(file.exists());
+    }
+
+    @Test
     public void patchAddEUFundingMetadataOnItemStillInSubmissionTest() throws Exception {
         WorkspaceItem witem = this.createSimpleWorkspaceItem();
 
@@ -1351,6 +1375,8 @@ public class ClarinWorkspaceItemRestRepositoryIT extends AbstractControllerInteg
                 .build();
         Collection col = CollectionBuilder.createCollection(context, parentCommunity)
                 .withName("Collection").build();
+        // The submitter must own the item, so that a 403 comes from the server file check, not from the endpoint
+        context.setCurrentUser(eperson);
         WorkspaceItem wItem = WorkspaceItemBuilder.createWorkspaceItem(context, col)
                 .withTitle("Test WorkspaceItem")
                 .withMetadata("local", "bitstream", "redirectToURL", file.getAbsolutePath())
