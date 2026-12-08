@@ -83,16 +83,32 @@ public class OreUrlValidatorTest {
     public void allowsTheOaiSourceHost() {
         OreEgressPolicy policy = policy(OAI_SOURCE);
         assertAllowed("http://8.8.8.8/bitstream/123/1/file.pdf", policy);
-        // the port is deliberately not part of the comparison
-        assertAllowed("http://8.8.8.8:8080/bitstream/123/1/file.pdf", policy);
+        // the default port may also be spelled out
+        assertAllowed("http://8.8.8.8:80/bitstream/123/1/file.pdf", policy);
         // the scheme is compared lower-cased
         assertAllowed("HTTP://8.8.8.8/bitstream/123/1/file.pdf", policy);
+    }
+
+    @Test
+    public void blocksAnotherPortOnTheOaiSourceHost() {
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://8.8.8.8:8983/solr/admin/cores", policy(OAI_SOURCE));
+        OreEgressPolicy onAPort = policy("http://8.8.8.8:8080/server/oai/request");
+        assertAllowed("http://8.8.8.8:8080/server/api/core/bitstreams/1/content", onAPort);
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://8.8.8.8/file.pdf", onAPort);
     }
 
     @Test
     public void blocksASchemeMismatchWithTheOaiSource() {
         assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://8.8.8.8/file.pdf",
                        policy("https://8.8.8.8/oai/request"));
+    }
+
+    @Test
+    public void allowsHttpsForAnHttpOaiSourceOnTheDefaultPorts() {
+        assertAllowed("https://8.8.8.8/file.pdf", policy(OAI_SOURCE));
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "https://8.8.8.8:8443/file.pdf", policy(OAI_SOURCE));
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "https://8.8.8.8/file.pdf",
+                       policy("http://8.8.8.8:8080/oai/request"));
     }
 
     @Test
@@ -106,6 +122,20 @@ public class OreUrlValidatorTest {
         // the bare hostname form documented in oai.cfg
         config.put(PREFIX + "allowedUrlPrefix", new String[] {OTHER_HOST});
         assertAllowed("https://" + OTHER_HOST + "/anything", policy(null));
+        assertAllowed("http://" + OTHER_HOST + ":8080/anything", policy(null));
+    }
+
+    @Test
+    public void allowedUrlPrefixMatchesWholePathSegmentsOnTheSamePort() {
+        config.put(PREFIX + "allowedUrlPrefix", new String[] {"http://" + OTHER_HOST + "/files"});
+        OreEgressPolicy policy = policy(null);
+        assertAllowed("http://" + OTHER_HOST + "/files", policy);
+        assertAllowed("http://" + OTHER_HOST + ":80/files/a.pdf", policy);
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files-private/a.pdf", policy);
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/../admin", policy);
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/%2e%2e/admin", policy);
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files%2F..%2Fadmin", policy);
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + ":8983/files/a.pdf", policy);
     }
 
     @Test
@@ -115,7 +145,7 @@ public class OreUrlValidatorTest {
         assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://100.100.100.200/latest/meta-data/",
                        anchoredOn("100.100.100.200"));
         assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://127.0.0.1:8983/solr/statistics/select?q=*:*",
-                       anchoredOn("127.0.0.1"));
+                       anchoredOn("127.0.0.1:8983"));
         assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://10.1.2.3/internal", anchoredOn("10.1.2.3"));
         assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://[fd12:3456::1]/internal", anchoredOn("[fd12:3456::1]"));
     }
@@ -123,10 +153,10 @@ public class OreUrlValidatorTest {
     @Test
     public void allowsAnInternalHostOnlyWhenItIsListed() {
         String solr = "http://127.0.0.1:8983/solr/statistics/select";
-        assertRejected(RejectionReason.ADDRESS_BLOCKED, solr, anchoredOn("127.0.0.1"));
+        assertRejected(RejectionReason.ADDRESS_BLOCKED, solr, anchoredOn("127.0.0.1:8983"));
 
         config.put(PREFIX + "allowedInternalHosts", new String[] {"127.0.0.1"});
-        assertAllowed(solr, anchoredOn("127.0.0.1"));
+        assertAllowed(solr, anchoredOn("127.0.0.1:8983"));
 
         // CIDR entries are matched against the resolved address instead of the host name
         config.put(PREFIX + "allowedInternalHosts", new String[] {"10.0.0.0/8"});

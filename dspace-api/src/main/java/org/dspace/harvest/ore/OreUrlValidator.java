@@ -30,6 +30,8 @@ public class OreUrlValidator {
 
     private static final String HTTP = "http";
     private static final String HTTPS = "https";
+    private static final int DEFAULT_HTTP_PORT = 80;
+    private static final int DEFAULT_HTTPS_PORT = 443;
 
     private final BlockedAddressPredicate blockedAddresses = new BlockedAddressPredicate();
 
@@ -112,12 +114,12 @@ public class OreUrlValidator {
     }
 
     /**
-     * The resource must share scheme and host with the collection's oai_source, or match a globally allowed
-     * prefix. The port is deliberately not compared, so same-host-different-port setups keep working.
+     * The resource must share host, scheme and port with the collection's oai_source, or match a globally allowed
+     * prefix. The port counts, so the remote document cannot reach other services on the oai_source host.
      */
     private boolean isHostConfined(URI uri, String scheme, String host, OreEgressPolicy policy) {
         URI anchor = policy.getAnchor();
-        if (anchor != null && host.equalsIgnoreCase(anchor.getHost()) && scheme.equals(lower(anchor.getScheme()))) {
+        if (anchor != null && host.equalsIgnoreCase(anchor.getHost()) && isSameOrUpgradedOrigin(uri, scheme, anchor)) {
             return true;
         }
         for (String prefix : policy.getAllowedUrlPrefix()) {
@@ -126,6 +128,19 @@ public class OreUrlValidator {
             }
         }
         return false;
+    }
+
+    /**
+     * Same scheme and port as the anchor, or https on the default port for an http anchor on the default port:
+     * a repository that moved to https often keeps the old http address as its oai_source.
+     */
+    private boolean isSameOrUpgradedOrigin(URI uri, String scheme, URI anchor) {
+        String anchorScheme = lower(anchor.getScheme());
+        if (scheme.equals(anchorScheme)) {
+            return effectivePort(uri) == effectivePort(anchor);
+        }
+        return HTTP.equals(anchorScheme) && HTTPS.equals(scheme)
+            && effectivePort(anchor) == DEFAULT_HTTP_PORT && effectivePort(uri) == DEFAULT_HTTPS_PORT;
     }
 
     private boolean matchesAllowedPrefix(URI uri, String host, String prefix) {
@@ -140,13 +155,38 @@ public class OreUrlValidator {
             return false;
         }
         if (allowed.getHost() == null || !host.equalsIgnoreCase(allowed.getHost())
-            || !lower(uri.getScheme()).equals(lower(allowed.getScheme()))) {
+            || !lower(uri.getScheme()).equals(lower(allowed.getScheme()))
+            || effectivePort(uri) != effectivePort(allowed)) {
             return false;
         }
         // the host was compared exactly above, so the remaining prefix test cannot be widened by a lookalike host
         String allowedPath = StringUtils.defaultString(allowed.getRawPath());
-        return allowedPath.isEmpty() || "/".equals(allowedPath)
-            || StringUtils.defaultString(uri.getRawPath()).startsWith(allowedPath);
+        if (allowedPath.isEmpty() || "/".equals(allowedPath)) {
+            return true;
+        }
+        return isUnderPath(uri, allowedPath);
+    }
+
+    /**
+     * Whole path segments only, after removing dot segments, so /bitstreams allows neither /bitstreams-private nor
+     * /bitstreams/../admin. Encoded dots and slashes are refused: the server may decode them into exactly that.
+     */
+    private boolean isUnderPath(URI uri, String allowedPath) {
+        String rawPath = StringUtils.defaultString(uri.getRawPath());
+        String lowerPath = lower(rawPath);
+        if (lowerPath.contains("%2e") || lowerPath.contains("%2f")) {
+            return false;
+        }
+        String path = StringUtils.defaultString(uri.normalize().getRawPath());
+        String directory = allowedPath.endsWith("/") ? allowedPath : allowedPath + "/";
+        return path.equals(allowedPath) || path.startsWith(directory);
+    }
+
+    private static int effectivePort(URI uri) {
+        if (uri.getPort() > 0) {
+            return uri.getPort();
+        }
+        return HTTPS.equals(lower(uri.getScheme())) ? DEFAULT_HTTPS_PORT : DEFAULT_HTTP_PORT;
     }
 
     private boolean isHostExempt(String host, OreEgressPolicy policy) {
