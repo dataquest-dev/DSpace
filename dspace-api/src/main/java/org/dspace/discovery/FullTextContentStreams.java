@@ -25,6 +25,7 @@ import com.google.common.base.Function;
 import com.google.common.collect.Iterables;
 import jakarta.annotation.Nullable;
 import org.apache.commons.collections4.CollectionUtils;
+import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.Logger;
 import org.apache.solr.common.util.ContentStreamBase;
@@ -47,6 +48,8 @@ import org.dspace.core.Context;
 import org.dspace.eperson.Group;
 import org.dspace.eperson.factory.EPersonServiceFactory;
 import org.dspace.eperson.service.GroupService;
+import org.dspace.services.ConfigurationService;
+import org.dspace.services.factory.DSpaceServicesFactory;
 
 /**
  * Construct a <code>ContentStream</code> from a <code>File</code>
@@ -63,8 +66,10 @@ public class FullTextContentStreams extends ContentStreamBase {
     protected ResourcePolicyService resourcePolicyService;
     protected GroupService groupService;
     protected ClarinLicenseResourceMappingService clarinLicenseResourceMappingService;
+    protected ConfigurationService configurationService;
     protected Group anonymousGroup;
     private boolean anonymousGroupResolved;
+    private Boolean textBundleRestricted;
 
     public FullTextContentStreams(Context context, Item parentItem) throws SQLException {
         this.context = context;
@@ -122,10 +127,13 @@ public class FullTextContentStreams extends ContentStreamBase {
      * Full text is indexed only when Anonymous can download the TEXT bitstream and its ORIGINAL source.
      * The text gets a copy of the source policies only once, so both are checked. Text of an item without
      * ORIGINAL files is skipped, because its license can no longer be checked. An error counts as no.
+     *
+     * <p>When TEXT is on the {@code core.authorization.restricted-bundle} list, its bitstreams carry no
+     * policies at all (admin only), so only the source files decide.</p>
      */
     private boolean isAnonymousReadable(Item parentItem, Bitstream textBitstream) {
         try {
-            if (!anonymousCanDownload(textBitstream)) {
+            if (!isTextBundleRestricted() && !anonymousCanDownload(textBitstream)) {
                 return false;
             }
             List<Bitstream> sources = findSourceBitstreams(parentItem, textBitstream);
@@ -175,6 +183,14 @@ public class FullTextContentStreams extends ContentStreamBase {
             }
         }
         return false;
+    }
+
+    private boolean isTextBundleRestricted() {
+        if (textBundleRestricted == null) {
+            textBundleRestricted = ArrayUtils.contains(getConfigurationService().getArrayProperty(
+                "core.authorization.restricted-bundle", Constants.DEFAULT_RESTRICTED_BUNDLES), FULLTEXT_BUNDLE);
+        }
+        return textBundleRestricted;
     }
 
     /**
@@ -301,6 +317,13 @@ public class FullTextContentStreams extends ContentStreamBase {
                 ClarinServiceFactory.getInstance().getClarinLicenseResourceMappingService();
         }
         return clarinLicenseResourceMappingService;
+    }
+
+    private ConfigurationService getConfigurationService() {
+        if (configurationService == null) {
+            configurationService = DSpaceServicesFactory.getInstance().getConfigurationService();
+        }
+        return configurationService;
     }
 
     private class FullTextBitstream {

@@ -36,6 +36,7 @@ import org.dspace.content.service.clarin.ClarinLicenseResourceMappingService;
 import org.dspace.core.Constants;
 import org.dspace.eperson.Group;
 import org.dspace.eperson.service.GroupService;
+import org.dspace.services.ConfigurationService;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -48,6 +49,7 @@ public class FullTextContentStreamsTest {
 
     private static final String HANDLE = "1234567/123";
     private static final String CONTENT_TYPE = "text/plain";
+    private static final String RESTRICTED_BUNDLES_PROPERTY = "core.authorization.restricted-bundle";
 
     @InjectMocks
     private FullTextContentStreams streams;
@@ -63,6 +65,9 @@ public class FullTextContentStreamsTest {
 
     @Mock
     private GroupService groupService;
+
+    @Mock
+    private ConfigurationService configurationService;
 
     @Mock
     private Group anonymousGroup;
@@ -155,11 +160,16 @@ public class FullTextContentStreamsTest {
         when(authorizeService.getPoliciesActionFilter(null, publicOriginalBitstream, Constants.READ))
             .thenReturn(Collections.singletonList(anonymousReadPolicy));
 
+        // By default the TEXT bundle is not restricted, so a TEXT bitstream carries its own policies.
+        when(configurationService.getArrayProperty(RESTRICTED_BUNDLES_PROPERTY, Constants.DEFAULT_RESTRICTED_BUNDLES))
+            .thenReturn(new String[0]);
+
         streams.bitstreamService = bitstreamService;
         streams.authorizeService = authorizeService;
         streams.resourcePolicyService = resourcePolicyService;
         streams.groupService = groupService;
         streams.clarinLicenseResourceMappingService = clarinLicenseResourceMappingService;
+        streams.configurationService = configurationService;
     }
 
     @Test
@@ -483,6 +493,68 @@ public class FullTextContentStreamsTest {
 
         when(clarinLicenseResourceMappingService.findByBitstreamUUID(null, sourceId))
             .thenReturn(Collections.singletonList(licenseMapping));
+    }
+
+    @Test
+    public void testRestrictedTextBundleIsIndexedWhenSourceIsReadable() throws Exception {
+        restrictTextBundle();
+        when(derivedTextBitstream.getName()).thenReturn("doc.pdf.txt");
+        when(sourceBitstream.getName()).thenReturn("doc.pdf");
+
+        when(item.getBundles()).thenReturn(Arrays.asList(originalBundle, textBundle));
+        when(originalBundle.getBitstreams()).thenReturn(Arrays.asList(sourceBitstream));
+        when(textBundle.getBitstreams()).thenReturn(Arrays.asList(derivedTextBitstream));
+
+        // A text bitstream in a restricted TEXT bundle has no policies at all (admin only),
+        // so only its public source file decides.
+        when(authorizeService.getPoliciesActionFilter(null, sourceBitstream, Constants.READ))
+            .thenReturn(Collections.singletonList(anonymousReadPolicy));
+
+        streams.init(item);
+
+        assertFalse("Text of a public source must be indexed even when the TEXT bundle is restricted",
+                    streams.isEmpty());
+        assertEquals("The name should match the text bitstream", "doc.pdf.txt", streams.getName());
+    }
+
+    @Test
+    public void testRestrictedTextBundleIsNotIndexedWhenSourceIsRestricted() throws Exception {
+        restrictTextBundle();
+        when(derivedTextBitstream.getName()).thenReturn("doc.pdf.txt");
+        when(sourceBitstream.getName()).thenReturn("doc.pdf");
+
+        when(item.getBundles()).thenReturn(Arrays.asList(originalBundle, textBundle));
+        when(originalBundle.getBitstreams()).thenReturn(Arrays.asList(sourceBitstream));
+        when(textBundle.getBitstreams()).thenReturn(Arrays.asList(derivedTextBitstream));
+
+        when(authorizeService.getPoliciesActionFilter(null, sourceBitstream, Constants.READ))
+            .thenReturn(Collections.emptyList());
+
+        streams.init(item);
+
+        assertTrue("Text must be excluded when its source file is not anonymously readable",
+                   streams.isEmpty());
+    }
+
+    @Test
+    public void testRestrictedTextBundleIsNotIndexedWithoutSource() throws Exception {
+        restrictTextBundle();
+        when(derivedTextBitstream.getName()).thenReturn("notes.txt");
+        when(sourceBitstream.getName()).thenReturn("doc.pdf");
+
+        when(item.getBundles()).thenReturn(Arrays.asList(originalBundle, textBundle));
+        when(originalBundle.getBitstreams()).thenReturn(Arrays.asList(sourceBitstream));
+        when(textBundle.getBitstreams()).thenReturn(Arrays.asList(derivedTextBitstream));
+
+        streams.init(item);
+
+        assertTrue("Text in a restricted TEXT bundle must be excluded when no source file matches",
+                   streams.isEmpty());
+    }
+
+    private void restrictTextBundle() {
+        when(configurationService.getArrayProperty(RESTRICTED_BUNDLES_PROPERTY, Constants.DEFAULT_RESTRICTED_BUNDLES))
+            .thenReturn(Constants.DEFAULT_RESTRICTED_BUNDLES);
     }
 
 }

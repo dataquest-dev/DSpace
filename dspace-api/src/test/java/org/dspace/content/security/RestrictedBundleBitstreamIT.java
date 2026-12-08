@@ -14,6 +14,8 @@ import org.apache.commons.io.IOUtils;
 import org.dspace.AbstractIntegrationTestWithDatabase;
 import org.dspace.app.mediafilter.factory.MediaFilterServiceFactory;
 import org.dspace.app.mediafilter.service.MediaFilterService;
+import org.dspace.authorize.factory.AuthorizeServiceFactory;
+import org.dspace.authorize.service.AuthorizeService;
 import org.dspace.builder.BitstreamBuilder;
 import org.dspace.builder.BundleBuilder;
 import org.dspace.builder.CollectionBuilder;
@@ -29,6 +31,8 @@ import org.dspace.content.WorkspaceItem;
 import org.dspace.content.factory.ContentServiceFactory;
 import org.dspace.content.service.BundleService;
 import org.dspace.content.service.InstallItemService;
+import org.dspace.content.service.ItemService;
+import org.dspace.core.Constants;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
@@ -45,6 +49,8 @@ public class RestrictedBundleBitstreamIT extends AbstractIntegrationTestWithData
     private final MediaFilterService mediaFilterService =
             MediaFilterServiceFactory.getInstance().getMediaFilterService();
     private final InstallItemService installItemService = ContentServiceFactory.getInstance().getInstallItemService();
+    private final ItemService itemService = ContentServiceFactory.getInstance().getItemService();
+    private final AuthorizeService authorizeService = AuthorizeServiceFactory.getInstance().getAuthorizeService();
 
     Collection collection;
 
@@ -138,5 +144,32 @@ public class RestrictedBundleBitstreamIT extends AbstractIntegrationTestWithData
                 reloadedSwordBundle.getResourcePolicies().isEmpty());
         Assert.assertTrue("TEXT bitstream should contain no resource policies",
                 reloadedSwordBitstream.getResourcePolicies().isEmpty());
+    }
+
+    @Test
+    public void testRestrictedBundleBitstreamAddedWhileWithdrawn() throws Exception {
+        context.turnOffAuthorisationSystem();
+        // A withdrawn item is not archived, but a restricted bundle added to it must still get no policies,
+        // otherwise it is public once the item is reinstated.
+        Item item = ItemBuilder.createItem(context, collection)
+                .withTitle("Withdrawn item with a license added")
+                .withdrawn()
+                .build();
+        Bundle originalBundle = BundleBuilder.createBundle(context, item).withName("ORIGINAL").build();
+        Bundle licenseBundle = BundleBuilder.createBundle(context, item).withName("LICENSE").build();
+        Bitstream licenseBitstream = BitstreamBuilder.createBitstream(context, licenseBundle,
+                IOUtils.toInputStream("TEST LICENCE", CharEncoding.UTF_8)).build();
+
+        itemService.reinstate(context, context.reloadEntity(item));
+        context.restoreAuthSystemState();
+
+        // Query the policies from the database: the in-memory policy list of a DSpaceObject is not updated
+        // when policies are added or removed.
+        Assert.assertFalse("Reinstated item's ORIGINAL bundle should be readable again",
+                authorizeService.getPoliciesActionFilter(context, originalBundle, Constants.READ).isEmpty());
+        Assert.assertTrue("Reinstated item's license bundle should have NO policies",
+                authorizeService.getPolicies(context, licenseBundle).isEmpty());
+        Assert.assertTrue("Reinstated item's license bitstream should have NO policies",
+                authorizeService.getPolicies(context, licenseBitstream).isEmpty());
     }
 }
