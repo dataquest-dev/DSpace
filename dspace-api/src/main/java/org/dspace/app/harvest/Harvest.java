@@ -383,6 +383,12 @@ public class Harvest extends DSpaceRunnable<HarvestScriptConfiguration> {
         try {
             Collection collection = resolveCollection(context, collectionID);
             HarvestedCollection hc = harvestedCollectionService.find(context, collection);
+            // the harvester refuses STATUS_UNKNOWN_ERROR, which also marks a collection paused after a temporary
+            // ORE download failure; a run started by hand is how an administrator resumes it, so lastHarvested stays
+            if (hc != null && hc.getHarvestStatus() == HarvestedCollection.STATUS_UNKNOWN_ERROR) {
+                hc.setHarvestStatus(HarvestedCollection.STATUS_READY);
+                harvestedCollectionService.update(context, hc);
+            }
             harvester = new OAIHarvester(context, collection, hc);
             handler.logInfo("Initialized the harvester successfully");
         } catch (HarvestingException hex) {
