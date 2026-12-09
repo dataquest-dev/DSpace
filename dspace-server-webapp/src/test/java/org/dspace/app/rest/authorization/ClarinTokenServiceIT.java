@@ -10,10 +10,15 @@ package org.dspace.app.rest.authorization;
 import static org.dspace.administer.ClarinTokenUtils.getTokenId;
 import static org.dspace.content.clarin.ClarinToken.MASKED_TOKEN_SIZE;
 import static org.dspace.content.clarin.ClarinToken.UNMASKED_TOKEN_SIZE;
+import static org.hamcrest.Matchers.is;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.security.SecureRandom;
@@ -22,6 +27,7 @@ import java.text.ParseException;
 import java.util.Base64;
 import java.util.Date;
 import javax.crypto.SecretKey;
+import javax.ws.rs.BadRequestException;
 
 import com.nimbusds.jose.EncryptionMethod;
 import com.nimbusds.jose.JOSEException;
@@ -36,8 +42,12 @@ import com.nimbusds.jose.crypto.DirectEncrypter;
 import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import org.dspace.administer.ClarinTokenConfiguration;
+import org.dspace.administer.ClarinTokenCreator;
 import org.dspace.administer.ClarinTokenUtils;
 import org.dspace.app.rest.test.AbstractControllerIntegrationTest;
+import org.dspace.app.scripts.handler.impl.TestDSpaceRunnableHandler;
+import org.dspace.authorize.AuthorizeException;
 import org.dspace.content.clarin.ClarinToken;
 import org.dspace.content.factory.ClarinServiceFactory;
 import org.dspace.content.service.clarin.ClarinTokenService;
@@ -251,5 +261,69 @@ public class ClarinTokenServiceIT extends AbstractControllerIntegrationTest {
         }
 
         return jweObject.serialize();
+    }
+
+    @Test
+    public void testCreateTokenRefusesExpirationOverTheMaximum() throws Exception {
+        context.setCurrentUser(eperson);
+        long maxDays = configurationService.getLongProperty(ClarinToken.PROPERTY_MAX_EXPIRATION_TIME_IN_DAYS, 90);
+        long day = 24L * 60 * 60 * 1000;
+        Date tooLate = new Date(System.currentTimeMillis() + (maxDays + 1) * day);
+        assertThrows(BadRequestException.class, () -> clarinTokenService.createToken(context, eperson, tooLate));
+        Date inside = new Date(System.currentTimeMillis() + (maxDays - 1) * day);
+        assertNotNull(clarinTokenService.createToken(context, eperson, inside));
+    }
+
+    /**
+     * A request authenticated with a Personal Access Token is marked with the token authentication method, and the
+     * clarin-token script refuses to run for such a request.
+     */
+    @Test
+    public void testTokenSessionCannotRunTheTokenScript() throws Exception {
+        context.setCurrentUser(eperson);
+        String pat = clarinTokenService.createToken(context, eperson, expirationTimeIn24Hours);
+        getClient(pat).perform(get("/api/authn/status"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.authenticated", is(true)))
+                .andExpect(jsonPath("$.authenticationMethod", is(ClarinToken.AUTHENTICATION_METHOD)));
+
+        ClarinTokenConfiguration configuration = new ClarinTokenConfiguration();
+        context.setCurrentUser(eperson);
+        context.setAuthenticationMethod(ClarinToken.AUTHENTICATION_METHOD);
+        assertFalse(configuration.isAllowedToExecute(context, null));
+        context.setAuthenticationMethod("password");
+        assertTrue(configuration.isAllowedToExecute(context, null));
+        context.setCurrentUser(null);
+        assertFalse(configuration.isAllowedToExecute(context, null));
+    }
+
+    @Test
+    public void testTokenScriptSendsTokenOnlyToOwnAddressForNonAdmin() throws Exception {
+        String[] otherAddress = {"-c", "-x", "1d", "-e", "someone-else@example.com"};
+
+        TestDSpaceRunnableHandler userHandler = runTokenScript(otherAddress, eperson);
+        assertTrue(userHandler.getException() instanceof AuthorizeException);
+
+        TestDSpaceRunnableHandler ownHandler = runTokenScript(new String[] {"-c", "-x", "1d", "-e",
+            eperson.getEmail()}, eperson);
+        assertNull(ownHandler.getException());
+
+        TestDSpaceRunnableHandler adminHandler = runTokenScript(otherAddress, admin);
+        assertNull(adminHandler.getException());
+    }
+
+    private TestDSpaceRunnableHandler runTokenScript(String[] args, EPerson user) throws Exception {
+        ClarinTokenCreator creator = new ClarinTokenCreator() {
+            @Override
+            public ClarinTokenConfiguration getScriptConfiguration() {
+                ClarinTokenConfiguration configuration = new ClarinTokenConfiguration();
+                configuration.setDspaceRunnableClass(ClarinTokenCreator.class);
+                return configuration;
+            }
+        };
+        TestDSpaceRunnableHandler handler = new TestDSpaceRunnableHandler();
+        creator.initialize(args, handler, user);
+        creator.run();
+        return handler;
     }
 }
