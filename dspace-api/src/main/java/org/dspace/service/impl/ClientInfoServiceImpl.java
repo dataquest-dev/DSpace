@@ -249,6 +249,8 @@ public class ClientInfoServiceImpl implements ClientInfoService {
 
     private boolean isIPv4Address(String ipAddress) {
         // forString() throws an exception for a value that is not an IP address (e.g. "unknown" sent by a proxy)
-        return InetAddresses.isInetAddress(ipAddress) && InetAddresses.forString(ipAddress) instanceof Inet4Address;
+        // a request need not carry a peer address, and isInetAddress() rejects null with an exception
+        return ipAddress != null && InetAddresses.isInetAddress(ipAddress)
+            && InetAddresses.forString(ipAddress) instanceof Inet4Address;
     }
 }

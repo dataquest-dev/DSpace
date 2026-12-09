@@ -336,4 +336,15 @@ public class ClientInfoServiceImplTest extends AbstractDSpaceTest {
         }
 
     }
+
+    @Test
+    public void getClientIpWithoutRemoteAddress() {
+        configurationService.setProperty("useProxies", true);
+        clientInfoService = new ClientInfoServiceImpl(configurationService);
+
+        // a request object need not carry a peer address (mocked or synthetic requests); that is no client IP
+        assertNull(clientInfoService.getClientIp(null, null));
+        assertNull(clientInfoService.getClientIp(null, "192.168.1.24"));
+        assertNull(clientInfoService.getClientIp(new DummyHttpServletRequest()));
+    }
 }
