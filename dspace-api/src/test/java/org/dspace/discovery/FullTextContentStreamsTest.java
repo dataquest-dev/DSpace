@@ -29,6 +29,7 @@ import org.dspace.authorize.service.ResourcePolicyService;
 import org.dspace.content.Bitstream;
 import org.dspace.content.Bundle;
 import org.dspace.content.Item;
+import org.dspace.content.service.BitstreamService;
 import org.dspace.core.Constants;
 import org.dspace.eperson.Group;
 import org.dspace.eperson.service.GroupService;
@@ -50,6 +51,9 @@ public class FullTextContentStreamsTest {
 
     @InjectMocks
     private FullTextContentStreams streams;
+
+    @Mock
+    private BitstreamService bitstreamService;
 
     @Mock
     private BitstreamStorageService bitstreamStorageService;
@@ -139,6 +143,7 @@ public class FullTextContentStreamsTest {
         when(configurationService.getArrayProperty(RESTRICTED_BUNDLES_PROPERTY, Constants.DEFAULT_RESTRICTED_BUNDLES))
             .thenReturn(new String[0]);
 
+        streams.bitstreamService = bitstreamService;
         streams.bitstreamStorageService = bitstreamStorageService;
         streams.authorizeService = authorizeService;
         streams.resourcePolicyService = resourcePolicyService;
@@ -342,12 +347,82 @@ public class FullTextContentStreamsTest {
         // so only its public source file decides.
         when(authorizeService.getPoliciesActionFilter(null, sourceBitstream, Constants.READ))
             .thenReturn(Collections.singletonList(anonymousReadPolicy));
+        givenSourceChecksum(sourceBitstream, "abc");
+        givenRecordedSourceChecksum(derivedTextBitstream, "MD5:abc");
 
         streams.init(item);
 
         assertFalse("Text of a public source must be indexed even when the TEXT bundle is restricted",
                     streams.isEmpty());
         assertEquals("The name should match the text bitstream", "doc.pdf.txt", streams.getName());
+    }
+
+    @Test
+    public void testRestrictedTextBundleIsNotIndexedWhenSourceWasReplaced() throws Exception {
+        restrictTextBundle();
+        when(derivedTextBitstream.getName()).thenReturn("doc.pdf.txt");
+        when(sourceBitstream.getName()).thenReturn("doc.pdf");
+
+        when(item.getBundles()).thenReturn(Arrays.asList(originalBundle, textBundle));
+        when(originalBundle.getBitstreams()).thenReturn(Arrays.asList(sourceBitstream));
+        when(textBundle.getBitstreams()).thenReturn(Arrays.asList(derivedTextBitstream));
+
+        // The public file was uploaded in place of a restricted one with the same name; the text was extracted
+        // from the restricted one.
+        givenSourceChecksum(sourceBitstream, "new");
+        givenRecordedSourceChecksum(derivedTextBitstream, "MD5:old");
+        // lenient: the source policies are not consulted once the checksum does not match
+        lenient().when(authorizeService.getPoliciesActionFilter(null, sourceBitstream, Constants.READ))
+            .thenReturn(Collections.singletonList(anonymousReadPolicy));
+
+        streams.init(item);
+
+        assertTrue("Text extracted from a replaced file must not be indexed for the new file",
+                   streams.isEmpty());
+    }
+
+    @Test
+    public void testTextWithReadPolicyIsNotIndexedWhenRecordedSourceWasReplaced() throws Exception {
+        when(derivedTextBitstream.getName()).thenReturn("doc.pdf.txt");
+        when(sourceBitstream.getName()).thenReturn("doc.pdf");
+
+        when(item.getBundles()).thenReturn(Arrays.asList(originalBundle, textBundle));
+        when(originalBundle.getBitstreams()).thenReturn(Arrays.asList(sourceBitstream));
+        when(textBundle.getBitstreams()).thenReturn(Arrays.asList(derivedTextBitstream));
+
+        // TEXT is not restricted, so the text carries policies, here public ones; the file it was extracted
+        // from was replaced by another public file with the same name.
+        givenSourceChecksum(sourceBitstream, "new");
+        givenRecordedSourceChecksum(derivedTextBitstream, "MD5:old");
+        // lenient: the policies are not consulted once the checksum does not match
+        lenient().when(authorizeService.getPoliciesActionFilter(null, derivedTextBitstream, Constants.READ))
+            .thenReturn(Collections.singletonList(anonymousReadPolicy));
+        lenient().when(authorizeService.getPoliciesActionFilter(null, sourceBitstream, Constants.READ))
+            .thenReturn(Collections.singletonList(anonymousReadPolicy));
+
+        streams.init(item);
+
+        assertTrue("Text that records another source file must not be indexed, whatever its policies",
+                   streams.isEmpty());
+    }
+
+    @Test
+    public void testRestrictedTextBundleIsNotIndexedWithoutRecordedSourceChecksum() throws Exception {
+        restrictTextBundle();
+        when(derivedTextBitstream.getName()).thenReturn("doc.pdf.txt");
+        when(sourceBitstream.getName()).thenReturn("doc.pdf");
+
+        when(item.getBundles()).thenReturn(Arrays.asList(originalBundle, textBundle));
+        when(originalBundle.getBitstreams()).thenReturn(Arrays.asList(sourceBitstream));
+        when(textBundle.getBitstreams()).thenReturn(Arrays.asList(derivedTextBitstream));
+        // lenient: the source policies are not consulted without a recorded checksum
+        lenient().when(authorizeService.getPoliciesActionFilter(null, sourceBitstream, Constants.READ))
+            .thenReturn(Collections.singletonList(anonymousReadPolicy));
+
+        streams.init(item);
+
+        assertTrue("Admin-only text that does not record its source must not be indexed",
+                   streams.isEmpty());
     }
 
     @Test
@@ -362,6 +437,8 @@ public class FullTextContentStreamsTest {
 
         when(authorizeService.getPoliciesActionFilter(null, sourceBitstream, Constants.READ))
             .thenReturn(Collections.emptyList());
+        givenSourceChecksum(sourceBitstream, "abc");
+        givenRecordedSourceChecksum(derivedTextBitstream, "MD5:abc");
 
         streams.init(item);
 
@@ -437,6 +514,17 @@ public class FullTextContentStreamsTest {
     private void restrictTextBundle() {
         when(configurationService.getArrayProperty(RESTRICTED_BUNDLES_PROPERTY, Constants.DEFAULT_RESTRICTED_BUNDLES))
             .thenReturn(Constants.DEFAULT_RESTRICTED_BUNDLES);
+    }
+
+    private void givenSourceChecksum(Bitstream source, String checksum) {
+        when(source.getChecksumAlgorithm()).thenReturn("MD5");
+        when(source.getChecksum()).thenReturn(checksum);
+    }
+
+    // what the media filter records on the text it extracts
+    private void givenRecordedSourceChecksum(Bitstream text, String recordedChecksum) {
+        when(bitstreamService.getMetadataFirstValue(text, "dc", "relation", "isformatof", Item.ANY))
+            .thenReturn(recordedChecksum);
     }
 
 }

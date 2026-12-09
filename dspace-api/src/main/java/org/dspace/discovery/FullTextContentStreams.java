@@ -38,6 +38,8 @@ import org.dspace.content.Bitstream;
 import org.dspace.content.BitstreamFormat;
 import org.dspace.content.Bundle;
 import org.dspace.content.Item;
+import org.dspace.content.factory.ContentServiceFactory;
+import org.dspace.content.service.BitstreamService;
 import org.dspace.core.Constants;
 import org.dspace.core.Context;
 import org.dspace.eperson.Group;
@@ -56,8 +58,17 @@ public class FullTextContentStreams extends ContentStreamBase {
 
     public static final String FULLTEXT_BUNDLE = "TEXT";
 
+    /**
+     * Metadata field (dc.relation.isformatof) in which the media filter records, on the text it extracts, the
+     * checksum of the source file, see {@link #getSourceChecksum(Bitstream)}.
+     */
+    public static final String SOURCE_CHECKSUM_SCHEMA = "dc";
+    public static final String SOURCE_CHECKSUM_ELEMENT = "relation";
+    public static final String SOURCE_CHECKSUM_QUALIFIER = "isformatof";
+
     protected final Context context;
     protected List<FullTextBitstream> fullTextStreams;
+    protected BitstreamService bitstreamService;
     protected BitstreamStorageService bitstreamStorageService;
     protected AuthorizeService authorizeService;
     protected ResourcePolicyService resourcePolicyService;
@@ -132,16 +143,25 @@ public class FullTextContentStreams extends ContentStreamBase {
      * bitstream or any of its source files is not anonymously readable. On any error the text is
      * skipped (fail closed).</p>
      *
+     * <p>A file replaced by another one with the same name keeps its old extracted text until the media filter
+     * runs again, and that text must not be attributed to the new file. So a text on which the media filter
+     * recorded the checksum of its source is only indexed when one of the source files has that checksum.</p>
+     *
      * <p>When TEXT is on the {@code core.authorization.restricted-bundle} list, its bitstreams carry no
-     * policies at all (admin only), so only the source files decide, and the text is skipped when no
-     * source file can be resolved. A TEXT bitstream that still has READ policies (created before the
-     * bundle was restricted) is checked as before.</p>
+     * policies at all (admin only), so only the source files decide, and such a text must record its source
+     * checksum. A TEXT bitstream that still has READ policies (created before the bundle was restricted) is
+     * checked as before.</p>
      */
     private boolean isAnonymousReadable(Item parentItem, Bitstream textBitstream) {
         try {
             List<Bitstream> sources = findSourceBitstreams(parentItem, textBitstream);
+            String recordedChecksum = getBitstreamService().getMetadataFirstValue(textBitstream,
+                SOURCE_CHECKSUM_SCHEMA, SOURCE_CHECKSUM_ELEMENT, SOURCE_CHECKSUM_QUALIFIER, Item.ANY);
+            if (recordedChecksum != null && !isChecksumOfOneOf(recordedChecksum, sources)) {
+                return false;
+            }
             if (isTextBundleRestricted() && !hasReadPolicy(textBitstream)) {
-                if (sources.isEmpty()) {
+                if (recordedChecksum == null) {
                     return false;
                 }
             } else if (!hasAnonymousRead(textBitstream)) {
@@ -189,6 +209,27 @@ public class FullTextContentStreams extends ContentStreamBase {
 
     private boolean hasReadPolicy(Bitstream bitstream) throws SQLException {
         return !getAuthorizeService().getPoliciesActionFilter(context, bitstream, Constants.READ).isEmpty();
+    }
+
+    private boolean isChecksumOfOneOf(String recordedChecksum, List<Bitstream> sources) {
+        for (Bitstream source : sources) {
+            if (recordedChecksum.equals(getSourceChecksum(source))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * @return the value the media filter records on a text extracted from the given source file: the source's
+     *         checksum algorithm and checksum, or null when the source has no checksum. Versioning copies both
+     *         the bitstream checksums and the bitstream metadata, so a new version keeps the link.
+     */
+    public static String getSourceChecksum(Bitstream source) {
+        if (source == null || StringUtils.isBlank(source.getChecksum())) {
+            return null;
+        }
+        return source.getChecksumAlgorithm() + ":" + source.getChecksum();
     }
 
     private boolean isTextBundleRestricted() {
@@ -286,6 +327,13 @@ public class FullTextContentStreams extends ContentStreamBase {
 
     public boolean isEmpty() {
         return CollectionUtils.isEmpty(fullTextStreams);
+    }
+
+    private BitstreamService getBitstreamService() {
+        if (bitstreamService == null) {
+            bitstreamService = ContentServiceFactory.getInstance().getBitstreamService();
+        }
+        return bitstreamService;
     }
 
     private BitstreamStorageService getBitstreamStorageService() {
