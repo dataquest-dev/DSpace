@@ -92,8 +92,7 @@ public class OreUrlValidator {
             return Decision.reject(uri, RejectionReason.MALFORMED_AUTHORITY, "port " + uri.getPort());
         }
 
-        // 4. host confinement, the only step the per-collection flag governs: the resource must share scheme, host
-        // and port with the oai_source or match an allowed prefix
+        // 4. host confinement, the only step the per-collection flag governs
         if (!policy.isAllowExternalUrls() && !isHostConfined(uri, scheme, host, policy)) {
             return Decision.reject(uri, RejectionReason.HOST_NOT_ALLOWED, "host " + host);
         }
@@ -126,12 +125,12 @@ public class OreUrlValidator {
     }
 
     /**
-     * The resource must share host, scheme and port with the collection's oai_source, or match a globally allowed
-     * prefix. The port counts, so the remote document cannot reach other services on the oai_source host.
+     * The resource must share scheme and host with the collection's oai_source, or match a globally allowed
+     * prefix. The port is deliberately not compared, so same-host-different-port setups keep working.
      */
     private boolean isHostConfined(URI uri, String scheme, String host, OreEgressPolicy policy) {
         URI anchor = policy.getAnchor();
-        if (anchor != null && host.equalsIgnoreCase(anchor.getHost()) && isSameOrUpgradedOrigin(uri, scheme, anchor)) {
+        if (anchor != null && host.equalsIgnoreCase(anchor.getHost()) && scheme.equals(lower(anchor.getScheme()))) {
             return true;
         }
         for (String prefix : policy.getAllowedUrlPrefix()) {
@@ -140,19 +139,6 @@ public class OreUrlValidator {
             }
         }
         return false;
-    }
-
-    /**
-     * Same scheme and port as the anchor, or https on the default port for an http anchor on the default port:
-     * a repository that moved to https often keeps the old http address as its oai_source.
-     */
-    private boolean isSameOrUpgradedOrigin(URI uri, String scheme, URI anchor) {
-        String anchorScheme = lower(anchor.getScheme());
-        if (scheme.equals(anchorScheme)) {
-            return effectivePort(uri) == effectivePort(anchor);
-        }
-        return HTTP.equals(anchorScheme) && HTTPS.equals(scheme)
-            && effectivePort(anchor) == DEFAULT_HTTP_PORT && effectivePort(uri) == DEFAULT_HTTPS_PORT;
     }
 
     private boolean matchesAllowedPrefix(URI uri, String host, String prefix) {
@@ -180,7 +166,6 @@ public class OreUrlValidator {
         if (hasDotSegment(uri.getPath())) {
             return false;
         }
-        // whole segments only, so /bitstreams does not allow /bitstreams-private
         String path = StringUtils.defaultString(uri.getRawPath());
         return path.equals(allowedPath) || path.startsWith(allowedPath + "/");
     }

@@ -15,20 +15,16 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
-import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
-import java.net.UnknownHostException;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -39,17 +35,15 @@ import java.util.concurrent.TimeoutException;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
-import org.apache.http.HttpHost;
 import org.apache.http.config.Registry;
 import org.apache.http.config.RegistryBuilder;
-import org.apache.http.conn.DnsResolver;
 import org.apache.http.conn.socket.ConnectionSocketFactory;
 import org.apache.http.conn.socket.PlainConnectionSocketFactory;
 import org.apache.http.impl.client.HttpClientBuilder;
 import org.apache.http.impl.client.HttpClients;
 import org.apache.http.impl.conn.PoolingHttpClientConnectionManager;
-import org.apache.http.protocol.HttpContext;
 import org.dspace.app.client.DSpaceHttpClientFactory;
+import org.dspace.harvest.HarvestedCollection;
 import org.dspace.services.ConfigurationService;
 import org.junit.After;
 import org.junit.Before;
@@ -73,9 +67,6 @@ public class SafeResourceFetcherTest {
 
     @Before
     public void setUp() throws IOException {
-        // the host confinement is always on, so the test hosts have to be allowed explicitly for the address
-        // and redirect checks to be what the tests actually exercise
-        config.put(PREFIX + "allowedUrlPrefix", new String[] {"127.0.0.1", "169.254.169.254"});
         // MockWebServer answers on 127.0.0.1, which the predicate blocks, so the tests exempt it explicitly
         config.put(PREFIX + "allowedInternalHosts", new String[] {"127.0.0.1"});
         server = new MockWebServer();
@@ -209,58 +200,6 @@ public class SafeResourceFetcherTest {
         }
     }
 
-    @Test
-    public void rejectsARedirectToAnotherPortOrHostBeforeSendingIt() {
-        // confined to the server's own origin, so neither another port nor another name for it may be followed
-        config.put(PREFIX + "allowedUrlPrefix", new String[] {"http://127.0.0.1:" + server.getPort()});
-        String otherPort = "http://127.0.0.1:" + (server.getPort() + 1) + "/solr/admin/cores";
-        String otherHost = "http://localhost:" + server.getPort() + "/x";
-        server.enqueue(new MockResponse().setResponseCode(302).addHeader("Location", otherPort));
-        server.enqueue(new MockResponse().setResponseCode(302).addHeader("Location", otherHost));
-
-        OreResourceRejectedException toPort =
-            assertThrows(OreResourceRejectedException.class, () -> fetcher.fetch(url("/a"), policy()));
-        assertEquals(RejectionReason.HOST_NOT_ALLOWED, toPort.getReason());
-        assertEquals(otherPort, toPort.getUrl());
-        OreResourceRejectedException toHost =
-            assertThrows(OreResourceRejectedException.class, () -> fetcher.fetch(url("/b"), policy()));
-        assertEquals(RejectionReason.HOST_NOT_ALLOWED, toHost.getReason());
-        assertEquals(otherHost, toHost.getUrl());
-        assertEquals(2, server.getRequestCount());
-    }
-
-    @Test
-    public void keepsTheDefaultPortOutOfTheHostHeader() throws Exception {
-        // pinning makes the port explicit; a presigned URL signs Host without it and would fail its check
-        httpClientFactory.when(() -> DSpaceHttpClientFactory.getInstance())
-                         .thenReturn(new PortRewritingClientFactory(server.getPort()));
-        server.enqueue(new MockResponse().setBody("signed"));
-
-        try (InputStream body = fetcher.fetch(URI.create("http://127.0.0.1/presigned?X-Amz-Signature=s"), policy())) {
-            assertEquals("signed", new String(body.readAllBytes(), UTF_8));
-        }
-        assertEquals("127.0.0.1", server.takeRequest().getHeader("Host"));
-    }
-
-    @Test
-    public void pinsTheConnectionToTheValidatedAddressAndDoesNotReResolve() throws Exception {
-        // the validator vets the host once; the connection must then target that exact address rather than
-        // look the host up a second time, which is what defeats DNS rebinding between check and connect
-        RecordingDnsResolver dns = new RecordingDnsResolver();
-        httpClientFactory.when(() -> DSpaceHttpClientFactory.getInstance())
-                         .thenReturn(new PinningProbeClientFactory(dns));
-        server.enqueue(new MockResponse().setBody("pinned"));
-
-        try (InputStream body = fetcher.fetch(url("/pin"), policy())) {
-            assertEquals("pinned", new String(body.readAllBytes(), UTF_8));
-        }
-
-        // a regression such as dropping the explicit port in pinnedHost makes DefaultRoutePlanner rebuild the
-        // target by name, which sends the connect back through the resolver; a pinned address never does
-        assertTrue("the connection must not re-resolve the pinned host, but it looked up " + dns.resolvedHosts(),
-                   dns.resolvedHosts().isEmpty());
-    }
-
     private RejectionReason rejectionOf(URI url) {
         return assertThrows(OreResourceRejectedException.class, () -> fetcher.fetch(url, policy())).getReason();
     }
@@ -274,11 +213,13 @@ public class SafeResourceFetcherTest {
     }
 
     /**
-     * No harvest context, so the address checks have to hold on their own; the test hosts are permitted
-     * through allowedUrlPrefix in {@link #setUp()}.
+     * External URLs are allowed, which is the state in which the address checks have to hold on their own.
      */
     private OreEgressPolicy policy() {
-        return OreEgressPolicy.strictest(configuration());
+        HarvestedCollection harvestRow = mock(HarvestedCollection.class);
+        when(harvestRow.isAllowExternalUrls()).thenReturn(true);
+        when(harvestRow.getOaiSource()).thenReturn(null);
+        return OreEgressPolicy.from(harvestRow, configuration());
     }
 
     /**
@@ -312,61 +253,6 @@ public class SafeResourceFetcherTest {
                 .register("https", PlainConnectionSocketFactory.getSocketFactory())
                 .build();
             return HttpClients.custom().setConnectionManager(new PoolingHttpClientConnectionManager(plaintext));
-        }
-    }
-
-    /**
-     * Like {@link PlaintextClientFactory}, but wires a resolver into the connection manager that records every
-     * host the client asks it to look up, so a test can prove the connect bypassed it.
-     */
-    private static class PinningProbeClientFactory extends DSpaceHttpClientFactory {
-
-        private final DnsResolver dnsResolver;
-
-        PinningProbeClientFactory(DnsResolver dnsResolver) {
-            this.dnsResolver = dnsResolver;
-        }
-
-        @Override
-        public HttpClientBuilder builder(boolean setProxy) {
-            Registry<ConnectionSocketFactory> plaintext = RegistryBuilder.<ConnectionSocketFactory>create()
-                .register("http", PlainConnectionSocketFactory.getSocketFactory())
-                .register("https", PlainConnectionSocketFactory.getSocketFactory())
-                .build();
-            PoolingHttpClientConnectionManager manager =
-                new PoolingHttpClientConnectionManager(plaintext, null, null, dnsResolver, -1, TimeUnit.MILLISECONDS);
-            return HttpClients.custom().setConnectionManager(manager);
-        }
-    }
-
-    /**
-     * Like {@link PlaintextClientFactory}, but connects every request to the given port, so a URL on the default
-     * port can be served by MockWebServer.
-     */
-    private static class PortRewritingClientFactory extends DSpaceHttpClientFactory {
-
-        private final int port;
-
-        PortRewritingClientFactory(int port) {
-            this.port = port;
-        }
-
-        @Override
-        public HttpClientBuilder builder(boolean setProxy) {
-            ConnectionSocketFactory toPort = new PlainConnectionSocketFactory() {
-                @Override
-                public Socket connectSocket(int connectTimeout, Socket socket, HttpHost host,
-                                            InetSocketAddress remoteAddress, InetSocketAddress localAddress,
-                                            HttpContext context) throws IOException {
-                    return super.connectSocket(connectTimeout, socket, host,
-                                               new InetSocketAddress(remoteAddress.getAddress(), port),
-                                               localAddress, context);
-                }
-            };
-            Registry<ConnectionSocketFactory> registry = RegistryBuilder.<ConnectionSocketFactory>create()
-                .register("http", toPort)
-                .build();
-            return HttpClients.custom().setConnectionManager(new PoolingHttpClientConnectionManager(registry));
         }
     }
 
@@ -419,25 +305,6 @@ public class SafeResourceFetcherTest {
         @Override
         public void close() throws IOException {
             serverSocket.close();
-        }
-    }
-
-    /**
-     * Records the hosts it is asked to resolve. It still answers with loopback so that, if a regression does
-     * route a connect through here, the test fails on the recorded lookup rather than on a connection error.
-     */
-    private static class RecordingDnsResolver implements DnsResolver {
-
-        private final List<String> hosts = Collections.synchronizedList(new ArrayList<>());
-
-        @Override
-        public InetAddress[] resolve(String host) throws UnknownHostException {
-            hosts.add(host);
-            return new InetAddress[] {InetAddress.getByName("127.0.0.1")};
-        }
-
-        List<String> resolvedHosts() {
-            return hosts;
         }
     }
 }

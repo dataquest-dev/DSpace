@@ -42,7 +42,7 @@ public class OreUrlValidatorTest {
 
     @Test
     public void rejectsNonHttpSchemes() {
-        OreEgressPolicy policy = policy(OAI_SOURCE);
+        OreEgressPolicy policy = policy(true, OAI_SOURCE);
         assertRejected(RejectionReason.SCHEME_NOT_ALLOWED, "file:///etc/passwd", policy);
         assertRejected(RejectionReason.SCHEME_NOT_ALLOWED, "jar:file:///opt/dspace/lib/api.jar!/dspace.cfg", policy);
         assertRejected(RejectionReason.SCHEME_NOT_ALLOWED, "ftp://8.8.8.8/private", policy);
@@ -52,12 +52,12 @@ public class OreUrlValidatorTest {
     @Test
     public void rejectsAnAuthorityWithoutAHost() {
         // upstream dereferences this host without checking it and throws NPE
-        assertRejected(RejectionReason.MALFORMED_AUTHORITY, "http:///etc/passwd", policy(OAI_SOURCE));
+        assertRejected(RejectionReason.MALFORMED_AUTHORITY, "http:///etc/passwd", policy(true, OAI_SOURCE));
     }
 
     @Test
     public void rejectsCredentialsInTheAuthority() {
-        OreEgressPolicy policy = policy(OAI_SOURCE);
+        OreEgressPolicy policy = policy(true, OAI_SOURCE);
         assertRejected(RejectionReason.USERINFO_PRESENT, "http://user:secret@8.8.8.8/x", policy);
         // the "real" host of this one is the metadata service, not the one that reads like a hostname
         assertRejected(RejectionReason.USERINFO_PRESENT, "http://8.8.8.8@169.254.169.254/latest/", policy);
@@ -65,122 +65,91 @@ public class OreUrlValidatorTest {
 
     @Test
     public void rejectsObfuscatedAddressForms() {
-        // the decimal and IPv6-embedded forms resolve to an internal address and must be caught there, so
-        // the policy is anchored on each host to let the address check be what rejects it
-        assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://2130706433/", anchoredOn("2130706433"));
-        assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://[::ffff:7f00:1]/", anchoredOn("[::ffff:7f00:1]"));
-        // these never parse into a usable host in the first place
-        assertRejected(RejectionReason.MALFORMED_AUTHORITY, "http://127.1/", anchoredOn("127.1"));
-        assertRejected(RejectionReason.MALFORMED_AUTHORITY, "http://0x7f.0x0.0x0.0x1/", anchoredOn("0x7f.0x0.0x0.0x1"));
+        OreEgressPolicy policy = policy(true, OAI_SOURCE);
+        assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://2130706433/", policy);
+        assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://[::ffff:7f00:1]/", policy);
+        assertRejected(RejectionReason.MALFORMED_AUTHORITY, "http://127.1/", policy);
+        assertRejected(RejectionReason.MALFORMED_AUTHORITY, "http://0x7f.0x0.0x0.0x1/", policy);
     }
 
     @Test
     public void rejectsAPortOutsideTheTcpRange() {
-        OreEgressPolicy policy = policy(OAI_SOURCE);
+        OreEgressPolicy policy = policy(true, OAI_SOURCE);
         assertRejected(RejectionReason.MALFORMED_AUTHORITY, "http://8.8.8.8:65536/file.pdf", policy);
         assertRejected(RejectionReason.MALFORMED_AUTHORITY, "http://8.8.8.8:0/file.pdf", policy);
-        assertAllowed("http://8.8.8.8:65535/file.pdf", policy("http://8.8.8.8:65535/oai/request"));
+        assertAllowed("http://8.8.8.8:65535/file.pdf", policy);
     }
 
     @Test
-    public void blocksADifferentHost() {
-        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/file.pdf", policy(OAI_SOURCE));
+    public void blocksADifferentHostWhenExternalUrlsAreOff() {
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/file.pdf",
+                       policy(false, OAI_SOURCE));
     }
 
     @Test
-    public void allowsADifferentHostOrPortWhenExternalUrlsAreOn() {
-        assertAllowed("http://" + OTHER_HOST + "/file.pdf", externalUrlsAllowed(OAI_SOURCE));
-        assertAllowed("http://8.8.8.8:8080/file.pdf", externalUrlsAllowed(OAI_SOURCE));
+    public void allowsADifferentHostWhenExternalUrlsAreOn() {
+        assertAllowed("http://" + OTHER_HOST + "/file.pdf", policy(true, OAI_SOURCE));
     }
 
     @Test
-    public void blocksInternalAddressesEvenWhenExternalUrlsAreOn() {
-        OreEgressPolicy policy = externalUrlsAllowed(OAI_SOURCE);
-        assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://169.254.169.254/latest/meta-data/iam/", policy);
-        assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://127.0.0.1:8983/solr/statistics/select?q=*:*", policy);
-        assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://[fd12:3456::1]/internal", policy);
-        assertRejected(RejectionReason.MALFORMED_AUTHORITY, "http://8.8.8.8:65536/file.pdf", policy);
-
-        // nor does the flag widen a CIDR exemption to a name that resolves into the range
-        config.put(PREFIX + "allowedInternalHosts", new String[] {"127.0.0.0/8", "::1/128"});
-        assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://localhost:6379/x", externalUrlsAllowed(OAI_SOURCE));
-    }
-
-    @Test
-    public void allowsTheOaiSourceHost() {
-        OreEgressPolicy policy = policy(OAI_SOURCE);
+    public void allowsTheOaiSourceHostWhenExternalUrlsAreOff() {
+        OreEgressPolicy policy = policy(false, OAI_SOURCE);
         assertAllowed("http://8.8.8.8/bitstream/123/1/file.pdf", policy);
-        // the default port may also be spelled out
-        assertAllowed("http://8.8.8.8:80/bitstream/123/1/file.pdf", policy);
+        // the port is deliberately not part of the comparison
+        assertAllowed("http://8.8.8.8:8080/bitstream/123/1/file.pdf", policy);
         // the scheme is compared lower-cased
         assertAllowed("HTTP://8.8.8.8/bitstream/123/1/file.pdf", policy);
     }
 
     @Test
-    public void blocksAnotherPortOnTheOaiSourceHost() {
-        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://8.8.8.8:8983/solr/admin/cores", policy(OAI_SOURCE));
-        OreEgressPolicy onAPort = policy("http://8.8.8.8:8080/server/oai/request");
-        assertAllowed("http://8.8.8.8:8080/server/api/core/bitstreams/1/content", onAPort);
-        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://8.8.8.8/file.pdf", onAPort);
-    }
-
-    @Test
     public void blocksASchemeMismatchWithTheOaiSource() {
         assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://8.8.8.8/file.pdf",
-                       policy("https://8.8.8.8/oai/request"));
-    }
-
-    @Test
-    public void allowsHttpsForAnHttpOaiSourceOnTheDefaultPorts() {
-        assertAllowed("https://8.8.8.8/file.pdf", policy(OAI_SOURCE));
-        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "https://8.8.8.8:8443/file.pdf", policy(OAI_SOURCE));
-        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "https://8.8.8.8/file.pdf",
-                       policy("http://8.8.8.8:8080/oai/request"));
+                       policy(false, "https://8.8.8.8/oai/request"));
     }
 
     @Test
     public void allowsAHostListedInAllowedUrlPrefix() {
         config.put(PREFIX + "allowedUrlPrefix", new String[] {"http://" + OTHER_HOST + "/files"});
-        OreEgressPolicy policy = policy(null);
+        OreEgressPolicy policy = policy(false, null);
         assertAllowed("http://" + OTHER_HOST + "/files/a.pdf", policy);
         assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/elsewhere/a.pdf", policy);
         assertRejected(RejectionReason.HOST_NOT_ALLOWED, "https://" + OTHER_HOST + "/files/a.pdf", policy);
 
         // the bare hostname form documented in oai.cfg
         config.put(PREFIX + "allowedUrlPrefix", new String[] {OTHER_HOST});
-        assertAllowed("https://" + OTHER_HOST + "/anything", policy(null));
-        assertAllowed("http://" + OTHER_HOST + ":8080/anything", policy(null));
+        assertAllowed("https://" + OTHER_HOST + "/anything", policy(false, null));
     }
 
     @Test
-    public void allowedUrlPrefixMatchesWholePathSegmentsOnTheSamePort() {
+    public void allowedUrlPrefixPathMatchesWholeSegmentsOnly() {
         config.put(PREFIX + "allowedUrlPrefix", new String[] {"http://" + OTHER_HOST + "/files"});
-        OreEgressPolicy policy = policy(null);
+        OreEgressPolicy policy = policy(false, null);
         assertAllowed("http://" + OTHER_HOST + "/files", policy);
-        assertAllowed("http://" + OTHER_HOST + ":80/files/a.pdf", policy);
+        assertAllowed("http://" + OTHER_HOST + "/files/sub/a.pdf", policy);
         assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files-private/a.pdf", policy);
-        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/../admin", policy);
-        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/%2e%2e/admin", policy);
-        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files%2F..%2Fadmin", policy);
-        // servlet containers drop ";params" and some servers split on a backslash before resolving "..", so
-        // both of these reach /admin
-        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/..;/admin", policy);
-        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/..%5cadmin", policy);
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/filesx", policy);
+        // the URL form of a prefix also fixes the port
+        assertAllowed("http://" + OTHER_HOST + ":80/files/a.pdf", policy);
         assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + ":8983/files/a.pdf", policy);
 
         // a trailing slash in the configured prefix means the same directory
         config.put(PREFIX + "allowedUrlPrefix", new String[] {"http://" + OTHER_HOST + "/files/"});
-        assertAllowed("http://" + OTHER_HOST + "/files/a.pdf", policy(null));
+        assertAllowed("http://" + OTHER_HOST + "/files/a.pdf", policy(false, null));
         assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files-private/a.pdf",
-                       policy(null));
+                       policy(false, null));
     }
 
     @Test
     public void allowedUrlPrefixPathRejectsDotSegments() {
         config.put(PREFIX + "allowedUrlPrefix", new String[] {"http://" + OTHER_HOST + "/files"});
-        OreEgressPolicy policy = policy(null);
+        OreEgressPolicy policy = policy(false, null);
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/../private/a.pdf", policy);
         assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/./a.pdf", policy);
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/%2e%2e/private", policy);
         assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/%2E%2E%2Fprivate", policy);
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/..%5Cprivate", policy);
+        // servlet containers drop ";params" from a segment before resolving it
+        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/..;/private/a.pdf", policy);
         assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/%2e%2e%3b/private", policy);
         assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/.;x=1/a.pdf", policy);
         // dots inside a name are not a dot segment
@@ -189,39 +158,36 @@ public class OreUrlValidatorTest {
     }
 
     @Test
-    public void blocksInternalAddresses() {
-        assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://169.254.169.254/latest/meta-data/iam/",
-                       anchoredOn("169.254.169.254"));
-        assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://100.100.100.200/latest/meta-data/",
-                       anchoredOn("100.100.100.200"));
-        assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://127.0.0.1:8983/solr/statistics/select?q=*:*",
-                       anchoredOn("127.0.0.1:8983"));
-        assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://10.1.2.3/internal", anchoredOn("10.1.2.3"));
-        assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://[fd12:3456::1]/internal", anchoredOn("[fd12:3456::1]"));
+    public void blocksInternalAddressesEvenWhenExternalUrlsAreOn() {
+        OreEgressPolicy policy = policy(true, OAI_SOURCE);
+        assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://169.254.169.254/latest/meta-data/iam/", policy);
+        assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://100.100.100.200/latest/meta-data/", policy);
+        assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://127.0.0.1:8983/solr/statistics/select?q=*:*", policy);
+        assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://10.1.2.3/internal", policy);
+        assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://[fd12:3456::1]/internal", policy);
     }
 
     @Test
     public void allowsAnInternalHostOnlyWhenItIsListed() {
         String solr = "http://127.0.0.1:8983/solr/statistics/select";
-        assertRejected(RejectionReason.ADDRESS_BLOCKED, solr, anchoredOn("127.0.0.1:8983"));
+        assertRejected(RejectionReason.ADDRESS_BLOCKED, solr, policy(true, OAI_SOURCE));
 
         config.put(PREFIX + "allowedInternalHosts", new String[] {"127.0.0.1"});
-        assertAllowed(solr, anchoredOn("127.0.0.1:8983"));
+        assertAllowed(solr, policy(true, OAI_SOURCE));
 
         // a CIDR entry covers a URL that names an address inside the range
         config.put(PREFIX + "allowedInternalHosts", new String[] {"10.0.0.0/8"});
-        assertAllowed("http://10.1.2.3/internal", anchoredOn("10.1.2.3"));
-        assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://192.168.1.1/internal", anchoredOn("192.168.1.1"));
+        assertAllowed("http://10.1.2.3/internal", policy(true, OAI_SOURCE));
+        assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://192.168.1.1/internal", policy(true, OAI_SOURCE));
     }
 
     @Test
     public void aCidrEntryDoesNotCoverAHostnameThatResolvesIntoIt() {
-        // whoever owns a name decides what it resolves to, so a collection admin could point an oai_source of
-        // their own at a name inside the range; localhost stands in for that name without a network lookup
+        // whoever owns a name decides what it resolves to; localhost stands in for such a name without a lookup
         config.put(PREFIX + "allowedInternalHosts", new String[] {"127.0.0.0/8", "::1/128"});
-        assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://localhost:6379/x", anchoredOn("localhost:6379"));
-        assertAllowed("http://127.0.0.1:6379/x", anchoredOn("127.0.0.1:6379"));
-        assertAllowed("http://[::1]:6379/x", anchoredOn("[::1]:6379"));
+        assertRejected(RejectionReason.ADDRESS_BLOCKED, "http://localhost:6379/x", policy(true, OAI_SOURCE));
+        assertAllowed("http://127.0.0.1:6379/x", policy(true, OAI_SOURCE));
+        assertAllowed("http://[::1]:6379/x", policy(true, OAI_SOURCE));
     }
 
     @Test
@@ -235,7 +201,7 @@ public class OreUrlValidatorTest {
 
     @Test
     public void rejectsAMissingUrl() {
-        OreUrlValidator.Decision decision = validator.validate(null, policy(OAI_SOURCE));
+        OreUrlValidator.Decision decision = validator.validate(null, policy(true, OAI_SOURCE));
         assertFalse(decision.isAllowed());
         assertEquals(RejectionReason.MALFORMED_AUTHORITY, decision.getReason());
     }
@@ -266,25 +232,11 @@ public class OreUrlValidatorTest {
                     decision.getAddresses().isEmpty());
     }
 
-    /** A policy confined to the given oai_source, the collection's "allow external URLs" flag off. */
-    private OreEgressPolicy policy(String oaiSource) {
+    private OreEgressPolicy policy(boolean allowExternalUrls, String oaiSource) {
         HarvestedCollection harvestRow = mock(HarvestedCollection.class);
+        when(harvestRow.isAllowExternalUrls()).thenReturn(allowExternalUrls);
         when(harvestRow.getOaiSource()).thenReturn(oaiSource);
-        when(harvestRow.isAllowExternalUrls()).thenReturn(false);
         return OreEgressPolicy.from(harvestRow, configuration());
-    }
-
-    /** A collection with the "allow external URLs" flag on. */
-    private OreEgressPolicy externalUrlsAllowed(String oaiSource) {
-        HarvestedCollection harvestRow = mock(HarvestedCollection.class);
-        when(harvestRow.getOaiSource()).thenReturn(oaiSource);
-        when(harvestRow.isAllowExternalUrls()).thenReturn(true);
-        return OreEgressPolicy.from(harvestRow, configuration());
-    }
-
-    /** A policy whose oai_source confines to exactly {@code host}, so the address checks are what a test exercises. */
-    private OreEgressPolicy anchoredOn(String host) {
-        return policy("http://" + host + "/oai/request");
     }
 
     /**
