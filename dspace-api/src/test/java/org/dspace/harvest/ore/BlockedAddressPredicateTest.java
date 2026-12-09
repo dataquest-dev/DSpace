@@ -49,6 +49,7 @@ public class BlockedAddressPredicateTest {
         assertBlocked(InetAddress.getByAddress(bytes(169, 254, 169, 254)));
         // Alibaba puts it in CGNAT space, which none of the java.net helpers report
         assertBlocked("100.100.100.200");
+        assertBlocked("168.63.129.16");
         assertBlocked("100.64.0.1");
     }
 
@@ -87,6 +88,8 @@ public class BlockedAddressPredicateTest {
 
     @Test
     public void blocksIPv4AddressesTunnelledInsideIPv6() throws Exception {
+        // RFC 8215 local-use NAT64 may carry a private IPv4 address
+        assertBlocked("64:ff9b:1::a00:5");
         assertBlocked("::ffff:127.0.0.1");
         assertBlocked("2002:7f00:0001::");
         assertBlocked("64:ff9b::7f00:1");

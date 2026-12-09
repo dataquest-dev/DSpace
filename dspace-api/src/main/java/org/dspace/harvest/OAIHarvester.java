@@ -491,8 +491,8 @@ public class OAIHarvester {
             message.append(". The log names them and the reasons.");
             if (postponedRecords > 0) {
                 // lastHarvested stays where it was, or these records would fall out of the next incremental window
-                // for good. The scheduler retries OAI_ERROR at every heartbeat, which would list the whole window
-                // again for as long as the source is down, so the collection waits for a run started by hand.
+                // for good. The scheduler picks OAI_ERROR up again whenever lastHarvested is older than the harvest
+                // frequency, which held back it always is, so the collection waits for a run started by hand instead.
                 message.append(" Automatic harvesting of this collection is paused so that they are not lost. ")
                        .append("Once the files are reachable, run the harvest again (not a re-import): it continues ")
                        .append("from the last complete run and deletes nothing");
@@ -509,9 +509,8 @@ public class OAIHarvester {
             harvestRow.setHarvestMessage(message.toString());
             log.warn("Records skipped while harvesting collection {} from {}: {}", targetCollection.getID(),
                      oaiSource, String.join(", ", skippedRecordIds));
-            if (postponedRecords > 0) {
-                alertAdmin(HarvestedCollection.STATUS_UNKNOWN_ERROR, new HarvestingException(message.toString()));
-            }
+            // a permanent skip too: the next run overwrites this message, so only the log and this alert remain
+            alertAdmin(harvestRow.getHarvestStatus(), new HarvestingException(message.toString()));
         } else {
             harvestRow.setHarvestMessage("Harvest from " + oaiSource + " successful");
             harvestRow.setHarvestStatus(HarvestedCollection.STATUS_READY);

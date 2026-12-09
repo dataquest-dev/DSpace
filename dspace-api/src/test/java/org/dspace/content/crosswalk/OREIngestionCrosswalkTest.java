@@ -72,6 +72,7 @@ public class OREIngestionCrosswalkTest {
     private final Context context = mock(Context.class);
     private final Item item = mock(Item.class);
     private final BitstreamService bitstreamService = mock(BitstreamService.class);
+    private final ItemService itemService = mock(ItemService.class);
 
     private MockWebServer server;
     private MockedStatic<ContentServiceFactory> contentServiceFactory;
@@ -87,7 +88,6 @@ public class OREIngestionCrosswalkTest {
         server.start(InetAddress.getByName("127.0.0.1"), 0);
 
         ContentServiceFactory contentServices = mock(ContentServiceFactory.class);
-        ItemService itemService = mock(ItemService.class);
         BundleService bundleService = mock(BundleService.class);
         when(contentServices.getBitstreamService()).thenReturn(bitstreamService);
         when(contentServices.getBitstreamFormatService()).thenReturn(mock(BitstreamFormatService.class));
@@ -195,6 +195,39 @@ public class OREIngestionCrosswalkTest {
         assertEquals(RejectionReason.SCHEME_NOT_ALLOWED, rejected.getReason());
         verify(bitstreamService, never()).create(any(), any(), any());
         assertEquals(0, server.getRequestCount());
+    }
+
+    @Test
+    public void skipsARecordWithAnAggregatedResourceWithoutAnHref() throws Exception {
+        // a rejection skips this one record; a plain CrosswalkException used to stop the whole harvest
+        String xml = "<atom:entry xmlns:atom=\"http://www.w3.org/2005/Atom\">"
+            + "<atom:link rel=\"http://www.openarchives.org/ore/terms/aggregates\" title=\"file\"/>"
+            + "</atom:entry>";
+        crosswalk.setOreEgressPolicy(OreEgressPolicy.strictest(configuration()));
+        OreResourceRejectedException rejected = assertThrows(OreResourceRejectedException.class,
+            () -> crosswalk.ingest(context, item, new SAXBuilder().build(new StringReader(xml)).getRootElement(),
+                                   true));
+        assertEquals(RejectionReason.MALFORMED_AUTHORITY, rejected.getReason());
+        assertEquals(0, server.getRequestCount());
+    }
+
+    @Test
+    public void usesOriginalForADSpaceBitstreamWithoutABundleName() throws Exception {
+        // a null bundle name made getBundles throw a NullPointerException on the next resource
+        server.enqueue(new MockResponse().setBody("file"));
+        when(bitstreamService.create(any(), any(), any())).thenAnswer(storedLikeTheBitstore());
+        String href = fileUrl("/bitstreams/1");
+        String xml = "<atom:entry xmlns:atom=\"http://www.w3.org/2005/Atom\""
+            + " xmlns:oreatom=\"http://www.openarchives.org/ore/atom/\""
+            + " xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
+            + "<atom:link rel=\"http://www.openarchives.org/ore/terms/aggregates\" href=\"" + href + "\""
+            + " title=\"file\" type=\"application/pdf\"/>"
+            + "<oreatom:triples><rdf:Description rdf:about=\"" + href + "\">"
+            + "<rdf:type rdf:resource=\"http://www.dspace.org/objectModel/DSpaceBitstream\"/>"
+            + "</rdf:Description></oreatom:triples></atom:entry>";
+        crosswalk.setOreEgressPolicy(OreEgressPolicy.strictest(configuration()));
+        crosswalk.ingest(context, item, new SAXBuilder().build(new StringReader(xml)).getRootElement(), true);
+        verify(itemService).getBundles(item, "ORIGINAL");
     }
 
     private void ingest(String... hrefs) throws Exception {

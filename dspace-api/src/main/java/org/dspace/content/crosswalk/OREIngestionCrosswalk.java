@@ -17,6 +17,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.apache.logging.log4j.Logger;
 import org.dspace.authorize.AuthorizeException;
@@ -164,9 +165,9 @@ public class OREIngestionCrosswalk
         for (Element resource : aggregatedResources) {
             String href = resource.getAttributeValue("href");
             if (href == null) {
-                // entryId is absent when the record carries no rel="alternate" link, so name it only if we have it
-                throw new CrosswalkException(entryId == null ? "Entry did not contain link to resource"
-                    : "Entry did not contain link to resource: " + entryId);
+                // a rejection, so that the harvester skips this one record instead of stopping the whole run
+                throw new OreResourceRejectedException(RejectionReason.MALFORMED_AUTHORITY, entryId,
+                                                       "aggregated resource without an href");
             }
             OreUrlValidator.Decision decision =
                 preValidator.validate(OreUrlValidator.parse(encodeForURL(href)), egressPolicy());
@@ -197,8 +198,12 @@ public class OREIngestionCrosswalk
             Element descType = desc == null ? null : desc.getChild("type", RDF_NS);
             String descTypeResource = descType == null ? null : descType.getAttributeValue("resource", RDF_NS);
 
-            if ((DS_NS.getURI() + "DSpaceBitstream").equals(descTypeResource)) {
-                bundleName = desc.getChildText("description", DCTERMS_NS);
+            String describedBundle = (DS_NS.getURI() + "DSpaceBitstream").equals(descTypeResource)
+                ? desc.getChildText("description", DCTERMS_NS) : null;
+            // a DSpaceBitstream without a dcterms:description has no bundle name either; a null name would make
+            // getBundles throw a NullPointerException on the next resource and stop the whole harvest
+            if (StringUtils.isNotBlank(describedBundle)) {
+                bundleName = describedBundle;
                 log.debug("Setting bundle name to: " + bundleName);
             } else {
                 log.info("Could not obtain bundle name; using 'ORIGINAL'");

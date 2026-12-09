@@ -186,7 +186,10 @@ public class OreUrlValidator {
     private boolean isUnderPath(URI uri, String allowedPath) {
         String rawPath = StringUtils.defaultString(uri.getRawPath());
         String lowerPath = lower(rawPath);
-        if (lowerPath.contains("%2e") || lowerPath.contains("%2f")) {
+        // a servlet container drops ;params before it resolves dot segments (/files/..;/admin), and a double
+        // encoded or backslash form can be decoded into one further along
+        if (lowerPath.contains("%2e") || lowerPath.contains("%2f") || lowerPath.contains("%5c")
+            || lowerPath.contains("%25") || rawPath.indexOf(';') >= 0) {
             return false;
         }
         String path = StringUtils.defaultString(uri.normalize().getRawPath());
