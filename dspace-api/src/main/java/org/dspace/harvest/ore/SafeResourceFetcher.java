@@ -245,6 +245,8 @@ public class SafeResourceFetcher {
      */
     private static class CappedStream extends FilterInputStream {
 
+        private static final int SKIP_BUFFER_SIZE = 8192;
+
         private final CloseableHttpResponse response;
         private final CloseableHttpClient client;
         private final long maxBytes;
@@ -260,9 +262,12 @@ public class SafeResourceFetcher {
 
         @Override
         public int read() throws IOException {
+            if (remaining() <= 0) {
+                return readPastCap();
+            }
             int read = readRemote(() -> super.read());
             if (read >= 0) {
-                count(1);
+                consumed++;
             } else {
                 endReached = true;
             }
@@ -271,13 +276,57 @@ public class SafeResourceFetcher {
 
         @Override
         public int read(byte[] buffer, int offset, int length) throws IOException {
-            int read = readRemote(() -> super.read(buffer, offset, length));
+            if (length == 0) {
+                return 0;
+            }
+            if (remaining() <= 0) {
+                return readPastCap();
+            }
+            // never ask for more than the cap leaves, so no byte past it ever reaches the caller
+            int allowed = (int) Math.min(length, remaining());
+            int read = readRemote(() -> super.read(buffer, offset, allowed));
             if (read > 0) {
-                count(read);
+                consumed += read;
             } else if (read < 0) {
                 endReached = true;
             }
             return read;
+        }
+
+        /**
+         * Skipped bytes go through {@link #read(byte[], int, int)}, so they count against the cap as well.
+         */
+        @Override
+        public long skip(long n) throws IOException {
+            if (n <= 0) {
+                return 0;
+            }
+            byte[] scratch = new byte[(int) Math.min(n, SKIP_BUFFER_SIZE)];
+            long skipped = 0;
+            while (skipped < n) {
+                int read = read(scratch, 0, (int) Math.min(scratch.length, n - skipped));
+                if (read < 0) {
+                    break;
+                }
+                skipped += read;
+            }
+            return skipped;
+        }
+
+        private long remaining() {
+            return maxBytes < 0 ? Long.MAX_VALUE : maxBytes - consumed;
+        }
+
+        /**
+         * The cap is used up: a body of exactly the cap ends here, anything more is refused without returning it.
+         */
+        private int readPastCap() throws IOException {
+            int read = readRemote(() -> super.read());
+            if (read < 0) {
+                endReached = true;
+                return -1;
+            }
+            throw new ResponseTooLargeException(maxBytes);
         }
 
         private static int readRemote(RemoteRead read) throws IOException {
@@ -287,13 +336,6 @@ public class SafeResourceFetcher {
                 throw e;
             } catch (IOException e) {
                 throw new TransferFailedException("ORE resource transfer failed", e);
-            }
-        }
-
-        private void count(long bytes) throws IOException {
-            consumed += bytes;
-            if (maxBytes >= 0 && consumed > maxBytes) {
-                throw new ResponseTooLargeException(maxBytes);
             }
         }
 

@@ -174,6 +174,44 @@ public class SafeResourceFetcherTest {
     }
 
     @Test
+    public void neverReturnsABytePastTheCap() throws Exception {
+        config.put(PREFIX + "maxBytes", 16L);
+        server.enqueue(new MockResponse().setChunkedBody(body(4096), 512));
+        try (InputStream body = fetcher.fetch(url("/big"), policy())) {
+            // the bitstore copies through a buffer far larger than the cap
+            byte[] buffer = new byte[8192];
+            int returned = 0;
+            try {
+                int read;
+                while ((read = body.read(buffer, 0, buffer.length)) >= 0) {
+                    returned += read;
+                }
+                fail("a body over the cap must be refused");
+            } catch (SafeResourceFetcher.ResponseTooLargeException expected) {
+                assertTrue("returned " + returned + " bytes past a cap of 16", returned <= 16);
+            }
+        }
+    }
+
+    @Test
+    public void acceptsABodyOfExactlyTheCap() throws Exception {
+        config.put(PREFIX + "maxBytes", 16L);
+        server.enqueue(new MockResponse().setChunkedBody(body(16), 8));
+        try (InputStream body = fetcher.fetch(url("/exact"), policy())) {
+            assertEquals(16, body.readAllBytes().length);
+        }
+    }
+
+    @Test
+    public void countsSkippedBytesAgainstTheCap() throws Exception {
+        config.put(PREFIX + "maxBytes", 16L);
+        server.enqueue(new MockResponse().setChunkedBody(body(4096), 512));
+        try (InputStream body = fetcher.fetch(url("/big"), policy())) {
+            assertThrows(SafeResourceFetcher.ResponseTooLargeException.class, () -> body.skip(4096));
+        }
+    }
+
+    @Test
     public void tellsAServerThatMayRecoverFromAMissingFile() {
         // the harvester keeps a temporarily failed record for the next run, but moves on past a permanent one
         server.enqueue(new MockResponse().setResponseCode(503));
