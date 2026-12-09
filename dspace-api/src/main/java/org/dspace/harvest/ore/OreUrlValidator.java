@@ -189,7 +189,7 @@ public class OreUrlValidator {
         // a servlet container drops ;params before it resolves dot segments (/files/..;/admin), and a double
         // encoded or backslash form can be decoded into one further along
         if (lowerPath.contains("%2e") || lowerPath.contains("%2f") || lowerPath.contains("%5c")
-            || lowerPath.contains("%25") || rawPath.indexOf(';') >= 0) {
+            || lowerPath.contains("%25") || lowerPath.contains("%3b") || rawPath.indexOf(';') >= 0) {
             return false;
         }
         String path = StringUtils.defaultString(uri.normalize().getRawPath());
