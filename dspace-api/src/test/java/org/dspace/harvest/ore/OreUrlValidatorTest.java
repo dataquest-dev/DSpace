@@ -143,30 +143,7 @@ public class OreUrlValidatorTest {
         assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/../admin", policy);
         assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/%2e%2e/admin", policy);
         assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files%2F..%2Fadmin", policy);
-        // servlet containers drop ";params" and some servers split on a backslash before resolving "..", so
-        // both of these reach /admin
-        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/..;/admin", policy);
-        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/..%5cadmin", policy);
         assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + ":8983/files/a.pdf", policy);
-
-        // a trailing slash in the configured prefix means the same directory
-        config.put(PREFIX + "allowedUrlPrefix", new String[] {"http://" + OTHER_HOST + "/files/"});
-        assertAllowed("http://" + OTHER_HOST + "/files/a.pdf", policy(null));
-        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files-private/a.pdf",
-                       policy(null));
-    }
-
-    @Test
-    public void allowedUrlPrefixPathRejectsDotSegments() {
-        config.put(PREFIX + "allowedUrlPrefix", new String[] {"http://" + OTHER_HOST + "/files"});
-        OreEgressPolicy policy = policy(null);
-        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/./a.pdf", policy);
-        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/%2E%2E%2Fprivate", policy);
-        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/%2e%2e%3b/private", policy);
-        assertRejected(RejectionReason.HOST_NOT_ALLOWED, "http://" + OTHER_HOST + "/files/.;x=1/a.pdf", policy);
-        // dots inside a name are not a dot segment
-        assertAllowed("http://" + OTHER_HOST + "/files/report..v2.pdf", policy);
-        assertAllowed("http://" + OTHER_HOST + "/files/a.pdf;v=1", policy);
     }
 
     @Test

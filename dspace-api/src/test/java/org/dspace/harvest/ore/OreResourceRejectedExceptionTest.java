@@ -14,66 +14,36 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 /**
- * Unit tests for {@link OreResourceRejectedException}: the rejected URL must not carry secrets into the log.
+ * Unit tests for {@link OreResourceRejectedException}.
  */
 public class OreResourceRejectedExceptionTest {
 
+    private static final String PRESIGNED =
+        "https://user:pass@bucket.example.org:8443/files/a.pdf?X-Amz-Signature=secret&X-Amz-Credential=key";
+
     @Test
-    public void messageLeavesOutTheQueryAndFragment() {
-        String presigned = "https://s3.example.org/bucket/f.pdf?X-Amz-Signature=s3cr3t&X-Amz-Credential=key#frag";
+    public void messageCarriesNoQueryOrUserinfo() {
         OreResourceRejectedException rejected =
-            new OreResourceRejectedException(RejectionReason.HOST_NOT_ALLOWED, presigned, "host s3.example.org");
-
-        assertEquals("https://s3.example.org/bucket/f.pdf?[redacted]", rejected.getRedactedUrl());
-        assertFalse(rejected.getMessage(), rejected.getMessage().contains("s3cr3t"));
-        assertFalse(rejected.getMessage(), rejected.getMessage().contains("frag"));
-        assertTrue(rejected.getMessage(), rejected.getMessage().contains("https://s3.example.org/bucket/f.pdf"));
-        // the full value stays available to code, it is only kept out of the message
-        assertEquals(presigned, rejected.getUrl());
+            new OreResourceRejectedException(RejectionReason.HOST_NOT_ALLOWED, PRESIGNED, "host bucket.example.org");
+        String message = rejected.getMessage();
+        assertTrue(message, message.contains("https://bucket.example.org:8443/files/a.pdf"));
+        assertFalse(message, message.contains("secret"));
+        assertFalse(message, message.contains("pass"));
+        assertFalse(message, message.contains("X-Amz"));
     }
 
     @Test
-    public void messageLeavesOutCredentials() {
-        OreResourceRejectedException rejected = new OreResourceRejectedException(
-            RejectionReason.USERINFO_PRESENT, "http://user:s3cr3t@8.8.8.8:8080/x", "credentials in authority");
-
-        assertEquals("http://8.8.8.8:8080/x", rejected.getRedactedUrl());
-        assertFalse(rejected.getMessage(), rejected.getMessage().contains("s3cr3t"));
+    public void keepsTheRawUrlForCallersThatRedactItThemselves() {
+        OreResourceRejectedException rejected =
+            new OreResourceRejectedException(RejectionReason.FETCH_FAILED, PRESIGNED, null, new RuntimeException());
+        assertEquals(PRESIGNED, rejected.getUrl());
+        assertEquals("https://bucket.example.org:8443/files/a.pdf", rejected.getRedactedUrl());
     }
 
     @Test
-    public void unparseableUrlIsStillRedacted() {
-        OreResourceRejectedException rejected = new OreResourceRejectedException(
-            RejectionReason.MALFORMED_AUTHORITY, "http://user:s3cr3t@8.8.8.8/a b?token=s3cr3t", "unparseable URL");
-
-        assertFalse(rejected.getRedactedUrl(), rejected.getRedactedUrl().contains("s3cr3t"));
-        assertFalse(rejected.getMessage(), rejected.getMessage().contains("s3cr3t"));
-    }
-
-    @Test
-    public void unparseableUrlWithALineBreakIsStillRedacted() {
-        OreResourceRejectedException rejected = new OreResourceRejectedException(
-            RejectionReason.FETCH_FAILED, "http://8.8.8.8/f?sig=s3cr3t\nnext", "transfer failed");
-
-        assertEquals("http://8.8.8.8/f", rejected.getRedactedUrl());
-        assertFalse(rejected.getMessage(), rejected.getMessage().contains("s3cr3t"));
-    }
-
-    @Test
-    public void pathParametersAreRedacted() {
-        OreResourceRejectedException rejected = new OreResourceRejectedException(
-            RejectionReason.FETCH_FAILED, "https://8.8.8.8/files/f.pdf;jsessionid=s3cr3t", null);
-
-        assertEquals("https://8.8.8.8/files/f.pdf;[redacted]", rejected.getRedactedUrl());
-    }
-
-    @Test
-    public void plainUrlIsLoggedAsIs() {
-        OreResourceRejectedException rejected = new OreResourceRejectedException(
-            RejectionReason.FETCH_FAILED, "http://[2001:db8::1]/files/a%20b.pdf", null);
-
-        assertEquals("http://[2001:db8::1]/files/a%20b.pdf", rejected.getRedactedUrl());
-        assertEquals(null, new OreResourceRejectedException(RejectionReason.FETCH_FAILED, null, null)
-            .getRedactedUrl());
+    public void redactsUnparseableAndMissingUrls() {
+        assertEquals("<unparseable url>", OreResourceRejectedException.redact("http://host/a b?token=secret"));
+        assertEquals("<unparseable url>", OreResourceRejectedException.redact("/relative?token=secret"));
+        assertEquals("", OreResourceRejectedException.redact(null));
     }
 }

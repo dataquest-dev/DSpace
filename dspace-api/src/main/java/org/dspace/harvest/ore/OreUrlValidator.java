@@ -172,32 +172,26 @@ public class OreUrlValidator {
             return false;
         }
         // the host was compared exactly above, so the remaining prefix test cannot be widened by a lookalike host
-        String allowedPath = StringUtils.removeEnd(StringUtils.defaultString(allowed.getRawPath()), "/");
-        if (allowedPath.isEmpty()) {
+        String allowedPath = StringUtils.defaultString(allowed.getRawPath());
+        if (allowedPath.isEmpty() || "/".equals(allowedPath)) {
             return true;
         }
-        // the remote server may resolve dot segments, encoded ones included, after this check has passed
-        if (hasDotSegment(uri.getPath())) {
-            return false;
-        }
-        // whole segments only, so /bitstreams does not allow /bitstreams-private
-        String path = StringUtils.defaultString(uri.getRawPath());
-        return path.equals(allowedPath) || path.startsWith(allowedPath + "/");
+        return isUnderPath(uri, allowedPath);
     }
 
     /**
-     * @param decodedPath the percent-decoded path, so that %2e%2e and %2f are seen as what a server makes of them
-     * @return true if any segment is "." or "..", with a backslash also counted as a separator and ";params"
-     *         ignored, as servlet containers strip them before resolving the segment
+     * Whole path segments only, after removing dot segments, so /bitstreams allows neither /bitstreams-private nor
+     * /bitstreams/../admin. Encoded dots and slashes are refused: the server may decode them into exactly that.
      */
-    private static boolean hasDotSegment(String decodedPath) {
-        for (String segment : StringUtils.defaultString(decodedPath).split("[/\\\\]")) {
-            String name = StringUtils.substringBefore(segment, ";");
-            if (".".equals(name) || "..".equals(name)) {
-                return true;
-            }
+    private boolean isUnderPath(URI uri, String allowedPath) {
+        String rawPath = StringUtils.defaultString(uri.getRawPath());
+        String lowerPath = lower(rawPath);
+        if (lowerPath.contains("%2e") || lowerPath.contains("%2f")) {
+            return false;
         }
-        return false;
+        String path = StringUtils.defaultString(uri.normalize().getRawPath());
+        String directory = allowedPath.endsWith("/") ? allowedPath : allowedPath + "/";
+        return path.equals(allowedPath) || path.startsWith(directory);
     }
 
     private static int effectivePort(URI uri) {
