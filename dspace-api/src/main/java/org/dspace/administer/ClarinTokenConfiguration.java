@@ -10,6 +10,7 @@ package org.dspace.administer;
 import java.util.List;
 
 import org.apache.commons.cli.Options;
+import org.dspace.content.clarin.ClarinToken;
 import org.dspace.core.Context;
 import org.dspace.scripts.DSpaceCommandLineParameter;
 import org.dspace.scripts.configuration.ScriptConfiguration;
@@ -54,7 +55,10 @@ public class ClarinTokenConfiguration extends ScriptConfiguration<ClarinTokenCre
      */
     @Override
     public boolean isAllowedToExecute(Context context, List<DSpaceCommandLineParameter> commandLineParameters) {
-        return context.getCurrentUser() != null;
+        // A request authenticated with a Personal Access Token may not create or delete tokens: a leaked token
+        // must not be able to mint new long-lived tokens.
+        return context.getCurrentUser() != null &&
+                !ClarinToken.AUTHENTICATION_METHOD.equals(context.getAuthenticationMethod());
     }
 
     /**

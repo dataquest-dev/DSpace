@@ -57,11 +57,13 @@ import org.apache.commons.io.FileUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.dspace.authorize.AuthorizeException;
+import org.dspace.authorize.factory.AuthorizeServiceFactory;
 import org.dspace.content.Item;
 import org.dspace.content.MetadataSchemaEnum;
 import org.dspace.content.clarin.MatomoReportSubscription;
 import org.dspace.content.factory.ClarinServiceFactory;
 import org.dspace.content.service.ItemService;
+import org.dspace.core.Constants;
 import org.dspace.core.Context;
 import org.dspace.core.Email;
 import org.dspace.core.I18nUtil;
@@ -205,6 +207,11 @@ public class MatomoPDFExporter {
                 }
             }
             EPerson to = mr.getEPerson();
+            // The subscriber may have lost access to the item since subscribing: send nothing then.
+            if (!canRead(context, to, item)) {
+                log.info("Skipping the report of item ID: {} for a subscriber without READ access", item.getID());
+                continue;
+            }
             try {
                 sendEmail(to, item, verboseOutput);
             } catch (Exception e) {
@@ -219,6 +226,19 @@ public class MatomoPDFExporter {
             } catch (IOException e) {
                 log.error("Failed to delete directory: {}", outputDir.getAbsolutePath(), e);
             }
+        }
+    }
+
+    private static boolean canRead(Context context, EPerson ePerson, Item item) {
+        if (ePerson == null) {
+            return false;
+        }
+        try {
+            return AuthorizeServiceFactory.getInstance().getAuthorizeService()
+                    .authorizeActionBoolean(context, ePerson, item, Constants.READ, true);
+        } catch (SQLException e) {
+            log.error("Cannot check READ access to item ID: {}", item.getID(), e);
+            return false;
         }
     }
 
