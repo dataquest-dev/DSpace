@@ -48,7 +48,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 # Run necessary 'ant' deploy scripts
 RUN ant init_installation update_configs update_code update_webapps
-# The user that runs DSpace (dspace, uid 1100) owns everything except the code and config. Doing it here keeps the
+# dspace (uid 1100, created below) owns everything except the code and config. Doing it here keeps the
 # final image small, because COPY keeps the owner. The admin config API saves item-submission.xml in place,
 # and "stats-util -u" updates config/spiders.
 # The empty etc stays root's, because Flyway runs SQL from etc/postgres when it exists.
@@ -65,11 +65,13 @@ FROM docker.io/eclipse-temurin:${JDK_VERSION}
 # See https://github.com/DSpace/DSpace/blob/main/dspace/config/config-definition.xml
 # "dspace__P__dir" is setting the value of the "dspace.dir" configuration. This is our installation directory.
 ENV dspace__P__dir=/dspace
+# Run DSpace as 'dspace', not root. UID 1100 is the same as in the 7.x image.
+RUN useradd -u 1100 -m -s /bin/bash dspace
 # Copy the /dspace directory from 'ant_build' container to /dspace in this container.
 # No --chown here: COPY keeps the owners set in the ant stage, so the code and config stay root's.
 COPY --from=ant_build /dspace $dspace__P__dir
 # /dspace is sticky: dspace can add folders there (temp, imports...) and delete its own, but cannot replace root's.
-RUN chown root:1100 /dspace \
+RUN chown root:dspace /dspace \
     && chmod 1775 /dspace
 WORKDIR $dspace__P__dir
 # Need host command for "[dspace]/bin/make-handle-config"
@@ -77,9 +79,10 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends host \
     && apt-get purge -y --auto-remove \
     && rm -rf /var/lib/apt/lists/*
-# Expose Tomcat port (8080) & Handle Server HTTP port (8000)
-EXPOSE 8080 8000
+# Expose Tomcat port (8080) & Handle Server HTTP port (8010)
+EXPOSE 8080 8010
 # Give java extra memory (2GB)
 ENV JAVA_OPTS=-Xmx2000m
+USER dspace
 # On startup, run DSpace Runnable JAR (uses the "dspace.dir" setting defined in "dspace__P__dir" env variable)
 ENTRYPOINT ["java", "-jar", "webapps/server-boot.jar"]
