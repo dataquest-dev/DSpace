@@ -269,10 +269,13 @@ public class S3BitStoreService extends BaseBitStoreService {
                         && ((S3Exception) cause).statusCode() == HttpStatusCode.NOT_FOUND)) {
                 return false;
             }
+            // CLARIN: S3 answers 403 for a bucket that exists but may not be listed, e.g. a role with object
+            // permissions only. The v1 SDK's doesBucketExistV2 counted that as existing, so init() does not
+            // try to create it.
+            if (cause instanceof S3Exception && ((S3Exception) cause).statusCode() == HttpStatusCode.FORBIDDEN) {
+                return true;
+            }
 
-            // CLARIN: only a genuinely absent bucket may answer "false". Reporting a 403 as "absent" makes
-            // init() try to create a bucket that already exists, which a least-privilege policy denies -
-            // and the assetstore then comes up dead. The v1 SDK's doesBucketExistV2 drew the same line.
             log.error("headBucket(" + bucketName + ") failed for a reason other than an absent bucket", cause);
             throw ce;
         }

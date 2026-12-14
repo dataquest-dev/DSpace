@@ -108,12 +108,6 @@ public class S3DirectDownloadServiceImpl implements S3DirectDownloadService {
                 }
             }
             builder.region(region);
-        } else if (StringUtils.isNotBlank(regionName)) {
-            try {
-                builder.region(Region.of(regionName));
-            } catch (IllegalArgumentException e) {
-                log.warn("Invalid aws_region: {}", regionName);
-            }
         }
 
         String endpoint = s3BitStoreService.getEndpoint();
