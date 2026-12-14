@@ -7,6 +7,8 @@
  */
 package org.dspace.app.oai;
 
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -35,6 +37,7 @@ import javax.xml.xpath.XPathFactory;
 import org.apache.commons.io.IOUtils;
 import org.dspace.app.rest.test.AbstractControllerIntegrationTest;
 import org.dspace.app.rest.utils.SolrOAIReindexer;
+import org.dspace.app.util.XMLUtils;
 import org.dspace.builder.BitstreamBuilder;
 import org.dspace.builder.CollectionBuilder;
 import org.dspace.builder.CommunityBuilder;
@@ -204,6 +207,52 @@ public class CmdiDownloadLinkIT extends AbstractControllerIntegrationTest {
                 .andExpect(content().string(BITSTREAM_CONTENT));
     }
 
+    @Test
+    public void cmdiResourceRefPutsUnsafeFilenameInQueryParameter() throws Exception {
+        context.turnOffAuthorisationSystem();
+        parentCommunity = CommunityBuilder.createCommunity(context)
+                .withName("Parent Community")
+                .build();
+        Collection collection = CollectionBuilder.createCollection(context, parentCommunity)
+                .withName("Collection")
+                .build();
+        Item item = ItemBuilder.createItem(context, collection)
+                .withTitle("CMDI Quote In Filename Test Item")
+                .withIssueDate("2023-01-01")
+                .build();
+        for (String name : List.of("plain file.txt", "file \"quoted\".txt")) {
+            try (InputStream is = IOUtils.toInputStream(BITSTREAM_CONTENT, StandardCharsets.UTF_8)) {
+                BitstreamBuilder.createBitstream(context, item, is)
+                        .withName(name)
+                        .withMimeType("text/plain")
+                        .build();
+            }
+        }
+        context.restoreAuthSystemState();
+        solrOAIReindexer.reindexItem(item);
+
+        String response = getClient().perform(get("/oai/request")
+                        .param("verb", "GetRecord")
+                        .param("metadataPrefix", "cmdi")
+                        .param("identifier", DSpaceItem.buildIdentifier(item.getHandle())))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        // A proxy that rewrites the path decodes %22 to a bare quote, which Tomcat answers with 400.
+        // Names without such characters keep the path form.
+        String serverUrl = configurationService.getProperty("dspace.server.url");
+        String base = serverUrl + "/api/core/bitstreams/handle/" + item.getHandle();
+        String plainRef = base + "/plain%20file.txt";
+        String quotedRef = base + "?filename=file%20%22quoted%22.txt";
+        assertThat(extractResourceProxyRefs(response), containsInAnyOrder(plainRef, quotedRef));
+
+        for (String ref : List.of(plainRef, quotedRef)) {
+            getClient().perform(get(URI.create(ref.substring(serverUrl.length()))))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(BITSTREAM_CONTENT));
+        }
+    }
+
     /**
      * Parses the OAI-PMH GetRecord response and returns the text content of every {@code cmd:ResourceRef}
      * element whose parent {@code cmd:ResourceProxy} is a bitstream proxy: {@code cmd:ResourceType} of
@@ -215,7 +264,7 @@ public class CmdiDownloadLinkIT extends AbstractControllerIntegrationTest {
      * @throws Exception if the response cannot be parsed as XML or the XPath expression fails
      */
     private List<String> extractResourceProxyRefs(String xml) throws Exception {
-        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        DocumentBuilderFactory factory = XMLUtils.getDocumentBuilderFactory();
         factory.setNamespaceAware(true);
         // Harden the parser: no DOCTYPE/external entities are expected in an OAI-PMH response
         factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
