@@ -494,9 +494,6 @@ public class ItemServiceImpl extends DSpaceObjectServiceImpl<Item> implements It
         if ((item.isArchived() || item.isWithdrawn()) && restrictedBundles.contains(bundle.getName())) {
             resourcePolicyService.removeAllPolicies(context, bundle);
         } else {
-            // inherit as normal
-            // TODO: does the following comment still apply? misleading?
-            // hmm, not very "multiple-inclusion" friendly
             authorizeService.inheritPolicies(context, item, bundle, true);
         }
 
