@@ -551,7 +551,7 @@ public class MediaFilterServiceImpl implements MediaFilterService, InitializingB
 
         // Return early after clearing policies if any bundle of this bitstream
         // is in the list of admin-only bundles
-        var restrictedBundles = List.of(configurationService.getArrayProperty(
+        List<String> restrictedBundles = List.of(configurationService.getArrayProperty(
             "core.authorization.restricted-bundle",Constants.DEFAULT_RESTRICTED_BUNDLES));
         for (Bundle bundle : bitstream.getBundles()) {
             if (restrictedBundles.contains(bundle.getName())) {

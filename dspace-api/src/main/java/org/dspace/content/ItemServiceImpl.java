@@ -489,7 +489,7 @@ public class ItemServiceImpl extends DSpaceObjectServiceImpl<Item> implements It
         // If this item is archived or withdrawn (not in-progress) and the bundle is restricted
         // simply clear all policies, otherwise proceed with normal inheritance.
         // A withdrawn item is not archived, but anything added here would be public once it is reinstated.
-        var restrictedBundles = List.of(configurationService.getArrayProperty(
+        List<String> restrictedBundles = List.of(configurationService.getArrayProperty(
             "core.authorization.restricted-bundle",Constants.DEFAULT_RESTRICTED_BUNDLES));
         if ((item.isArchived() || item.isWithdrawn()) && restrictedBundles.contains(bundle.getName())) {
             resourcePolicyService.removeAllPolicies(context, bundle);
@@ -1046,7 +1046,7 @@ public class ItemServiceImpl extends DSpaceObjectServiceImpl<Item> implements It
         throws SQLException, AuthorizeException {
         // Only inherit policies for the new bundle if it is not in
         // the restricted list. Otherwise, clear all policies (enforce admin only)
-        var restrictedBundles = List.of(configurationService.getArrayProperty(
+        List<String> restrictedBundles = List.of(configurationService.getArrayProperty(
             "core.authorization.restricted-bundle",Constants.DEFAULT_RESTRICTED_BUNDLES));
 
         // Bundles should inherit from DEFAULT_ITEM_READ so that if the item is readable, the files
