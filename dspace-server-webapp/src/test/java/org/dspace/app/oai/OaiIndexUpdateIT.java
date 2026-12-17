@@ -61,6 +61,8 @@ import org.dspace.core.Constants;
 import org.dspace.eperson.Group;
 import org.dspace.eperson.factory.EPersonServiceFactory;
 import org.dspace.eperson.service.GroupService;
+import org.dspace.handle.factory.HandleServiceFactory;
+import org.dspace.handle.service.HandleService;
 import org.dspace.services.ConfigurationService;
 import org.dspace.solr.MockSolrServer;
 import org.dspace.xoai.data.DSpaceItem;
@@ -103,6 +105,7 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
 
     private final AuthorizeService authorizeService = AuthorizeServiceFactory.getInstance().getAuthorizeService();
     private final GroupService groupService = EPersonServiceFactory.getInstance().getGroupService();
+    private final HandleService handleService = HandleServiceFactory.getInstance().getHandleService();
 
     private MockSolrServer mockOAISolr;
     private Collection collection;
@@ -184,6 +187,17 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
                 .andExpect(status().isNoContent());
 
         assertThat(listRecords(), not(containsString(TITLE)));
+    }
+
+    @Test
+    public void collectionWithoutHandleIsDeleted() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Collection other = CollectionBuilder.createCollection(context, parentCommunity).withName("Other").build();
+        handleService.unbindHandle(context, other);
+        context.restoreAuthSystemState();
+
+        getClient(adminToken).perform(delete("/api/core/collections/" + other.getID()))
+                .andExpect(status().isNoContent());
     }
 
     @Test

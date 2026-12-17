@@ -466,27 +466,28 @@ public class SolrOAIReindexer {
     }
 
     /**
-     * Update the items of a collection that has just been deleted, see {@link #updateItemsOfDeleted(String)}.
+     * Update the items of a collection that has just been deleted, see {@link #updateItemsOfDeleted(String, String)}.
      */
     public void updateItemsOfDeletedCollection(String handle) {
-        updateItemsOfDeleted("item.collections:col_" + toSpec(handle));
+        updateItemsOfDeleted("item.collections:col_", handle);
     }
 
     /**
-     * Update the items of a community that has just been deleted, see {@link #updateItemsOfDeleted(String)}.
+     * Update the items of a community that has just been deleted, see {@link #updateItemsOfDeleted(String, String)}.
      */
     public void updateItemsOfDeletedCommunity(String handle) {
-        updateItemsOfDeleted("item.communities:com_" + toSpec(handle));
-    }
-
-    private String toSpec(String handle) {
-        return ClientUtils.escapeQueryChars(handle.replace("/", "_"));
+        updateItemsOfDeleted("item.communities:com_", handle);
     }
 
     /**
      * Reindex the items that also belong to another collection and delete the others, they are gone.
      */
-    private void updateItemsOfDeleted(String query) {
+    private void updateItemsOfDeleted(String field, String handle) {
+        if (handle == null) {
+            // an admin can delete the handle, the index does not know such a collection or community
+            return;
+        }
+        String query = field + ClientUtils.escapeQueryChars(handle.replace("/", "_"));
         try {
             SolrClient server = solrServerResolver.getServer();
             SolrQuery params = new SolrQuery(query).addField("item.id").setRows(Integer.MAX_VALUE);
