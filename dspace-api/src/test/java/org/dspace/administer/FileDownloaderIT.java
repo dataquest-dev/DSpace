@@ -26,6 +26,7 @@ import java.util.concurrent.TimeUnit;
 import org.apache.commons.io.IOUtils;
 import org.dspace.AbstractIntegrationTestWithDatabase;
 import org.dspace.authorize.AuthorizeException;
+import org.dspace.builder.BundleBuilder;
 import org.dspace.builder.CollectionBuilder;
 import org.dspace.builder.CommunityBuilder;
 import org.dspace.builder.ItemBuilder;
@@ -389,6 +390,19 @@ public class FileDownloaderIT extends AbstractIntegrationTestWithDatabase {
         int port = mockServerRule.getPort();
         String[] args = new String[] {"file-downloader", "-i", item.getID().toString(),
                 "-u", String.format("http://localhost:%s/test", port), "-e", eperson.getEmail()};
+        assertThrows(AuthorizeException.class, () -> runDSpaceScript(args));
+        mockServerRule.getClient().verify(request().withPath("/test"), VerificationTimes.never());
+    }
+
+    /** The same when the item already has an ORIGINAL bundle, which is where the file would be added. */
+    @Test
+    public void testNoPermissionToAddToExistingBundleIsRefusedBeforeTheRequest() throws Exception {
+        context.turnOffAuthorisationSystem();
+        BundleBuilder.createBundle(context, item).withName("ORIGINAL").build();
+        context.restoreAuthSystemState();
+        context.setCurrentUser(eperson);
+        String[] args = new String[] {"file-downloader", "-i", item.getID().toString(),
+                "-u", String.format("http://localhost:%s/test", mockServerRule.getPort()), "-e", eperson.getEmail()};
         assertThrows(AuthorizeException.class, () -> runDSpaceScript(args));
         mockServerRule.getClient().verify(request().withPath("/test"), VerificationTimes.never());
     }

@@ -320,6 +320,29 @@ public class FileDownloaderTest {
         }
     }
 
+    /**
+     * A URL whose host java.net.URI cannot parse has no port either, while HttpClient would still read the port
+     * from the raw authority. Such a URL must be refused before the port check.
+     */
+    @Test
+    public void testUrlWithoutParsedHostIsRefusedBeforeThePortCheck() throws Exception {
+        try (CloseableHttpClient client = newClient(HttpClients.custom(), allowTestHost())) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> FileDownloader.download(client, URI.create("http://files_x.example:8983/x"), Set.of(80, 443)));
+            assertTrue(e.getMessage(), e.getMessage().startsWith("The URL has no host"));
+        }
+    }
+
+    /** The configured ports: blank entries are skipped and an invalid entry names the setting. */
+    @Test
+    public void testAllowedPortsFromConfiguration() {
+        assertEquals(Set.of(80, 443, 8080), FileDownloader.allowedPorts(new String[] {"80", " 443 ", "", "8080"}));
+        assertEquals(Set.of(), FileDownloader.allowedPorts(new String[0]));
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            () -> FileDownloader.allowedPorts(new String[] {"80 443"}));
+        assertEquals("Invalid port in file-downloader.allowed-ports: 80 443", e.getMessage());
+    }
+
     /** A redirect from https to http is refused before the http URL is requested. */
     @Test
     public void testRedirectFromHttpsToHttpIsRejected() throws Exception {

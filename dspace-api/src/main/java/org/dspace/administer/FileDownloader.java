@@ -15,6 +15,7 @@ import java.net.URISyntaxException;
 import java.net.UnknownHostException;
 import java.sql.SQLException;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -206,10 +207,8 @@ public class FileDownloader extends DSpaceRunnable<FileDownloaderConfiguration> 
                 .setSocketTimeout(configurationService.getIntProperty(READ_TIMEOUT, DEFAULT_READ_TIMEOUT_MS))
                 .build();
         // other ports often belong to internal services (Solr, Tomcat), also on a public address
-        Set<Integer> allowedPorts = Arrays.stream(configurationService.getArrayProperty(ALLOWED_PORTS,
-                        DEFAULT_ALLOWED_PORTS))
-                .map(port -> Integer.valueOf(port.trim()))
-                .collect(Collectors.toSet());
+        Set<Integer> allowedPorts = allowedPorts(configurationService.getArrayProperty(ALLOWED_PORTS,
+                DEFAULT_ALLOWED_PORTS));
         // no proxy: a proxy resolves the host itself, so the address check would not apply
         try (CloseableHttpClient client = buildClient(DSpaceHttpClientFactory.getInstance().builder(false)
                 .setDefaultRequestConfig(timeouts), dnsResolver);
@@ -293,6 +292,7 @@ public class FileDownloader extends DSpaceRunnable<FileDownloaderConfiguration> 
         if (StringUtils.isBlank(target.getHost())) {
             throw new IllegalArgumentException("The URL has no host: " + target);
         }
+        // only after the host check: for a URL without a host, HttpClient reads the port from the raw authority
         if (!allowedPorts.contains(port(target))) {
             throw new IllegalArgumentException("Downloading from port " + port(target) + " is not allowed: " + target);
         }
@@ -311,6 +311,24 @@ public class FileDownloader extends DSpaceRunnable<FileDownloaderConfiguration> 
             return target.getPort();
         }
         return "https".equalsIgnoreCase(target.getScheme()) ? 443 : 80;
+    }
+
+    /**
+     * The ports of file-downloader.allowed-ports. Blank entries are skipped, so an empty value allows no port.
+     */
+    static Set<Integer> allowedPorts(String[] values) {
+        Set<Integer> ports = new HashSet<>();
+        for (String value : values) {
+            if (StringUtils.isBlank(value)) {
+                continue;
+            }
+            try {
+                ports.add(Integer.valueOf(value.trim()));
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("Invalid port in " + ALLOWED_PORTS + ": " + value, e);
+            }
+        }
+        return ports;
     }
 
     /**
