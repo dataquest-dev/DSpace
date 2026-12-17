@@ -333,16 +333,16 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
 
     @Test
     public void newFilePolicyIsInOai() throws Exception {
-        String before = getRecord("xoai");
+        String before = getRecord("ccmm-xml");
 
         deleteAnonymousRead(bitstream);
 
-        assertThat(anonymousAccess(getRecord("xoai")), not(anonymousAccess(before)));
+        assertThat(anonymousAccess(getRecord("ccmm-xml")), not(anonymousAccess(before)));
     }
 
     @Test
     public void newFileFormatIsInOai() throws Exception {
-        assertThat(getRecord("xoai"), not(containsString("application/pdf")));
+        assertThat(getRecord("cmdi"), not(containsString("application/pdf")));
 
         BitstreamFormat pdf = bitstreamFormatService.findByMIMEType(context, "application/pdf");
         getClient(adminToken).perform(put("/api/core/bitstreams/" + bitstream.getID() + "/format")
@@ -350,7 +350,7 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
                         .content("https://localhost:8080/spring-rest/api/core/bitstreamformats/" + pdf.getID()))
                 .andExpect(status().isOk());
 
-        assertThat(getRecord("xoai"), containsString("application/pdf"));
+        assertThat(getRecord("cmdi"), containsString("application/pdf"));
     }
 
     @Test
@@ -438,7 +438,7 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
     }
 
     private String anonymousAccess(String record) {
-        return StringUtils.substringBetween(record, "name=\"anonymousAccess\">", "<");
+        return StringUtils.substringBetween(record, "<ccmm:access_rights>", "</ccmm:access_rights>");
     }
 
     private void deleteAnonymousRead(DSpaceObject dso) throws Exception {
