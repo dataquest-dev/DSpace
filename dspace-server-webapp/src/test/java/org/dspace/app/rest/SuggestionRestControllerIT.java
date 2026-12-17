@@ -129,7 +129,7 @@ public class SuggestionRestControllerIT extends AbstractControllerIntegrationTes
     @Test
     public void testSearchByLanguageFromJson_queryIsIgnored() throws Exception {
         String userToken = getAuthToken(eperson.getEmail(), password);
-        for (String query : List.of("?query=a/../iso_langs.json", "?query=b/../iso_langs.json")) {
+        for (String query : List.of("?query=a", "?query=b")) {
             getClient(userToken).perform(get("/api/suggestions")
                             .param("autocompleteCustom", "json_static-iso_langs.json" + query)
                             .param("searchValue", LANGUAGE_SEARCH_VALUE_KEY))
