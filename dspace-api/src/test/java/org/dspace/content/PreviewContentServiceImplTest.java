@@ -21,6 +21,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.zip.CRC32;
@@ -51,7 +52,6 @@ public class PreviewContentServiceImplTest {
     private static final int MB = 1024 * 1024;
     private static final int XZ_DICTIONARY_64_MB = 28;
     private static final int XZ_DICTIONARY_1_GB = 36;
-
 
     @Rule
     public TemporaryFolder folder = new TemporaryFolder();
@@ -143,29 +143,51 @@ public class PreviewContentServiceImplTest {
 
     @Test
     public void tarFileListsTheEntriesUpToATooLongHeader() throws Exception {
-        // The path of the next entry, as a pax record with its length at the start
-        byte[] header = ("300013 path=" + StringUtils.repeat('a', 300_000) + "\n").getBytes(StandardCharsets.UTF_8);
+        byte[] header = paxRecord("path=" + StringUtils.repeat('a', 300_000));
 
         for (byte type : List.of(TarConstants.LF_GNUTYPE_LONGNAME, TarConstants.LF_PAX_EXTENDED_HEADER_LC)) {
-            File file = folder.newFile();
-            try (TarArchiveOutputStream out = new TarArchiveOutputStream(Files.newOutputStream(file.toPath()))) {
-                out.putArchiveEntry(new TarArchiveEntry("docs/first.bin"));
-                out.closeArchiveEntry();
-                TarArchiveEntry entry = new TarArchiveEntry("header", type);
-                entry.setSize(header.length);
-                out.putArchiveEntry(entry);
-                out.write(header);
-                out.closeArchiveEntry();
-                for (String name : List.of("docs/second.bin", "docs/last.bin")) {
-                    out.putArchiveEntry(new TarArchiveEntry(name));
-                    out.closeArchiveEntry();
-                }
-            }
-
-            FileInfo docs = preview("application/x-tar", "data.tar", file).get(0);
-
-            assertEquals(Set.of("first.bin"), docs.sub.keySet());
+            assertEquals(Set.of("first.bin"), tarEntries(out -> writeTarEntry(out, "header", type, header)));
         }
+    }
+
+    @Test
+    public void tarFileListsTheEntriesUpToTooManyHeaders() throws Exception {
+        assertEquals(Set.of("first.bin"), tarEntries(out -> {
+            for (int i = 0; i < 1000; i++) {
+                writeTarEntry(out, "header", TarConstants.LF_GNUTYPE_LONGNAME, new byte[0]);
+            }
+        }));
+    }
+
+    @Test
+    public void tarFileListsTheEntriesUpToTooLongGlobalHeaders() throws Exception {
+        assertEquals(Set.of("first.bin", "0.bin", "1.bin", "2.bin"), tarEntries(out -> {
+            for (int i = 0; i < 5; i++) {
+                TarArchiveEntry header = new TarArchiveEntry("header", TarConstants.LF_PAX_GLOBAL_EXTENDED_HEADER);
+                header.addPaxHeader("key" + i, StringUtils.repeat('a', 20_000));
+                out.putArchiveEntry(header);
+                writeTarEntry(out, "docs/" + i + ".bin", TarConstants.LF_NORMAL, new byte[0]);
+            }
+        }));
+    }
+
+    @Test
+    public void tarFileWithASparseFileIsListed() throws Exception {
+        assertEquals(Set.of("first.bin", "sparse.bin", "last.bin"), tarEntries(out ->
+                writeSparseFile(out, 1000, "1\n0\n1000\n", 512 + 1000)));
+    }
+
+    @Test
+    public void tarFileListsTheEntriesUpToATooLongSparseMap() throws Exception {
+        String map = "100000\n" + StringUtils.repeat("0\n0\n", 100_000);
+
+        assertEquals(Set.of("first.bin"), tarEntries(out -> writeSparseFile(out, 1000, map, map.length())));
+    }
+
+    @Test
+    public void tarFileListsTheEntriesUpToATooLongSparseFile() throws Exception {
+        assertEquals(Set.of("first.bin", "sparse.bin"), tarEntries(out ->
+                writeSparseFile(out, 2_000_000_000, "1\n1999999999\n1\n", 512 + 1)));
     }
 
     @Test
@@ -248,6 +270,54 @@ public class PreviewContentServiceImplTest {
         File file = folder.newFile();
         Files.write(file.toPath(), data.array());
         return file;
+    }
+
+    private interface TarContent {
+        void write(TarArchiveOutputStream out) throws IOException;
+    }
+
+    /**
+     * @return the files listed for a tar with docs/first.bin, the content and docs/last.bin
+     */
+    private Set<String> tarEntries(TarContent content) throws Exception {
+        File file = folder.newFile();
+        try (TarArchiveOutputStream out = new TarArchiveOutputStream(Files.newOutputStream(file.toPath()))) {
+            // longer than the limit of the headers
+            writeTarEntry(out, "docs/first.bin", TarConstants.LF_NORMAL, new byte[MB]);
+            content.write(out);
+            writeTarEntry(out, "docs/last.bin", TarConstants.LF_NORMAL, new byte[0]);
+        }
+        return preview("application/x-tar", "data.tar", file).get(0).sub.keySet();
+    }
+
+    private void writeTarEntry(TarArchiveOutputStream out, String name, byte type, byte[] content)
+            throws IOException {
+        TarArchiveEntry entry = new TarArchiveEntry(name, type);
+        entry.setSize(content.length);
+        out.putArchiveEntry(entry);
+        out.write(content);
+        out.closeArchiveEntry();
+    }
+
+    private void writeSparseFile(TarArchiveOutputStream out, int realSize, String map, int size) throws IOException {
+        ByteArrayOutputStream header = new ByteArrayOutputStream();
+        for (String value : List.of("major=1", "minor=0", "name=docs/sparse.bin", "realsize=" + realSize)) {
+            header.write(paxRecord("GNU.sparse." + value));
+        }
+        writeTarEntry(out, "header", TarConstants.LF_PAX_EXTENDED_HEADER_LC, header.toByteArray());
+        writeTarEntry(out, "sparse", TarConstants.LF_NORMAL,
+                Arrays.copyOf(map.getBytes(StandardCharsets.UTF_8), size));
+    }
+
+    /**
+     * A pax record starts with its own length.
+     */
+    private byte[] paxRecord(String value) {
+        int length = value.length() + 2;
+        while (length != value.length() + 2 + String.valueOf(length).length()) {
+            length = value.length() + 2 + String.valueOf(length).length();
+        }
+        return (length + " " + value + "\n").getBytes(StandardCharsets.UTF_8);
     }
 
     private File zip(String... names) throws IOException {
