@@ -119,6 +119,12 @@ public class MetadataBitstreamRestRepository extends DSpaceRestRepository<Metada
         }
         List<String> fileGrpTypes = (fileGrpType == null ? List.of() : Arrays.asList(fileGrpType.split(",")));
         List<Bundle> bundles = findEnabledBundles(fileGrpTypes, item);
+        if (!authorizeService.isAdmin(context, item)) {
+            // Files of older items can still have their own READ policies in these bundles
+            List<String> restricted = Arrays.asList(configurationService.getArrayProperty(
+                    "core.authorization.restricted-bundle", Constants.DEFAULT_RESTRICTED_BUNDLES));
+            bundles.removeIf(bundle -> restricted.contains(bundle.getName()));
+        }
         List<Bitstream> bitstreams = new ArrayList<>();
         for (Bundle bundle : bundles) {
             Thumbnail thumbnail = StringUtils.equals("THUMBNAIL", bundle.getName())
