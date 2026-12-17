@@ -1,3 +1,11 @@
+--
+-- The contents of this file are subject to the license and copyright
+-- detailed in the LICENSE and NOTICE files at the root of the source
+-- tree and available online at
+--
+-- http://www.dspace.org/license/
+--
+
 -- The same migration can be recorded under two versions: the upstream DSpace one and the one used
 -- by CLARIN-DSpace 7.6 (clarin-v7). If one of them was applied, record the other one as applied too,
 -- so that its SQL does not run a second time. Does nothing on databases that applied neither.
