@@ -26,6 +26,7 @@ import java.net.URI;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import com.sun.net.httpserver.HttpServer;
@@ -260,7 +261,7 @@ public class FileDownloaderTest {
             redirect("/chain/" + hop, hop < 4 ? "/chain/" + (hop + 1) : "/test");
         }
         try (CloseableHttpClient client = newClient(HttpClients.custom(), allowTestHost());
-             CloseableHttpResponse response = FileDownloader.download(client, testUri("/chain/0"))) {
+             CloseableHttpResponse response = FileDownloader.download(client, testUri("/chain/0"), testPorts())) {
             assertEquals(200, response.getStatusLine().getStatusCode());
             assertEquals("test", EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8));
         }
@@ -272,7 +273,7 @@ public class FileDownloaderTest {
         redirect("/loop", "/loop");
         try (CloseableHttpClient client = newClient(HttpClients.custom(), allowTestHost())) {
             IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> FileDownloader.download(client, testUri("/loop")));
+                () -> FileDownloader.download(client, testUri("/loop"), testPorts()));
             assertTrue(e.getMessage(), e.getMessage().startsWith("Too many redirects"));
         }
         mockServerRule.getClient().verify(request().withPath("/loop"), VerificationTimes.exactly(6));
@@ -284,8 +285,38 @@ public class FileDownloaderTest {
         redirect("/to-ftp", "ftp://localhost/x");
         try (CloseableHttpClient client = newClient(HttpClients.custom(), allowTestHost())) {
             IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> FileDownloader.download(client, testUri("/to-ftp")));
+                () -> FileDownloader.download(client, testUri("/to-ftp"), testPorts()));
             assertTrue(e.getMessage(), e.getMessage().startsWith("Only http and https"));
+        }
+    }
+
+    /** A URL without a port uses the default port of its scheme. */
+    @Test
+    public void testPortOfUrlWithoutPortIsTheSchemeDefault() {
+        assertEquals(80, FileDownloader.port(URI.create("http://" + TEST_HOST + "/x")));
+        assertEquals(443, FileDownloader.port(URI.create("HTTPS://" + TEST_HOST + "/x")));
+        assertEquals(8983, FileDownloader.port(URI.create("http://" + TEST_HOST + ":8983/x")));
+    }
+
+    /** A URL on a port that is not allowed is refused before any request. */
+    @Test
+    public void testUrlOnPortNotAllowedIsRejected() throws Exception {
+        try (CloseableHttpClient client = newClient(HttpClients.custom(), allowTestHost())) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> FileDownloader.download(client, testUri("/test"), Set.of(80, 443)));
+            assertTrue(e.getMessage(), e.getMessage().startsWith("Downloading from port " + mockServerRule.getPort()));
+        }
+        mockServerRule.getClient().verify(request().withPath("/test"), VerificationTimes.never());
+    }
+
+    /** The port is checked on every hop, not only for the URL the user gave. */
+    @Test
+    public void testRedirectToPortNotAllowedIsRejected() throws Exception {
+        redirect("/to-solr", "http://" + TEST_HOST + ":8983/solr/search/select");
+        try (CloseableHttpClient client = newClient(HttpClients.custom(), allowTestHost())) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> FileDownloader.download(client, testUri("/to-solr"), testPorts()));
+            assertTrue(e.getMessage(), e.getMessage().startsWith("Downloading from port 8983"));
         }
     }
 
@@ -300,7 +331,7 @@ public class FileDownloaderTest {
         when(client.execute(any(HttpUriRequest.class))).thenReturn(redirect);
 
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-            () -> FileDownloader.download(client, URI.create("https://" + TEST_HOST + "/start")));
+            () -> FileDownloader.download(client, URI.create("https://" + TEST_HOST + "/start"), Set.of(443)));
         assertTrue(e.getMessage(), e.getMessage().startsWith("Redirect from https to"));
         mockServerRule.getClient().verify(request().withPath("/test"), VerificationTimes.never());
     }
@@ -312,6 +343,10 @@ public class FileDownloaderTest {
 
     private static DnsResolver allowTestHost() {
         return new InternalAddressBlockingDnsResolver(host -> addresses("127.0.0.1"), new String[] {TEST_HOST});
+    }
+
+    private Set<Integer> testPorts() {
+        return Set.of(mockServerRule.getPort());
     }
 
     private URI testUri(String path) {

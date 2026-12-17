@@ -45,11 +45,13 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.mockserver.junit.MockServerRule;
 import org.mockserver.model.Delay;
+import org.mockserver.verify.VerificationTimes;
 
 public class FileDownloaderIT extends AbstractIntegrationTestWithDatabase {
 
     private static final String ALLOWED_INTERNAL_HOSTS = "file-downloader.allowed-internal-hosts";
     private static final String READ_TIMEOUT = "file-downloader.read-timeout";
+    private static final String ALLOWED_PORTS = "file-downloader.allowed-ports";
     private static final String[] JVM_PROXY_PROPERTIES = {"http.proxyHost", "http.proxyPort", "http.nonProxyHosts"};
 
     @Rule
@@ -69,6 +71,8 @@ public class FileDownloaderIT extends AbstractIntegrationTestWithDatabase {
         super.setUp();
         // the mock server runs on localhost, which is blocked unless allowed
         configurationService.setProperty(ALLOWED_INTERNAL_HOSTS, "localhost");
+        // and on a random port, outside the default 80 and 443
+        configurationService.setProperty(ALLOWED_PORTS, String.valueOf(mockServerRule.getPort()));
         context.setCurrentUser(admin);
         Community community = CommunityBuilder.createCommunity(context).build();
         Collection collection = CollectionBuilder.createCollection(context, community)
@@ -160,6 +164,24 @@ public class FileDownloaderIT extends AbstractIntegrationTestWithDatabase {
     public void resetAllowedInternalHosts() {
         configurationService.setProperty(ALLOWED_INTERNAL_HOSTS, null);
         configurationService.setProperty(READ_TIMEOUT, null);
+        configurationService.setProperty(ALLOWED_PORTS, null);
+    }
+
+    /** With the default ports (80 and 443) a URL on another port is refused and nothing is saved. */
+    @Test
+    public void testUrlOnPortNotAllowedIsRejected() throws Exception {
+        configurationService.setProperty(ALLOWED_PORTS, null);
+        context.setCurrentUser(eperson);
+        Item i = workspaceItem.getItem();
+
+        String[] args = new String[] {"file-downloader", "-w", workspaceItem.getID().toString(),
+                "-u", String.format("http://localhost:%s/test", mockServerRule.getPort()),
+                "-e", eperson.getEmail()};
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> runDSpaceScript(args));
+        assertTrue(e.getMessage(), e.getMessage().startsWith("Downloading from port " + mockServerRule.getPort()));
+        mockServerRule.getClient().verify(request().withPath("/test"), VerificationTimes.never());
+        assertEquals(0, i.getBundles("ORIGINAL").size());
     }
 
     /** A server that accepts the request and never answers fails the download once the read timeout passes. */

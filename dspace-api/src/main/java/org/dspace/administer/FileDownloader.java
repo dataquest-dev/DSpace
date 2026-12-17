@@ -70,6 +70,8 @@ public class FileDownloader extends DSpaceRunnable<FileDownloaderConfiguration> 
     private static final String ALLOWED_INTERNAL_HOSTS = "file-downloader.allowed-internal-hosts";
     private static final String CONNECT_TIMEOUT = "file-downloader.connect-timeout";
     private static final String READ_TIMEOUT = "file-downloader.read-timeout";
+    private static final String ALLOWED_PORTS = "file-downloader.allowed-ports";
+    private static final String[] DEFAULT_ALLOWED_PORTS = {"80", "443"};
     private static final int DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
     private static final int DEFAULT_READ_TIMEOUT_MS = 60_000;
     private static final int MAX_REDIRECTS = 5;
@@ -194,10 +196,15 @@ public class FileDownloader extends DSpaceRunnable<FileDownloaderConfiguration> 
                 .setConnectionRequestTimeout(connectTimeout)
                 .setSocketTimeout(configurationService.getIntProperty(READ_TIMEOUT, DEFAULT_READ_TIMEOUT_MS))
                 .build();
+        // other ports often belong to internal services (Solr, Tomcat), also on a public address
+        Set<Integer> allowedPorts = Arrays.stream(configurationService.getArrayProperty(ALLOWED_PORTS,
+                        DEFAULT_ALLOWED_PORTS))
+                .map(port -> Integer.valueOf(port.trim()))
+                .collect(Collectors.toSet());
         // no proxy: a proxy resolves the host itself, so the address check would not apply
         try (CloseableHttpClient client = buildClient(DSpaceHttpClientFactory.getInstance().builder(false)
                 .setDefaultRequestConfig(timeouts), dnsResolver);
-             CloseableHttpResponse response = download(client, uri)) {
+             CloseableHttpResponse response = download(client, uri, allowedPorts)) {
             int status = response.getStatusLine().getStatusCode();
             if (status >= 300) {
                 throw new IllegalArgumentException("The provided URL returned a status code of " + status);
@@ -245,12 +252,13 @@ public class FileDownloader extends DSpaceRunnable<FileDownloaderConfiguration> 
 
     /**
      * GET the URL. Redirects are followed here, not by the client, so that every hop goes through the address
-     * check again. The caller closes the returned response.
+     * and port checks again. The caller closes the returned response.
      */
-    static CloseableHttpResponse download(CloseableHttpClient client, URI target) throws IOException {
+    static CloseableHttpResponse download(CloseableHttpClient client, URI target, Set<Integer> allowedPorts)
+            throws IOException {
         URI current = target;
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
-            CloseableHttpResponse response = get(client, current);
+            CloseableHttpResponse response = get(client, current, allowedPorts);
             if (!REDIRECT_CODES.contains(response.getStatusLine().getStatusCode())) {
                 return response;
             }
@@ -268,18 +276,32 @@ public class FileDownloader extends DSpaceRunnable<FileDownloaderConfiguration> 
         throw new IllegalArgumentException("Too many redirects for " + target);
     }
 
-    private static CloseableHttpResponse get(CloseableHttpClient client, URI target) throws IOException {
+    private static CloseableHttpResponse get(CloseableHttpClient client, URI target, Set<Integer> allowedPorts)
+            throws IOException {
         if (target.getScheme() == null || !SUPPORTED_SCHEMES.contains(target.getScheme().toLowerCase(Locale.ROOT))) {
             throw new IllegalArgumentException("Only http and https URLs are supported: " + target);
         }
         if (StringUtils.isBlank(target.getHost())) {
             throw new IllegalArgumentException("The URL has no host: " + target);
         }
+        if (!allowedPorts.contains(port(target))) {
+            throw new IllegalArgumentException("Downloading from port " + port(target) + " is not allowed: " + target);
+        }
         try {
             return client.execute(new HttpGet(target));
         } catch (InternalAddressException e) {
             throw new IllegalArgumentException("Downloading from an internal address is not allowed: " + target, e);
         }
+    }
+
+    /**
+     * The port of an http or https URL; without a port in the URL, the default port of its scheme.
+     */
+    static int port(URI target) {
+        if (target.getPort() != -1) {
+            return target.getPort();
+        }
+        return "https".equalsIgnoreCase(target.getScheme()) ? 443 : 80;
     }
 
     /**
