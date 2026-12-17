@@ -29,9 +29,8 @@ the first one.
 * A migration ported from 7.6 keeps its name and content, e.g. `V7.6_2026.11.12__Handle_upper_unique_index.sql`.
   A database upgraded from 7.6 already ran it under that name.
 * A migration that only exists on v9 is named `V9.3_<date>__<description>.sql`, with the date as `yyyy.MM.dd`.
-* A few migrations are here under two versions, the one of DSpace and the one of CLARIN-DSpace 7.6. Keep both.
-  `Align_clarin_v7_migration_versions` records the other version as applied. It has to run before them, so its version
-  is a 7.6 one.
+* CLARIN-DSpace 7.6 has four migrations of DSpace under other versions. The files here keep the versions of DSpace.
+  `ClarinMigrationVersionCallback` renames the other versions in the table `schema_version` before Flyway checks it.
 
 A ported 7.6 migration has a lower version than the v9 ones, so plain `dspace database migrate` skips it on a v9
 database. Always run `dspace database migrate ignored`.

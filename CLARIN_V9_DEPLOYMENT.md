@@ -278,10 +278,9 @@ RUN="docker exec dspace5 /dspace/bin/dspace"
 
 ## 5. Data from a v7 instance
 
-The v7 dump lists CLARIN 7.6 migrations that v9 does not have. Flyway refuses to migrate until
-`database repair` marks them as deleted. These steps follow the dev-6 import job
-(`.github/workflows/deploy.yml` in `dspace-angular`, `dtq-dev-9-base`). Run them from the
-`dspace-angular` folder with `DC` set as in step 2.
+The v7 dump lists some migrations under the versions of CLARIN-DSpace 7.6. DSpace renames them when the
+migration starts, so do not run `database repair`. Run these steps from the `dspace-angular` folder with
+`DC` set as in step 2.
 
 On the v7 instance, make the dump:
 
@@ -295,7 +294,7 @@ On the v9 host:
 $DC stop dspace
 docker cp dump.sql dspacedb5:/tmp/dump.sql
 docker exec dspacedb5 bash -c "dropdb -U dspace dspace && createdb -U dspace --owner=dspace --encoding=UNICODE dspace && psql -U dspace -d dspace -f /tmp/dump.sql"
-$DC run --rm --no-deps --entrypoint /bin/bash dspace -c "/dspace/bin/dspace database repair && /dspace/bin/dspace database migrate ignored"
+$DC run --rm --no-deps --entrypoint /bin/bash dspace -c "/dspace/bin/dspace database migrate ignored"
 $DC start dspace
 docker cp /path/to/assetstore dspace5:/dspace/
 docker exec dspace5 /dspace/bin/dspace index-discovery -b
