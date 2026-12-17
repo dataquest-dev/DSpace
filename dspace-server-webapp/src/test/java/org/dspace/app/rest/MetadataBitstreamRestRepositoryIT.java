@@ -21,6 +21,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.io.InputStream;
 import java.io.UnsupportedEncodingException;
+import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.Set;
 
@@ -297,6 +298,37 @@ public class MetadataBitstreamRestRepositoryIT extends AbstractControllerIntegra
                         .param("fileGrpType", FILE_GRP_TYPE))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$._embedded.metadatabitstreams", hasSize(1)));
+    }
+
+    /**
+     * The LICENSE bundle has no anonymous READ, so neither its files nor their number are listed.
+     */
+    @Test
+    public void findByHandleListsOnlyFilesWithReadableMetadata() throws Exception {
+        context.turnOffAuthorisationSystem();
+        BitstreamBuilder.createBitstream(context, publicItem,
+                        IOUtils.toInputStream("licence", StandardCharsets.UTF_8), "LICENSE")
+                .withName("license.txt")
+                .build();
+        context.restoreAuthSystemState();
+
+        // without fileGrpType the files of all bundles are listed
+        getClient().perform(get(METADATABITSTREAM_SEARCH_BY_HANDLE_ENDPOINT)
+                        .param("handle", publicItem.getHandle()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$._embedded.metadatabitstreams[*].name", Matchers.contains("Bitstream")))
+                .andExpect(jsonPath("$.page.totalElements", is(1)));
+        getClient(getAuthToken(ePerson.getEmail(), PASSWORD)).perform(get(METADATABITSTREAM_SEARCH_BY_HANDLE_ENDPOINT)
+                        .param("handle", publicItem.getHandle())
+                        .param("fileGrpType", "LICENSE"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page.totalElements", is(0)));
+
+        getClient(getAuthToken(admin.getEmail(), password)).perform(get(METADATABITSTREAM_SEARCH_BY_HANDLE_ENDPOINT)
+                        .param("handle", publicItem.getHandle()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$._embedded.metadatabitstreams[*].name",
+                        Matchers.containsInAnyOrder("Bitstream", "license.txt")));
     }
 
     @Test
