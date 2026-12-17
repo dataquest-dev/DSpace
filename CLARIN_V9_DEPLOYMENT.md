@@ -278,17 +278,17 @@ RUN="docker exec dspace5 /dspace/bin/dspace"
 
 ## 5. Data from a v7 instance
 
+The v7 dump lists CLARIN 7.6 migrations that v9 does not have. Flyway refuses to migrate until
+`database repair` marks them as deleted. These steps follow the dev-6 import job
+(`.github/workflows/deploy.yml` in `dspace-angular`, `dtq-dev-9-base`). Run them from the
+`dspace-angular` folder with `DC` set as in step 2.
+
 Two handles must not differ only in case, a migration adds a unique index for that. Run this on the v7 database
 first. If it returns rows, remove one handle of each pair, otherwise the migration stops:
 
 ```sql
 SELECT upper(handle), count(*) FROM handle GROUP BY 1 HAVING count(*) > 1;
 ```
-
-The v7 dump lists CLARIN 7.6 migrations that v9 does not have. Flyway refuses to migrate until
-`database repair` marks them as deleted. These steps follow the dev-6 import job
-(`.github/workflows/deploy.yml` in `dspace-angular`, `dtq-dev-9-base`). Run them from the
-`dspace-angular` folder with `DC` set as in step 2.
 
 On the v7 instance, make the dump:
 
