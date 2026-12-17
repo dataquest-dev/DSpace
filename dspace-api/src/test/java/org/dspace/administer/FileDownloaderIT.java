@@ -382,6 +382,7 @@ public class FileDownloaderIT extends AbstractIntegrationTestWithDatabase {
 
     }
 
+    /** A user who may not add files to the item is refused before the URL is requested. */
     @Test
     public void testDownloadFileForAuthorizedUserWithNoPermissionToAddFile() {
         context.setCurrentUser(eperson);
@@ -389,6 +390,7 @@ public class FileDownloaderIT extends AbstractIntegrationTestWithDatabase {
         String[] args = new String[] {"file-downloader", "-i", item.getID().toString(),
                 "-u", String.format("http://localhost:%s/test", port), "-e", eperson.getEmail()};
         assertThrows(AuthorizeException.class, () -> runDSpaceScript(args));
+        mockServerRule.getClient().verify(request().withPath("/test"), VerificationTimes.never());
     }
 
     @Test

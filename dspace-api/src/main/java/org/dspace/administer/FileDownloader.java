@@ -37,6 +37,8 @@ import org.apache.http.impl.client.HttpClientBuilder;
 import org.apache.http.impl.conn.SystemDefaultDnsResolver;
 import org.dspace.app.client.DSpaceHttpClientFactory;
 import org.dspace.authorize.AuthorizeException;
+import org.dspace.authorize.factory.AuthorizeServiceFactory;
+import org.dspace.authorize.service.AuthorizeService;
 import org.dspace.content.Bitstream;
 import org.dspace.content.BitstreamFormat;
 import org.dspace.content.Bundle;
@@ -47,6 +49,7 @@ import org.dspace.content.service.BitstreamFormatService;
 import org.dspace.content.service.BitstreamService;
 import org.dspace.content.service.ItemService;
 import org.dspace.content.service.WorkspaceItemService;
+import org.dspace.core.Constants;
 import org.dspace.core.Context;
 import org.dspace.eperson.EPerson;
 import org.dspace.eperson.factory.EPersonServiceFactory;
@@ -96,6 +99,7 @@ public class FileDownloader extends DSpaceRunnable<FileDownloaderConfiguration> 
     private IdentifierService identifierService;
     private BitstreamService bitstreamService;
     private BitstreamFormatService bitstreamFormatService;
+    private AuthorizeService authorizeService;
 
     /**
      * This method will return the Configuration that the implementing DSpaceRunnable uses
@@ -141,6 +145,7 @@ public class FileDownloader extends DSpaceRunnable<FileDownloaderConfiguration> 
         this.bitstreamService = ContentServiceFactory.getInstance().getBitstreamService();
         this.bitstreamFormatService = ContentServiceFactory.getInstance().getBitstreamFormatService();
         this.identifierService = IdentifierServiceFactory.getInstance().getIdentifierService();
+        this.authorizeService = AuthorizeServiceFactory.getInstance().getAuthorizeService();
 
         try {
             uri = new URI(commandLine.getOptionValue("u"));
@@ -185,6 +190,10 @@ public class FileDownloader extends DSpaceRunnable<FileDownloaderConfiguration> 
         if (item == null) {
             throw new IllegalArgumentException("No item found for the given ID");
         }
+        // the permission saveFileToItem needs, checked before the download: a user who may not add files to
+        // the item must not be able to make the server request a URL
+        List<Bundle> originals = item.getBundles("ORIGINAL");
+        authorizeService.authorizeAction(context, originals.isEmpty() ? item : originals.get(0), Constants.ADD);
 
         DnsResolver dnsResolver = new InternalAddressBlockingDnsResolver(SystemDefaultDnsResolver.INSTANCE,
                 DSpaceServicesFactory.getInstance().getConfigurationService().getArrayProperty(ALLOWED_INTERNAL_HOSTS));
