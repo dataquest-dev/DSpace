@@ -22,6 +22,7 @@ import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 import javax.xml.stream.XMLStreamException;
 
 import com.lyncode.xoai.dataprovider.exceptions.WritingXmlException;
@@ -32,7 +33,10 @@ import org.apache.logging.log4j.Logger;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrQuery;
 import org.apache.solr.client.solrj.SolrServerException;
+import org.apache.solr.client.solrj.util.ClientUtils;
+import org.apache.solr.common.SolrDocument;
 import org.apache.solr.common.SolrDocumentList;
+import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrInputDocument;
 import org.dspace.authorize.ResourcePolicy;
 import org.dspace.authorize.factory.AuthorizeServiceFactory;
@@ -45,8 +49,10 @@ import org.dspace.content.DSpaceObject;
 import org.dspace.content.Item;
 import org.dspace.content.MetadataField;
 import org.dspace.content.MetadataValue;
+import org.dspace.content.factory.ClarinServiceFactory;
 import org.dspace.content.factory.ContentServiceFactory;
 import org.dspace.content.service.ItemService;
+import org.dspace.content.service.clarin.ClarinItemService;
 import org.dspace.core.Constants;
 import org.dspace.core.Context;
 import org.dspace.event.Event;
@@ -94,8 +100,10 @@ public class SolrOAIReindexer {
 
     }
 
-    private final Context context = new Context(Context.Mode.READ_ONLY);
+    // Not READ_ONLY: such a context caches the authorization results, here for the whole life of the server
+    private final Context context = new Context();
     private final ItemService itemService = ContentServiceFactory.getInstance().getItemService();
+    private final ClarinItemService clarinItemService = ClarinServiceFactory.getInstance().getClarinItemService();
     private final AuthorizeService authorizeService = AuthorizeServiceFactory.getInstance()
             .getAuthorizeService();
     private final List<XOAIExtensionItemCompilePlugin> extensionPlugins = new DSpace().getServiceManager()
@@ -292,37 +300,52 @@ public class SolrOAIReindexer {
         Instant now = Instant.now();
         Instant lastChange = null;
         for (Instant d : dates) {
-            if (d.isBefore(now)) {
+            // The item could have been modified right now
+            if (!d.isAfter(now)) {
                 lastChange = d;
             }
         }
         return lastChange;
     }
 
-    public void reindexItem(DSpaceObject item) {
-        if (!(item instanceof Item)) {
-            return;
+    /**
+     * Reindex the item. For a bitstream reindex the items it belongs to, other objects are ignored.
+     */
+    public void reindexItem(DSpaceObject dso) {
+        if (dso instanceof Item) {
+            reindexItem((Item) dso);
+        } else if (dso instanceof Bitstream) {
+            try {
+                clarinItemService.findByBitstreamUUID(context, dso.getID()).forEach(this::reindexItem);
+            } catch (SQLException e) {
+                throw new RuntimeException("Cannot find the items of the bitstream with ID: " + dso.getID(), e);
+            }
         }
-        reindexItem((Item) item);
     }
 
     public void reindexItem(Item item) {
-        if (Objects.isNull(item.getHandle())) {
-//            we cannot put such item into solr
+        // The OAI index holds only archived and withdrawn items, a submission can have a handle too
+        if (Objects.isNull(item.getHandle()) || !(item.isArchived() || item.isWithdrawn())) {
             return;
         }
         try {
-            // Before reindexing delete item
-            deleteItemByQuery(item);
+            SolrInputDocument solrInput;
+            try {
+                // The new document depends on the old one, so delete the old one only after that
+                solrInput = index(item);
+            } finally {
+                // Also when the indexing fails, because the old document could show an item that is not public any more
+                deleteItemByQuery(item);
+            }
             SolrClient server = solrServerResolver.getServer();
-            SolrInputDocument solrInput = index(item);
             server.add(solrInput);
             server.commit();
 
             // Try to clear caches safely, but don't fail if it doesn't work
             safeClearCaches(item);
             log.info("Successfully reindexed item ID: " + item.getID());
-        } catch (IOException | XMLStreamException | SQLException | WritingXmlException | SolrServerException e) {
+        } catch (IOException | XMLStreamException | SQLException | WritingXmlException | SolrServerException
+                 | SolrException e) {
             log.warn("Direct reindexing failed for item ID: " + item.getID() + " because: " + e.getMessage() +
                     ". Attempting fallback reindexing via event.");
 
@@ -399,17 +422,20 @@ public class SolrOAIReindexer {
             log.warn("Failed to clear item-specific cache for item ID: " + item.getID() +
                      "(will refresh naturally): " + e.getMessage());
         }
+        safeClearCaches();
+    }
 
+    private void safeClearCaches() {
         try {
             // Try to clear general OAI request cache (more likely to cause conflicts)
             if (cacheService != null && cacheService.isActive()) {
                 cacheService.deleteAll();
-                log.debug("Cleared OAI request cache after reindexing item ID: " + item.getID());
+                log.debug("Cleared OAI request cache");
             }
         } catch (Exception e) {
             // This is expected to sometimes fail with "Device or resource busy"
-            log.warn("Could not clear OAI request cache for item ID: " + item.getID() +
-                    " (harvesters will get fresh data on cache miss): " + e.getMessage());
+            log.warn("Could not clear OAI request cache (harvesters will get fresh data on cache miss): " +
+                    e.getMessage());
         }
     }
 
@@ -436,6 +462,45 @@ public class SolrOAIReindexer {
                 handleFinalFailure("Cannot reindex the Solr after deleting the item with ID: " + item.getID() +
                         " because: " + e.getMessage() + ". Fallback deletion via event also failed.");
             }
+        }
+    }
+
+    /**
+     * Update the items of a collection that has just been deleted, see {@link #updateItemsOfDeleted(String)}.
+     */
+    public void updateItemsOfDeletedCollection(String handle) {
+        updateItemsOfDeleted("item.collections:col_" + toSpec(handle));
+    }
+
+    /**
+     * Update the items of a community that has just been deleted, see {@link #updateItemsOfDeleted(String)}.
+     */
+    public void updateItemsOfDeletedCommunity(String handle) {
+        updateItemsOfDeleted("item.communities:com_" + toSpec(handle));
+    }
+
+    private String toSpec(String handle) {
+        return ClientUtils.escapeQueryChars(handle.replace("/", "_"));
+    }
+
+    /**
+     * Reindex the items that also belong to another collection and delete the others, they are gone.
+     */
+    private void updateItemsOfDeleted(String query) {
+        try {
+            SolrClient server = solrServerResolver.getServer();
+            SolrQuery params = new SolrQuery(query).addField("item.id").setRows(Integer.MAX_VALUE);
+            for (SolrDocument document : DSpaceSolrSearch.query(server, params)) {
+                Item item = itemService.find(context, UUID.fromString((String) document.getFieldValue("item.id")));
+                if (item != null) {
+                    reindexItem(item);
+                }
+            }
+            server.deleteByQuery(query);
+            server.commit();
+            safeClearCaches();
+        } catch (DSpaceSolrException | SolrServerException | SolrException | IOException | SQLException e) {
+            log.error("Cannot update the OAI index after a deletion, run `dspace oai import -c`: " + query, e);
         }
     }
 

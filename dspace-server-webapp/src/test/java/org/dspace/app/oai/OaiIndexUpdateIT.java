@@ -1,0 +1,314 @@
+/**
+ * The contents of this file are subject to the license and copyright
+ * detailed in the LICENSE and NOTICE files at the root of the source
+ * tree and available online at
+ *
+ * http://www.dspace.org/license/
+ */
+package org.dspace.app.oai;
+
+import static org.dspace.app.rest.matcher.MetadataMatcher.matchMetadata;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import static org.springframework.data.rest.webmvc.RestMediaTypes.TEXT_URI_LIST_VALUE;
+import static org.springframework.http.MediaType.parseMediaType;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
+import java.util.List;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.ws.rs.core.MediaType;
+import org.apache.commons.io.IOUtils;
+import org.apache.commons.lang3.StringUtils;
+import org.apache.solr.client.solrj.SolrQuery;
+import org.apache.solr.common.SolrException;
+import org.dspace.app.rest.model.ResourcePolicyRest;
+import org.dspace.app.rest.model.patch.ReplaceOperation;
+import org.dspace.app.rest.test.AbstractControllerIntegrationTest;
+import org.dspace.app.rest.utils.SolrOAIReindexer;
+import org.dspace.authorize.ResourcePolicy;
+import org.dspace.authorize.factory.AuthorizeServiceFactory;
+import org.dspace.authorize.service.AuthorizeService;
+import org.dspace.builder.BitstreamBuilder;
+import org.dspace.builder.CollectionBuilder;
+import org.dspace.builder.CommunityBuilder;
+import org.dspace.builder.ItemBuilder;
+import org.dspace.builder.WorkspaceItemBuilder;
+import org.dspace.content.Bitstream;
+import org.dspace.content.Collection;
+import org.dspace.content.DSpaceObject;
+import org.dspace.content.Item;
+import org.dspace.content.service.CollectionService;
+import org.dspace.core.Constants;
+import org.dspace.eperson.Group;
+import org.dspace.eperson.factory.EPersonServiceFactory;
+import org.dspace.eperson.service.GroupService;
+import org.dspace.services.ConfigurationService;
+import org.dspace.solr.MockSolrServer;
+import org.dspace.xoai.data.DSpaceItem;
+import org.dspace.xoai.services.api.cache.XOAICacheService;
+import org.dspace.xoai.services.api.solr.SolrServerResolver;
+import org.dspace.xoai.services.api.xoai.ItemRepositoryResolver;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.util.ReflectionTestUtils;
+
+/**
+ * The OAI index follows the changes made over REST, without a run of {@code dspace oai import}.
+ */
+@TestPropertySource(properties = {"oai.enabled = true"})
+public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
+
+    private static final String TITLE = "Item that OAI follows";
+
+    @Autowired
+    private SolrOAIReindexer solrOAIReindexer;
+
+    @Autowired
+    private CollectionService collectionService;
+
+    @Autowired
+    private ConfigurationService configurationService;
+
+    @MockBean
+    private XOAICacheService xoaiCacheService;
+
+    @MockBean
+    private SolrServerResolver solrServerResolver;
+
+    @Autowired
+    private ItemRepositoryResolver itemRepositoryResolver;
+
+    private final AuthorizeService authorizeService = AuthorizeServiceFactory.getInstance().getAuthorizeService();
+    private final GroupService groupService = EPersonServiceFactory.getInstance().getGroupService();
+
+    private MockSolrServer mockOAISolr;
+    private Collection collection;
+    private Item item;
+    private Bitstream bitstream;
+    private String adminToken;
+
+    @Override
+    @Before
+    public void setUp() throws Exception {
+        super.setUp();
+
+        mockOAISolr = new MockSolrServer("oai");
+        when(solrServerResolver.getServer()).thenReturn(mockOAISolr.getSolrServer());
+        when(xoaiCacheService.isActive()).thenReturn(false);
+        when(xoaiCacheService.hasCache(anyString())).thenReturn(false);
+        ReflectionTestUtils.setField(itemRepositoryResolver, "itemRepository", null);
+        ReflectionTestUtils.setField(solrOAIReindexer, "solrServerResolver", solrServerResolver);
+
+        context.turnOffAuthorisationSystem();
+        parentCommunity = CommunityBuilder.createCommunity(context).withName("Parent Community").build();
+        collection = CollectionBuilder.createCollection(context, parentCommunity).withName("Collection").build();
+        item = ItemBuilder.createItem(context, collection).withTitle(TITLE).withIssueDate("2023-01-01").build();
+        try (InputStream is = IOUtils.toInputStream("text", StandardCharsets.UTF_8)) {
+            bitstream = BitstreamBuilder.createBitstream(context, item, is)
+                    .withName("old-name.txt").withMimeType("text/plain").build();
+        }
+        context.restoreAuthSystemState();
+
+        solrOAIReindexer.reindexItem(item);
+        adminToken = getAuthToken(admin.getEmail(), password);
+    }
+
+    @After
+    public void tearDownOAI() throws Exception {
+        mockOAISolr.destroy();
+    }
+
+    @Test
+    public void itemWithoutAnonymousReadIsListedAsDeleted() throws Exception {
+        assertThat(listRecords(), containsString(TITLE));
+
+        deleteAnonymousRead(item);
+
+        String records = listRecords();
+        assertThat(records, not(containsString(TITLE)));
+        assertThat(records, containsString("status=\"deleted\""));
+        assertThat(getRecord("oai_dc"), not(containsString(TITLE)));
+    }
+
+    @Test
+    public void itemComesBackWithAnonymousRead() throws Exception {
+        deleteAnonymousRead(item);
+
+        ResourcePolicyRest policy = new ResourcePolicyRest();
+        policy.setAction(Constants.actionText[Constants.READ]);
+        getClient(adminToken).perform(post("/api/authz/resourcepolicies")
+                        .content(new ObjectMapper().writeValueAsBytes(policy))
+                        .param("resource", item.getID().toString())
+                        .param("group", groupService.findByName(context, Group.ANONYMOUS).getID().toString())
+                        .contentType(contentType))
+                .andExpect(status().isCreated());
+
+        assertThat(listRecords(), containsString(TITLE));
+        assertThat(getRecord("oai_dc"), containsString(TITLE));
+    }
+
+    @Test
+    public void itemDeletedWithItsCollectionLeavesOai() throws Exception {
+        getClient(adminToken).perform(delete("/api/core/collections/" + collection.getID()))
+                .andExpect(status().isNoContent());
+
+        assertThat(listRecords(), not(containsString(TITLE)));
+    }
+
+    @Test
+    public void itemDeletedWithItsCommunityLeavesOai() throws Exception {
+        getClient(adminToken).perform(delete("/api/core/communities/" + parentCommunity.getID()))
+                .andExpect(status().isNoContent());
+
+        assertThat(listRecords(), not(containsString(TITLE)));
+    }
+
+    @Test
+    public void mappedItemStaysInOaiAfterTheOtherCollectionIsDeleted() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Collection other = CollectionBuilder.createCollection(context, parentCommunity).withName("Other").build();
+        Item mapped = ItemBuilder.createItem(context, collection).withTitle("Mapped item").build();
+        collectionService.addItem(context, other, mapped);
+        context.restoreAuthSystemState();
+        solrOAIReindexer.reindexItem(mapped);
+
+        getClient(adminToken).perform(delete("/api/core/collections/" + other.getID()))
+                .andExpect(status().isNoContent());
+
+        String records = listRecords();
+        assertThat(records, containsString("Mapped item"));
+        assertThat(records, not(containsString("col_" + other.getHandle().replace("/", "_"))));
+    }
+
+    @Test
+    public void movedItemIsInItsNewCollection() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Collection other = CollectionBuilder.createCollection(context, parentCommunity).withName("Other").build();
+        context.restoreAuthSystemState();
+
+        getClient(adminToken).perform(put("/api/core/items/" + item.getID() + "/owningCollection")
+                        .contentType(parseMediaType(TEXT_URI_LIST_VALUE))
+                        .content("https://localhost:8080/spring-rest/api/core/collections/" + other.getID()))
+                .andExpect(status().isOk());
+
+        String records = listRecords();
+        assertThat(records, containsString("col_" + other.getHandle().replace("/", "_")));
+        assertThat(records, not(containsString("col_" + collection.getHandle().replace("/", "_"))));
+    }
+
+    @Test
+    public void itemThatCannotBeIndexedIsNotListed() throws Exception {
+        AuthorizeService brokenService = mock(AuthorizeService.class);
+        when(brokenService.authorizeActionBoolean(any(), any(), anyInt(), anyBoolean())).thenThrow(new SQLException());
+        when(brokenService.authorizeActionBoolean(any(), any(), anyInt())).thenThrow(new SQLException());
+        ReflectionTestUtils.setField(solrOAIReindexer, "authorizeService", brokenService);
+        try {
+            deleteAnonymousRead(item);
+        } finally {
+            ReflectionTestUtils.setField(solrOAIReindexer, "authorizeService", authorizeService);
+        }
+
+        assertThat(listRecords(), not(containsString(TITLE)));
+    }
+
+    @Test
+    public void newFileNameIsInOai() throws Exception {
+        assertThat(getRecord("cmdi"), containsString("old-name.txt"));
+
+        ReplaceOperation rename = new ReplaceOperation("/metadata/dc.title/0/value", "new-name.txt");
+        getClient(adminToken).perform(patch("/api/core/bitstreams/" + bitstream.getID())
+                        .content(getPatchContent(List.of(rename)))
+                        .contentType(MediaType.APPLICATION_JSON_PATCH_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.metadata", matchMetadata("dc.title", "new-name.txt")));
+
+        assertThat(getRecord("cmdi"), containsString("new-name.txt"));
+    }
+
+    @Test
+    public void newFilePolicyIsInOai() throws Exception {
+        String before = getRecord("xoai");
+
+        deleteAnonymousRead(bitstream);
+
+        assertThat(anonymousAccess(getRecord("xoai")), not(anonymousAccess(before)));
+    }
+
+    @Test
+    public void submissionIsNotIndexed() throws Exception {
+        context.turnOffAuthorisationSystem();
+        configurationService.setProperty("identifiers.submission.register", true);
+        Item submitted;
+        try (InputStream is = IOUtils.toInputStream("text", StandardCharsets.UTF_8)) {
+            submitted = WorkspaceItemBuilder.createWorkspaceItem(context, collection).withTitle("Not finished")
+                    .withFulltext("draft.txt", "draft.txt", is).build().getItem();
+        }
+        context.restoreAuthSystemState();
+        assertNotNull(submitted.getHandle());
+
+        deleteAnonymousRead(submitted.getBundles("ORIGINAL").get(0).getBitstreams().get(0));
+
+        SolrQuery query = new SolrQuery("item.id:" + submitted.getID());
+        assertEquals(0, mockOAISolr.getSolrServer().query(query).getResults().getNumFound());
+    }
+
+    @Test
+    public void itemIsMovedAlsoWithoutOaiIndex() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Collection other = CollectionBuilder.createCollection(context, parentCommunity).withName("Other").build();
+        context.restoreAuthSystemState();
+        when(solrServerResolver.getServer()).thenThrow(new SolrException(SolrException.ErrorCode.NOT_FOUND, "oai"));
+
+        getClient(adminToken).perform(put("/api/core/items/" + item.getID() + "/owningCollection")
+                        .contentType(parseMediaType(TEXT_URI_LIST_VALUE))
+                        .content("https://localhost:8080/spring-rest/api/core/collections/" + other.getID()))
+                .andExpect(status().isOk());
+    }
+
+    private String anonymousAccess(String record) {
+        return StringUtils.substringBetween(record, "name=\"anonymousAccess\">", "<");
+    }
+
+    private void deleteAnonymousRead(DSpaceObject dso) throws Exception {
+        for (ResourcePolicy policy : authorizeService.getPoliciesActionFilter(context, dso, Constants.READ)) {
+            getClient(adminToken).perform(delete("/api/authz/resourcepolicies/" + policy.getID()))
+                    .andExpect(status().isNoContent());
+        }
+    }
+
+    private String listRecords() throws Exception {
+        return getClient().perform(get("/oai/request").param("verb", "ListRecords").param("metadataPrefix", "oai_dc"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+    }
+
+    private String getRecord(String format) throws Exception {
+        return getClient().perform(get("/oai/request").param("verb", "GetRecord").param("metadataPrefix", format)
+                        .param("identifier", DSpaceItem.buildIdentifier(item.getHandle())))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+    }
+}
