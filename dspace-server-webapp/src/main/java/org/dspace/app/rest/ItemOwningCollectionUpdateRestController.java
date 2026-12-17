@@ -22,6 +22,7 @@ import org.dspace.app.rest.exception.DSpaceBadRequestException;
 import org.dspace.app.rest.exception.UnprocessableEntityException;
 import org.dspace.app.rest.model.CollectionRest;
 import org.dspace.app.rest.utils.ContextUtil;
+import org.dspace.app.rest.utils.SolrOAIReindexer;
 import org.dspace.app.rest.utils.Utils;
 import org.dspace.authorize.AuthorizeException;
 import org.dspace.authorize.service.AuthorizeService;
@@ -65,6 +66,9 @@ public class ItemOwningCollectionUpdateRestController {
     @Autowired
     Utils utils;
 
+    @Autowired
+    SolrOAIReindexer solrOAIReindexer;
+
     /**
      * This method will update the owning collection of the item that correspond to the provided item uuid, effectively
      * moving the item to the new collection.
@@ -103,7 +107,10 @@ public class ItemOwningCollectionUpdateRestController {
         if (targetCollection == null) {
             return null;
         }
-        return converter.toRest(targetCollection, utils.obtainProjection());
+        CollectionRest collectionRest = converter.toRest(targetCollection, utils.obtainProjection());
+        // The reindexing closes the session when Solr does not answer, so do it last
+        solrOAIReindexer.reindexItem(itemService.find(context, uuid));
+        return collectionRest;
 
     }
 

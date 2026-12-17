@@ -11,7 +11,6 @@ import java.io.IOException;
 import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -34,7 +33,6 @@ import org.dspace.authorize.AuthorizeException;
 import org.dspace.authorize.ResourcePolicy;
 import org.dspace.authorize.service.ResourcePolicyService;
 import org.dspace.content.DSpaceObject;
-import org.dspace.content.Item;
 import org.dspace.core.Constants;
 import org.dspace.core.Context;
 import org.dspace.core.ProvenanceService;
@@ -321,7 +319,6 @@ public class ResourcePolicyRestRepository extends DSpaceRestRepository<ResourceP
             } catch (SQLException excSQL) {
                 throw new RuntimeException(excSQL.getMessage(), excSQL);
             }
-            reindexSolrOAI(resourcePolicy.getdSpaceObject());
         } else {
             try {
                 UUID groupUuid = UUID.fromString(groupUuidStr);
@@ -333,7 +330,6 @@ public class ResourcePolicyRestRepository extends DSpaceRestRepository<ResourceP
             } catch (SQLException excSQL) {
                 throw new RuntimeException(excSQL.getMessage(), excSQL);
             }
-            reindexSolrOAI(resourcePolicy.getdSpaceObject());
         }
 
         if (resourcePolicy != null) {
@@ -347,7 +343,10 @@ public class ResourcePolicyRestRepository extends DSpaceRestRepository<ResourceP
             resourcePolicy.setEndDate(resourcePolicyRest.getEndDate());
             resourcePolicyService.update(context, resourcePolicy);
             provenanceService.createResourcePolicy(context, resourcePolicy);
-            return converter.toRest(resourcePolicy, utils.obtainProjection());
+            // The reindexing detaches the policy and its eperson from the session, so convert them first
+            ResourcePolicyRest createdPolicy = converter.toRest(resourcePolicy, utils.obtainProjection());
+            solrOAIReindexer.reindexItem(dspaceObject);
+            return createdPolicy;
         } else {
             throw new UnprocessableEntityException("A resource policy must contain a valid eperson or group");
         }
@@ -367,7 +366,7 @@ public class ResourcePolicyRestRepository extends DSpaceRestRepository<ResourceP
             DSpaceObject dso = resourcePolicy.getdSpaceObject();
             provenanceService.deleteResourcePolicy(context, resourcePolicy);
             resourcePolicyService.delete(context, resourcePolicy);
-            reindexSolrOAI(dso);
+            solrOAIReindexer.reindexItem(dso);
         } catch (SQLException e) {
             throw new RuntimeException("Unable to delete ResourcePolicy with id = " + id, e);
         }
@@ -385,7 +384,7 @@ public class ResourcePolicyRestRepository extends DSpaceRestRepository<ResourceP
         resourcePatch.patch(obtainContext(), resourcePolicy, patch.getOperations());
         resourcePolicyService.update(context, resourcePolicy);
         provenanceService.updateResourcePolicy(context, resourcePolicy);
-        reindexSolrOAI(resourcePolicy.getdSpaceObject());
+        solrOAIReindexer.reindexItem(resourcePolicy.getdSpaceObject());
     }
 
     @Override
@@ -398,13 +397,6 @@ public class ResourcePolicyRestRepository extends DSpaceRestRepository<ResourceP
     private boolean isNotAuthorized(UUID id, String permission) {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         return !permissionEvaluator.hasPermission(authentication, id, "resourcepolicy", permission);
-    }
-
-    private void reindexSolrOAI(DSpaceObject dso) {
-        // reindex solr only if dso is item
-        if (Objects.nonNull(dso) && dso instanceof Item) {
-            solrOAIReindexer.reindexItem((Item) dso);
-        }
     }
 
 }
