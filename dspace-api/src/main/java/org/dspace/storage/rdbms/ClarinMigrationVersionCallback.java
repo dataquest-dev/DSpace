@@ -18,25 +18,15 @@ import org.flywaydb.core.api.callback.Context;
 import org.flywaydb.core.api.callback.Event;
 
 /**
- * Flyway callback which renames, in the migration history table, migrations that CLARIN-DSpace 7.6 (clarin-v7)
- * and earlier DSpace 9 builds recorded under a different version than the one used in this code.
- * <P>
- * The SQL of each migration is the same under both versions, so only the version and the script name of the
- * history row change (the checksum stays valid). Without this, Flyway validation fails on such databases
- * because the recorded version has no migration file ("not resolved locally"), and the migration under the
- * new version would run a second time.
- * <P>
- * It runs before validate, info and repair, so it is applied before Flyway compares the history with the
- * migration files. It does nothing on databases which have nothing to rename.
+ * Renames migrations recorded in schema_version under CLARIN-DSpace 7.6 versions to the versions used
+ * in this code, before Flyway validates the history. The SQL is the same, so the checksum still matches.
  */
 public class ClarinMigrationVersionCallback implements Callback {
 
     private static final Logger log = LogManager.getLogger(ClarinMigrationVersionCallback.class);
 
     /**
-     * { recorded version, recorded script, version in this code, script in this code }.
-     * The recorded script is matched too, so that a future migration which reuses one of these
-     * versions is never touched.
+     * { old version, old script, new version, new script }
      */
     private static final String[][] RENAMED = {
         {"7.6.2025.11.01", "V7.6_2025.11.01__set_eperson_process_nullable.sql",
@@ -52,8 +42,7 @@ public class ClarinMigrationVersionCallback implements Callback {
     };
 
     /**
-     * { version, script } of migrations for which "database repair" may have recorded a DELETE row
-     * because their file was missing in an earlier build. They were applied, so the DELETE row is removed.
+     * { version, script } of migrations whose DELETE rows from "database repair" are removed.
      */
     private static final String[][] REPAIRED = {
         {"7.6.2025.11.01", "V7.6_2025.11.01__set_eperson_process_nullable.sql"},
@@ -82,7 +71,7 @@ public class ClarinMigrationVersionCallback implements Callback {
         if (!DatabaseUtils.tableExists(connection, table, true)) {
             return;
         }
-        // Flyway creates the history table and its columns with lower-case names, quoted in H2.
+        // Quoted, because H2 creates the table with lower-case names.
         String t = "\"" + table + "\"";
         try {
             int changed = 0;
@@ -95,7 +84,7 @@ public class ClarinMigrationVersionCallback implements Callback {
                     + " WHERE \"version\" = ? AND \"script\" = ? AND \"type\" = 'SQL'"
                     + " AND NOT EXISTS (SELECT 1 FROM " + t + " x WHERE x.\"version\" = ?)",
                                   r[2], r[3], r[0], r[1], r[2]);
-                // Applied under both versions: keep the row of the version this code knows.
+                // Recorded under both versions: keep the new one.
                 changed += update(connection, "DELETE FROM " + t + " WHERE \"version\" = ? AND \"script\" = ?",
                                   r[0], r[1]);
             }
