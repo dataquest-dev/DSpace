@@ -18,7 +18,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 
-public class ClarinMatomoTrackerTest extends AbstractDSpaceTest {
+public class ClarinMatomoTrackerTokenTest extends AbstractDSpaceTest {
 
     private static final String TOKEN_PROPERTY = "matomo.auth.token";
     private static final String TOKEN = "0123456789abcdef0123456789abcdef";
