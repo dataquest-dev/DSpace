@@ -105,10 +105,11 @@ RUN chown root:dspace /dspace \
     && chmod 1775 /dspace \
     && chown dspace:dspace /usr/local/tomcat/webapps \
     && mkdir -p /usr/local/tomcat/conf/Catalina/localhost \
-    && sed -i 's#autoDeploy="true">#autoDeploy="false" deployOnStartup="false">\n        <Context docBase="/dspace/webapps/server" path="/server" />#' /usr/local/tomcat/conf/server.xml \
+    && sed -i 's/autoDeploy="true"/autoDeploy="false" deployOnStartup="false"/' /usr/local/tomcat/conf/server.xml \
+    && sed -i '/deployOnStartup="false">/a\        <Context docBase="/dspace/webapps/server" path="/server" />' /usr/local/tomcat/conf/server.xml \
     && grep -q 'deployOnStartup="false"' /usr/local/tomcat/conf/server.xml \
     && grep -q '<Context docBase="/dspace/webapps/server" path="/server" />' /usr/local/tomcat/conf/server.xml \
-    && sed -i 's#</Context>#    <Manager pathname="" />\n</Context>#' /usr/local/tomcat/conf/context.xml \
+    && sed -i '/<\/Context>/i\        <Manager pathname="" />' /usr/local/tomcat/conf/context.xml \
     && grep -B1 '</Context>' /usr/local/tomcat/conf/context.xml | grep -q '<Manager pathname="" />'
 
 USER dspace
