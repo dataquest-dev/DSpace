@@ -9,8 +9,10 @@ package org.dspace.app.rest.repository;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.apache.commons.lang3.StringUtils;
@@ -124,7 +126,8 @@ public class MetadataBitstreamRestRepository extends DSpaceRestRepository<Metada
         }
 
         // An item can have hundreds of files, so only the files of the requested page get their preview
-        Page<Bitstream> page = utils.getPage(bitstreams, pageable);
+        List<Bitstream> page = bitstreams.stream()
+                .skip(pageable.getOffset()).limit(pageable.getPageSize()).collect(Collectors.toList());
         for (Bitstream bitstream : page) {
             String url = previewContentService.composePreviewURL(context, item, bitstream, contextPath);
             List<FileInfo> fileInfos = new ArrayList<>();
@@ -178,21 +181,25 @@ public class MetadataBitstreamRestRepository extends DSpaceRestRepository<Metada
             context.commit();
         }
 
-        return new PageImpl<>(rs, page.getPageable(), page.getTotalElements());
+        return new PageImpl<>(rs, pageable, bitstreams.size());
     }
 
     /**
      * Check if the user is requested a specific bundle or all bundles.
+     * The bundles of an item have no order of their own, so they are sorted to keep the pages consistent.
      */
     protected List<Bundle> findEnabledBundles(List<String> fileGrpTypes, Item item) {
-        List<Bundle> bundles;
+        List<Bundle> itemBundles = new ArrayList<>(item.getBundles());
+        itemBundles.sort(Comparator.comparing(Bundle::getID));
         if (fileGrpTypes.size() == 0) {
-            bundles = item.getBundles();
-        } else {
-            bundles = new ArrayList<Bundle>();
-            for (String fileGrpType : fileGrpTypes) {
-                for (Bundle newBundle : item.getBundles(fileGrpType)) {
-                    bundles.add(newBundle);
+            return itemBundles;
+        }
+
+        List<Bundle> bundles = new ArrayList<>();
+        for (String fileGrpType : fileGrpTypes) {
+            for (Bundle bundle : itemBundles) {
+                if (fileGrpType.equals(bundle.getName())) {
+                    bundles.add(bundle);
                 }
             }
         }
