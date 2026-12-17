@@ -257,8 +257,9 @@ public class MetadataValidation extends AbstractValidation {
                     mdv.get(0).getValue().split(DCInput.ComplexDefinitions.getSeparator(),-1)));
 
             // Check if the required nested input field is filled in. It is valid if there is a value in the nested
-            // input.
-            if (!StringUtils.isBlank(filledInputValues.get(complexDefinitionIndex))) {
+            // input. A value sent over REST can have fewer parts than the definition.
+            if (complexDefinitionIndex < filledInputValues.size() &&
+                    !StringUtils.isBlank(filledInputValues.get(complexDefinitionIndex))) {
                 continue;
             }
 
