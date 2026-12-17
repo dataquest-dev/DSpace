@@ -82,8 +82,8 @@ ENV JAVA_OPTS=-Xmx2000m
 ENV CATALINA_OPTS="-Dsun.net.client.defaultConnectTimeout=10000 -Dsun.net.client.defaultReadTimeout=60000"
 COPY scripts/restart_debug/* /usr/local/tomcat/bin
 COPY scripts/index-scripts/* /dspace/bin
-# Link the DSpace 'server' webapp into Tomcat's webapps directory.
-# This ensures that when we start Tomcat, it runs from /server path (e.g. http://localhost:8080/server/)
+# Link the DSpace 'server' webapp into Tomcat's webapps directory, for the deploy entrypoint that expects it there.
+# Tomcat serves /server from the explicit <Context> added below (docBase outside appBase), not by scanning this dir.
 RUN ln -s $DSPACE_INSTALL/webapps/server   /usr/local/tomcat/webapps/server
 # If you wish to run "server" webapp off the ROOT path, then comment out the above RUN, and uncomment the below RUN.
 # You also MUST update the 'dspace.server.url' configuration to match.
@@ -92,19 +92,22 @@ RUN ln -s $DSPACE_INSTALL/webapps/server   /usr/local/tomcat/webapps/server
 #    ln -s $DSPACE_INSTALL/webapps/server   /usr/local/tomcat/webapps/ROOT
 
 WORKDIR /usr/local/tomcat/bin
-RUN chmod a+rx redebug.sh undebug.sh custom_run.sh setenv.sh
+RUN chmod a+rx redebug.sh undebug.sh custom_run.sh
 
 # /dspace is sticky: dspace can add folders there (temp, imports...) and delete its own, but cannot replace root's.
 # Tomcat's bin, conf and lib stay root's. webapps is dspace's, because the deploy entrypoint links the namespace
-# there. Auto deploy is off, and bin/setenv.sh removes anything else from webapps every time Tomcat starts.
+# there. The 'server' webapp is served via an explicit <Context> (docBase outside appBase); with autoDeploy and
+# deployOnStartup both off, Tomcat never scans webapps, so anything dropped there is never deployed - no runtime
+# cleanup of webapps is needed.
 # Session persistence is off, so Tomcat does not load SESSIONS.ser from its writable work folder.
 # The default context.xml has the same Manager line commented out, so the check looks for it right before </Context>.
 RUN chown root:dspace /dspace \
     && chmod 1775 /dspace \
     && chown dspace:dspace /usr/local/tomcat/webapps \
     && mkdir -p /usr/local/tomcat/conf/Catalina/localhost \
-    && sed -i 's/autoDeploy="true"/autoDeploy="false"/' /usr/local/tomcat/conf/server.xml \
-    && grep -q 'autoDeploy="false"' /usr/local/tomcat/conf/server.xml \
+    && sed -i 's#autoDeploy="true">#autoDeploy="false" deployOnStartup="false">\n        <Context docBase="/dspace/webapps/server" path="/server" />#' /usr/local/tomcat/conf/server.xml \
+    && grep -q 'deployOnStartup="false"' /usr/local/tomcat/conf/server.xml \
+    && grep -q '<Context docBase="/dspace/webapps/server" path="/server" />' /usr/local/tomcat/conf/server.xml \
     && sed -i 's#</Context>#    <Manager pathname="" />\n</Context>#' /usr/local/tomcat/conf/context.xml \
     && grep -B1 '</Context>' /usr/local/tomcat/conf/context.xml | grep -q '<Manager pathname="" />'
 
