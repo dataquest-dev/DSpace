@@ -412,6 +412,7 @@ public class CollectionRestRepository extends DSpaceObjectRestRepository<Collect
             }
             String handle = collection.getHandle();
             cs.delete(context, collection);
+            context.commit();
             solrOAIReindexer.updateItemsOfDeletedCollection(handle);
         } catch (SQLException e) {
             throw new RuntimeException("Unable to delete Collection with id = " + id, e);

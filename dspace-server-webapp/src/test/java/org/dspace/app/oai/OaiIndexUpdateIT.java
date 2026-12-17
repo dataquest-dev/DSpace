@@ -32,7 +32,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.ws.rs.core.MediaType;
@@ -48,16 +51,25 @@ import org.dspace.authorize.ResourcePolicy;
 import org.dspace.authorize.factory.AuthorizeServiceFactory;
 import org.dspace.authorize.service.AuthorizeService;
 import org.dspace.builder.BitstreamBuilder;
+import org.dspace.builder.ClarinLicenseBuilder;
+import org.dspace.builder.ClarinLicenseLabelBuilder;
 import org.dspace.builder.CollectionBuilder;
 import org.dspace.builder.CommunityBuilder;
 import org.dspace.builder.ItemBuilder;
 import org.dspace.builder.WorkspaceItemBuilder;
 import org.dspace.content.Bitstream;
+import org.dspace.content.BitstreamFormat;
 import org.dspace.content.Collection;
 import org.dspace.content.DSpaceObject;
 import org.dspace.content.Item;
+import org.dspace.content.clarin.ClarinLicense;
+import org.dspace.content.clarin.ClarinLicenseLabel;
+import org.dspace.content.service.BitstreamFormatService;
 import org.dspace.content.service.CollectionService;
+import org.dspace.content.service.clarin.ClarinLicenseLabelService;
+import org.dspace.content.service.clarin.ClarinLicenseService;
 import org.dspace.core.Constants;
+import org.dspace.core.Context;
 import org.dspace.eperson.Group;
 import org.dspace.eperson.factory.EPersonServiceFactory;
 import org.dspace.eperson.service.GroupService;
@@ -76,6 +88,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /**
  * The OAI index follows the changes made over REST, without a run of {@code dspace oai import}.
@@ -90,6 +103,15 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
 
     @Autowired
     private CollectionService collectionService;
+
+    @Autowired
+    private BitstreamFormatService bitstreamFormatService;
+
+    @Autowired
+    private ClarinLicenseService clarinLicenseService;
+
+    @Autowired
+    private ClarinLicenseLabelService clarinLicenseLabelService;
 
     @Autowired
     private ConfigurationService configurationService;
@@ -201,6 +223,34 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
     }
 
     @Test
+    public void itemOfCollectionWithoutHandleStaysInOai() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Collection other = CollectionBuilder.createCollection(context, parentCommunity).withName("Other").build();
+        handleService.unbindHandle(context, context.reloadEntity(collection));
+        handleService.unbindHandle(context, context.reloadEntity(parentCommunity));
+        context.restoreAuthSystemState();
+
+        getClient(adminToken).perform(post("/api/core/items/" + item.getID() + "/mappedCollections")
+                        .contentType(parseMediaType(TEXT_URI_LIST_VALUE))
+                        .content("https://localhost:8080/spring-rest/api/core/collections/" + other.getID()))
+                .andExpect(status().isNoContent());
+
+        String records = listRecords();
+        assertThat(records, containsString(TITLE));
+        assertThat(records, containsString("col_" + other.getHandle().replace("/", "_")));
+    }
+
+    @Test
+    public void oaiIsUpdatedAfterTheDeletionIsCommitted() throws Exception {
+        assertEquals(List.of(false), collectionSeenDuring(delete("/api/core/collections/" + collection.getID())));
+    }
+
+    @Test
+    public void oaiIsUpdatedAfterTheDeletionOfTheCommunityIsCommitted() throws Exception {
+        assertEquals(List.of(false), collectionSeenDuring(delete("/api/core/communities/" + parentCommunity.getID())));
+    }
+
+    @Test
     public void mappedItemStaysInOaiAfterTheOtherCollectionIsDeleted() throws Exception {
         context.turnOffAuthorisationSystem();
         Collection other = CollectionBuilder.createCollection(context, parentCommunity).withName("Other").build();
@@ -291,6 +341,40 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
     }
 
     @Test
+    public void newFileFormatIsInOai() throws Exception {
+        assertThat(getRecord("xoai"), not(containsString("application/pdf")));
+
+        BitstreamFormat pdf = bitstreamFormatService.findByMIMEType(context, "application/pdf");
+        getClient(adminToken).perform(put("/api/core/bitstreams/" + bitstream.getID() + "/format")
+                        .contentType(parseMediaType(TEXT_URI_LIST_VALUE))
+                        .content("https://localhost:8080/spring-rest/api/core/bitstreamformats/" + pdf.getID()))
+                .andExpect(status().isOk());
+
+        assertThat(getRecord("xoai"), containsString("application/pdf"));
+    }
+
+    @Test
+    public void newLicenseIsInOai() throws Exception {
+        context.turnOffAuthorisationSystem();
+        ClarinLicenseLabel label = ClarinLicenseLabelBuilder.createClarinLicenseLabel(context).build();
+        label.setLabel("PUB");
+        label.setTitle("Publicly Available");
+        clarinLicenseLabelService.update(context, label);
+        ClarinLicense license = ClarinLicenseBuilder.createClarinLicense(context).build();
+        license.setName("Licence of the item");
+        license.setDefinition("http://example.org/licence");
+        license.setLicenseLabels(new HashSet<>(List.of(label)));
+        clarinLicenseService.update(context, license);
+        context.restoreAuthSystemState();
+
+        getClient(adminToken).perform(put("/api/core/items/" + item.getID() + "/bundles")
+                        .param("licenseID", license.getID().toString()))
+                .andExpect(status().isOk());
+
+        assertThat(getRecord("oai_dc"), containsString("http://example.org/licence"));
+    }
+
+    @Test
     public void submissionIsNotIndexed() throws Exception {
         context.turnOffAuthorisationSystem();
         configurationService.setProperty("identifiers.submission.register", true);
@@ -319,6 +403,38 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
                         .contentType(parseMediaType(TEXT_URI_LIST_VALUE))
                         .content("https://localhost:8080/spring-rest/api/core/collections/" + other.getID()))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    public void itemIsDeletedAlsoWithoutOaiIndex() throws Exception {
+        when(solrServerResolver.getServer()).thenThrow(new SolrException(SolrException.ErrorCode.NOT_FOUND, "oai"));
+
+        getClient(adminToken).perform(delete("/api/core/items/" + item.getID()))
+                .andExpect(status().isNoContent());
+        getClient(adminToken).perform(get("/api/core/items/" + item.getID()))
+                .andExpect(status().isNotFound());
+    }
+
+    /**
+     * Send the request and tell if others still see the collection in the database when the OAI index is updated.
+     */
+    private List<Boolean> collectionSeenDuring(MockHttpServletRequestBuilder request) throws Exception {
+        Set<Boolean> seen = new HashSet<>();
+        when(solrServerResolver.getServer()).thenAnswer(invocation -> {
+            // Another thread has its own database session
+            seen.add(CompletableFuture.supplyAsync(this::collectionExists).get());
+            return mockOAISolr.getSolrServer();
+        });
+        getClient(adminToken).perform(request).andExpect(status().isNoContent());
+        return List.copyOf(seen);
+    }
+
+    private boolean collectionExists() {
+        try (Context other = new Context()) {
+            return collectionService.find(other, collection.getID()) != null;
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private String anonymousAccess(String record) {

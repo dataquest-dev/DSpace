@@ -315,6 +315,7 @@ public class CommunityRestRepository extends DSpaceObjectRestRepository<Communit
         try {
             String handle = community.getHandle();
             cs.delete(context, community);
+            context.commit();
             solrOAIReindexer.updateItemsOfDeletedCommunity(handle);
         } catch (SQLException e) {
             throw new RuntimeException("Unable to delete Community with id = " + id, e);

@@ -31,6 +31,7 @@ import org.dspace.app.rest.model.hateoas.BitstreamResource;
 import org.dspace.app.rest.security.ClarinBitstreamAccessTokenSecurityBean;
 import org.dspace.app.rest.utils.ContextUtil;
 import org.dspace.app.rest.utils.HttpHeadersInitializer;
+import org.dspace.app.rest.utils.SolrOAIReindexer;
 import org.dspace.app.rest.utils.Utils;
 import org.dspace.authorize.AuthorizeException;
 import org.dspace.content.Bitstream;
@@ -88,6 +89,9 @@ public class BitstreamRestController {
 
     @Autowired
     BitstreamFormatService bitstreamFormatService;
+
+    @Autowired
+    private SolrOAIReindexer solrOAIReindexer;
 
     @Autowired
     private EventService eventService;
@@ -429,6 +433,9 @@ public class BitstreamRestController {
         context.commit();
 
         BitstreamRest bitstreamRest = converter.toRest(context.reloadEntity(bitstream), utils.obtainProjection());
-        return converter.toResource(bitstreamRest);
+        BitstreamResource bitstreamResource = converter.toResource(bitstreamRest);
+        // The reindexing closes the session when Solr does not answer, so do it last
+        solrOAIReindexer.reindexItem(bitstreamService.find(context, uuid));
+        return bitstreamResource;
     }
 }

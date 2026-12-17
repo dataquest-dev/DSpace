@@ -224,11 +224,16 @@ public class SolrOAIReindexer {
             doc.addField("item.submitter", item.getSubmitter().getEmail());
         }
 
+        // An admin can delete the handle of a collection or community, such a one is not an OAI set
         for (Collection col : item.getCollections()) {
-            doc.addField("item.collections", "col_" + col.getHandle().replace("/", "_"));
+            if (col.getHandle() != null) {
+                doc.addField("item.collections", "col_" + col.getHandle().replace("/", "_"));
+            }
         }
         for (Community com : collectionsService.flatParentCommunities(context, item)) {
-            doc.addField("item.communities", "com_" + com.getHandle().replace("/", "_"));
+            if (com.getHandle() != null) {
+                doc.addField("item.communities", "com_" + com.getHandle().replace("/", "_"));
+            }
         }
 
         List<MetadataValue> allData = itemService.getMetadata(item, Item.ANY, Item.ANY, Item.ANY, Item.ANY);
@@ -446,7 +451,7 @@ public class SolrOAIReindexer {
             safeClearCaches(item);
 
             log.info("Successfully deleted item from Solr index: " + item.getID());
-        } catch (SolrServerException | IOException e) {
+        } catch (SolrServerException | SolrException | IOException e) {
             // Before logging error and throwing exception, attempt fallback deletion via event
             log.warn("Direct deletion from Solr failed for item ID: " + item.getID() + " because: " + e.getMessage() +
                     ". Attempting fallback deletion via event.");
@@ -467,6 +472,7 @@ public class SolrOAIReindexer {
 
     /**
      * Update the items of a collection that has just been deleted, see {@link #updateItemsOfDeleted(String, String)}.
+     * Call it after the commit, so that a deletion that fails does not take the items out of OAI.
      */
     public void updateItemsOfDeletedCollection(String handle) {
         updateItemsOfDeleted("item.collections:col_", handle);
@@ -474,6 +480,7 @@ public class SolrOAIReindexer {
 
     /**
      * Update the items of a community that has just been deleted, see {@link #updateItemsOfDeleted(String, String)}.
+     * Call it after the commit, so that a deletion that fails does not take the items out of OAI.
      */
     public void updateItemsOfDeletedCommunity(String handle) {
         updateItemsOfDeleted("item.communities:com_", handle);
@@ -484,7 +491,7 @@ public class SolrOAIReindexer {
      */
     private void updateItemsOfDeleted(String field, String handle) {
         if (handle == null) {
-            // an admin can delete the handle, the index does not know such a collection or community
+            // an admin can delete the handle, there is nothing to search for without it
             return;
         }
         String query = field + ClientUtils.escapeQueryChars(handle.replace("/", "_"));
