@@ -32,6 +32,7 @@ import org.apache.commons.compress.archivers.sevenz.SevenZArchiveEntry;
 import org.apache.commons.compress.archivers.sevenz.SevenZOutputFile;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
+import org.apache.commons.compress.archivers.tar.TarConstants;
 import org.apache.commons.compress.compressors.xz.XZCompressorOutputStream;
 import org.apache.commons.lang3.StringUtils;
 import org.dspace.core.Context;
@@ -50,6 +51,7 @@ public class PreviewContentServiceImplTest {
     private static final int MB = 1024 * 1024;
     private static final int XZ_DICTIONARY_64_MB = 28;
     private static final int XZ_DICTIONARY_1_GB = 36;
+
 
     @Rule
     public TemporaryFolder folder = new TemporaryFolder();
@@ -119,6 +121,51 @@ public class PreviewContentServiceImplTest {
 
         assertTrue(docs.sub.containsKey("first.bin"));
         assertFalse(docs.sub.containsKey("last.bin"));
+    }
+
+    @Test
+    public void tarEntryWithALongNameIsListed() throws Exception {
+        String name = StringUtils.repeat('a', 1500);
+
+        for (int mode : List.of(TarArchiveOutputStream.LONGFILE_GNU, TarArchiveOutputStream.LONGFILE_POSIX)) {
+            File file = folder.newFile();
+            try (TarArchiveOutputStream out = new TarArchiveOutputStream(Files.newOutputStream(file.toPath()))) {
+                out.setLongFileMode(mode);
+                out.putArchiveEntry(new TarArchiveEntry("docs/" + name));
+                out.closeArchiveEntry();
+            }
+
+            FileInfo docs = preview("application/x-tar", "data.tar", file).get(0);
+
+            assertEquals(Set.of(name), docs.sub.keySet());
+        }
+    }
+
+    @Test
+    public void tarFileListsTheEntriesUpToATooLongHeader() throws Exception {
+        // The path of the next entry, as a pax record with its length at the start
+        byte[] header = ("300013 path=" + StringUtils.repeat('a', 300_000) + "\n").getBytes(StandardCharsets.UTF_8);
+
+        for (byte type : List.of(TarConstants.LF_GNUTYPE_LONGNAME, TarConstants.LF_PAX_EXTENDED_HEADER_LC)) {
+            File file = folder.newFile();
+            try (TarArchiveOutputStream out = new TarArchiveOutputStream(Files.newOutputStream(file.toPath()))) {
+                out.putArchiveEntry(new TarArchiveEntry("docs/first.bin"));
+                out.closeArchiveEntry();
+                TarArchiveEntry entry = new TarArchiveEntry("header", type);
+                entry.setSize(header.length);
+                out.putArchiveEntry(entry);
+                out.write(header);
+                out.closeArchiveEntry();
+                for (String name : List.of("docs/second.bin", "docs/last.bin")) {
+                    out.putArchiveEntry(new TarArchiveEntry(name));
+                    out.closeArchiveEntry();
+                }
+            }
+
+            FileInfo docs = preview("application/x-tar", "data.tar", file).get(0);
+
+            assertEquals(Set.of("first.bin"), docs.sub.keySet());
+        }
     }
 
     @Test

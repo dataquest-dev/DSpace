@@ -89,6 +89,7 @@ public class PreviewContentServiceImpl implements PreviewContentService {
     // The memory for unpacking one archive. The highest xz level needs 65 MB.
     private static final int MAX_UNPACK_MEMORY_KB = 256 * 1024;
     // Entries nested deeper, or with a longer path, are left out of the preview.
+    private static final int MAX_TAR_HEADER_SIZE = 256 * 1024;
     private static final int MAX_PATH_DEPTH = 100;
     private static final int MAX_PATH_LENGTH = 2000;
     // Initial capacity for the list of extracted file paths, set to 200 based on typical archive file counts.
@@ -356,7 +357,7 @@ public class PreviewContentServiceImpl implements PreviewContentService {
      * @param bitstream Bitstream object
      */
     private void processTarGzipFile(List<String> filePaths, File file, Bitstream bitstream) {
-        try (TarArchiveInputStream tarInput = getTarGzipInputStream(file)) {
+        try (LimitedTarInputStream tarInput = getTarGzipInputStream(file)) {
             processTarFile(filePaths, tarInput);
         } catch (IOException ex) {
             log.warn("Error while processing file {}", bitstream.getName(), ex);
@@ -400,7 +401,7 @@ public class PreviewContentServiceImpl implements PreviewContentService {
             logBitstreamNameIsNull();
         } else {
             if (fileName.toLowerCase().endsWith("tar.xz")) {
-                try (TarArchiveInputStream tarInput = getTarXzInputStream(file)) {
+                try (LimitedTarInputStream tarInput = getTarXzInputStream(file)) {
                     processTarFile(filePaths, tarInput);
                 } catch (IOException ex) {
                     log.warn("Error while processing file {}", fileName, ex);
@@ -449,7 +450,7 @@ public class PreviewContentServiceImpl implements PreviewContentService {
      * @param bitstream Bitstream object
      */
     private void processTarFile(List<String> filePaths, File file, Bitstream bitstream) {
-        try (TarArchiveInputStream tarInput = getTarInputStream(file)) {
+        try (LimitedTarInputStream tarInput = getTarInputStream(file)) {
             processTarFile(filePaths, tarInput);
         } catch (IOException ex) {
             log.warn("Error while processing file {}", bitstream.getName(), ex);
@@ -611,15 +612,15 @@ public class PreviewContentServiceImpl implements PreviewContentService {
         }
     }
 
-    private static TarArchiveInputStream getTarInputStream(File file) throws IOException {
+    private static LimitedTarInputStream getTarInputStream(File file) throws IOException {
         return getTarInputStream(new FileInputStream(file));
     }
 
-    private static TarArchiveInputStream getTarGzipInputStream(File file) throws IOException {
+    private static LimitedTarInputStream getTarGzipInputStream(File file) throws IOException {
         return getTarInputStream(limitUnpackedSize(new GzipCompressorInputStream(new FileInputStream(file)), file));
     }
 
-    private static TarArchiveInputStream getTarXzInputStream(File file) throws IOException {
+    private static LimitedTarInputStream getTarXzInputStream(File file) throws IOException {
         return getTarInputStream(getXzInputStream(file));
     }
 
@@ -628,8 +629,45 @@ public class PreviewContentServiceImpl implements PreviewContentService {
                 new XZCompressorInputStream(new FileInputStream(file), false, MAX_UNPACK_MEMORY_KB), file);
     }
 
-    private static TarArchiveInputStream getTarInputStream(InputStream fis) {
-        return new TarArchiveInputStream(new BufferedInputStream(fis));
+    private static LimitedTarInputStream getTarInputStream(InputStream fis) {
+        return new LimitedTarInputStream(new BufferedInputStream(fis));
+    }
+
+    /**
+     * Tar stream that limits the size of the headers of one entry, because they are read into memory.
+     * It is only for listing the entries, their content counts as headers too.
+     */
+    private static class LimitedTarInputStream extends TarArchiveInputStream {
+        private int headerSize = 0;
+
+        LimitedTarInputStream(InputStream is) {
+            super(is);
+        }
+
+        TarArchiveEntry nextEntry() throws IOException {
+            headerSize = 0;
+            return getNextEntry();
+        }
+
+        @Override
+        protected byte[] readRecord() throws IOException {
+            addHeaderSize(getRecordSize());
+            return super.readRecord();
+        }
+
+        @Override
+        public int read(byte[] buffer, int offset, int length) throws IOException {
+            int count = super.read(buffer, offset, length);
+            addHeaderSize(Math.max(count, 0));
+            return count;
+        }
+
+        private void addHeaderSize(int size) throws IOException {
+            headerSize += size;
+            if (headerSize > MAX_TAR_HEADER_SIZE) {
+                throw new IOException("The headers of a tar entry are over " + MAX_TAR_HEADER_SIZE + " bytes.");
+            }
+        }
     }
 
     /**
@@ -645,9 +683,9 @@ public class PreviewContentServiceImpl implements PreviewContentService {
                 .get();
     }
 
-    private void processTarFile(List<String> filePaths, TarArchiveInputStream tarInput) throws IOException {
+    private void processTarFile(List<String> filePaths, LimitedTarInputStream tarInput) throws IOException {
         TarArchiveEntry entry;
-        while ((entry = tarInput.getNextTarEntry()) != null) {
+        while ((entry = tarInput.nextEntry()) != null) {
             if (filePaths.size() >= maxPreviewCount) {
                 filePaths.add("... (too many files)");
                 break;
