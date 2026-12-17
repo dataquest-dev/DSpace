@@ -15,6 +15,7 @@ import java.net.URISyntaxException;
 import java.net.UnknownHostException;
 import java.sql.SQLException;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -37,6 +38,8 @@ import org.apache.http.impl.client.HttpClientBuilder;
 import org.apache.http.impl.conn.SystemDefaultDnsResolver;
 import org.dspace.app.client.DSpaceHttpClientFactory;
 import org.dspace.authorize.AuthorizeException;
+import org.dspace.authorize.factory.AuthorizeServiceFactory;
+import org.dspace.authorize.service.AuthorizeService;
 import org.dspace.content.Bitstream;
 import org.dspace.content.BitstreamFormat;
 import org.dspace.content.Bundle;
@@ -47,6 +50,7 @@ import org.dspace.content.service.BitstreamFormatService;
 import org.dspace.content.service.BitstreamService;
 import org.dspace.content.service.ItemService;
 import org.dspace.content.service.WorkspaceItemService;
+import org.dspace.core.Constants;
 import org.dspace.core.Context;
 import org.dspace.eperson.EPerson;
 import org.dspace.eperson.factory.EPersonServiceFactory;
@@ -70,6 +74,8 @@ public class FileDownloader extends DSpaceRunnable<FileDownloaderConfiguration> 
     private static final String ALLOWED_INTERNAL_HOSTS = "file-downloader.allowed-internal-hosts";
     private static final String CONNECT_TIMEOUT = "file-downloader.connect-timeout";
     private static final String READ_TIMEOUT = "file-downloader.read-timeout";
+    private static final String ALLOWED_PORTS = "file-downloader.allowed-ports";
+    private static final String[] DEFAULT_ALLOWED_PORTS = {"80", "443"};
     private static final int DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
     private static final int DEFAULT_READ_TIMEOUT_MS = 60_000;
     private static final int MAX_REDIRECTS = 5;
@@ -94,6 +100,7 @@ public class FileDownloader extends DSpaceRunnable<FileDownloaderConfiguration> 
     private IdentifierService identifierService;
     private BitstreamService bitstreamService;
     private BitstreamFormatService bitstreamFormatService;
+    private AuthorizeService authorizeService;
 
     /**
      * This method will return the Configuration that the implementing DSpaceRunnable uses
@@ -139,6 +146,7 @@ public class FileDownloader extends DSpaceRunnable<FileDownloaderConfiguration> 
         this.bitstreamService = ContentServiceFactory.getInstance().getBitstreamService();
         this.bitstreamFormatService = ContentServiceFactory.getInstance().getBitstreamFormatService();
         this.identifierService = IdentifierServiceFactory.getInstance().getIdentifierService();
+        this.authorizeService = AuthorizeServiceFactory.getInstance().getAuthorizeService();
 
         try {
             uri = new URI(commandLine.getOptionValue("u"));
@@ -183,6 +191,10 @@ public class FileDownloader extends DSpaceRunnable<FileDownloaderConfiguration> 
         if (item == null) {
             throw new IllegalArgumentException("No item found for the given ID");
         }
+        // the permission saveFileToItem needs, checked before the download: a user who may not add files to
+        // the item must not be able to make the server request a URL
+        List<Bundle> originals = item.getBundles("ORIGINAL");
+        authorizeService.authorizeAction(context, originals.isEmpty() ? item : originals.get(0), Constants.ADD);
 
         DnsResolver dnsResolver = new InternalAddressBlockingDnsResolver(SystemDefaultDnsResolver.INSTANCE,
                 DSpaceServicesFactory.getInstance().getConfigurationService().getArrayProperty(ALLOWED_INTERNAL_HOSTS));
@@ -194,10 +206,13 @@ public class FileDownloader extends DSpaceRunnable<FileDownloaderConfiguration> 
                 .setConnectionRequestTimeout(connectTimeout)
                 .setSocketTimeout(configurationService.getIntProperty(READ_TIMEOUT, DEFAULT_READ_TIMEOUT_MS))
                 .build();
+        // other ports often belong to internal services (Solr, Tomcat), also on a public address
+        Set<Integer> allowedPorts = allowedPorts(configurationService.getArrayProperty(ALLOWED_PORTS,
+                DEFAULT_ALLOWED_PORTS));
         // no proxy: a proxy resolves the host itself, so the address check would not apply
         try (CloseableHttpClient client = buildClient(DSpaceHttpClientFactory.getInstance().builder(false)
                 .setDefaultRequestConfig(timeouts), dnsResolver);
-             CloseableHttpResponse response = download(client, uri)) {
+             CloseableHttpResponse response = download(client, uri, allowedPorts)) {
             int status = response.getStatusLine().getStatusCode();
             if (status >= 300) {
                 throw new IllegalArgumentException("The provided URL returned a status code of " + status);
@@ -245,12 +260,13 @@ public class FileDownloader extends DSpaceRunnable<FileDownloaderConfiguration> 
 
     /**
      * GET the URL. Redirects are followed here, not by the client, so that every hop goes through the address
-     * check again. The caller closes the returned response.
+     * and port checks again. The caller closes the returned response.
      */
-    static CloseableHttpResponse download(CloseableHttpClient client, URI target) throws IOException {
+    static CloseableHttpResponse download(CloseableHttpClient client, URI target, Set<Integer> allowedPorts)
+            throws IOException {
         URI current = target;
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
-            CloseableHttpResponse response = get(client, current);
+            CloseableHttpResponse response = get(client, current, allowedPorts);
             if (!REDIRECT_CODES.contains(response.getStatusLine().getStatusCode())) {
                 return response;
             }
@@ -268,18 +284,53 @@ public class FileDownloader extends DSpaceRunnable<FileDownloaderConfiguration> 
         throw new IllegalArgumentException("Too many redirects for " + target);
     }
 
-    private static CloseableHttpResponse get(CloseableHttpClient client, URI target) throws IOException {
+    private static CloseableHttpResponse get(CloseableHttpClient client, URI target, Set<Integer> allowedPorts)
+            throws IOException {
         if (target.getScheme() == null || !SUPPORTED_SCHEMES.contains(target.getScheme().toLowerCase(Locale.ROOT))) {
             throw new IllegalArgumentException("Only http and https URLs are supported: " + target);
         }
         if (StringUtils.isBlank(target.getHost())) {
             throw new IllegalArgumentException("The URL has no host: " + target);
         }
+        // port() is reliable only for a URL with a host: without one, HttpClient reads the port from the raw
+        // authority, so the host check above is what keeps such a URL away from other ports
+        int port = port(target);
+        if (!allowedPorts.contains(port)) {
+            throw new IllegalArgumentException("Downloading from port " + port + " is not allowed: " + target);
+        }
         try {
             return client.execute(new HttpGet(target));
         } catch (InternalAddressException e) {
             throw new IllegalArgumentException("Downloading from an internal address is not allowed: " + target, e);
         }
+    }
+
+    /**
+     * The port of an http or https URL; without a port in the URL, the default port of its scheme.
+     */
+    static int port(URI target) {
+        if (target.getPort() != -1) {
+            return target.getPort();
+        }
+        return "https".equalsIgnoreCase(target.getScheme()) ? 443 : 80;
+    }
+
+    /**
+     * The ports of file-downloader.allowed-ports. Blank entries are skipped, so an empty value allows no port.
+     */
+    static Set<Integer> allowedPorts(String[] values) {
+        Set<Integer> ports = new HashSet<>();
+        for (String value : values) {
+            if (StringUtils.isBlank(value)) {
+                continue;
+            }
+            try {
+                ports.add(Integer.valueOf(value.trim()));
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("Invalid port in " + ALLOWED_PORTS + ": " + value, e);
+            }
+        }
+        return ports;
     }
 
     /**
