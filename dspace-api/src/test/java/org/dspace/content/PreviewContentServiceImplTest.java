@@ -161,10 +161,10 @@ public class PreviewContentServiceImplTest {
 
     @Test
     public void tarFileListsTheEntriesUpToTooLongGlobalHeaders() throws Exception {
-        assertEquals(Set.of("first.bin", "0.bin", "1.bin", "2.bin"), tarEntries(out -> {
+        assertEquals(Set.of("first.bin", "0.bin", "1.bin"), tarEntries(out -> {
             for (int i = 0; i < 5; i++) {
                 TarArchiveEntry header = new TarArchiveEntry("header", TarConstants.LF_PAX_GLOBAL_EXTENDED_HEADER);
-                header.addPaxHeader("key" + i, StringUtils.repeat('a', 20_000));
+                header.addPaxHeader("key" + i, StringUtils.repeat('a', 1500));
                 out.putArchiveEntry(header);
                 writeTarEntry(out, "docs/" + i + ".bin", TarConstants.LF_NORMAL, new byte[0]);
             }
@@ -182,6 +182,14 @@ public class PreviewContentServiceImplTest {
         String map = "100000\n" + StringUtils.repeat("0\n0\n", 100_000);
 
         assertEquals(Set.of("first.bin"), tarEntries(out -> writeSparseFile(out, 1000, map, map.length())));
+        // The size of a folder is only in its header, no content follows
+        assertEquals(Set.of("first.bin"), tarEntries(out -> {
+            TarArchiveEntry directory = new TarArchiveEntry("docs/folder/", TarConstants.LF_DIR);
+            directory.setSize(100 * MB);
+            out.putArchiveEntry(directory);
+            out.closeArchiveEntry();
+            writeSparseFile(out, 1000, map, map.length());
+        }));
     }
 
     @Test

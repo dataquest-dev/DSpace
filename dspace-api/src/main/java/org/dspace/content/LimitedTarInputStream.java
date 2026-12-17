@@ -13,6 +13,7 @@ import java.io.InputStream;
 
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
+import org.apache.commons.compress.utils.IOUtils;
 
 /**
  * Tar stream for listing the entries. It limits the headers, because they are read into memory, and the sparse
@@ -21,8 +22,8 @@ import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
 class LimitedTarInputStream extends TarArchiveInputStream {
 
     private static final int MAX_HEADER_SIZE = 256 * 1024;
-    /** Global headers are kept for the whole archive. */
-    private static final int MAX_GLOBAL_HEADER_SIZE = 64 * 1024;
+    /** Global headers are applied to every entry of the archive. */
+    private static final int MAX_GLOBAL_HEADER_SIZE = 4 * 1024;
     private static final long MAX_SPARSE_SIZE = 1024L * 1024 * 1024;
 
     private final LimitedInputStream source;
@@ -50,7 +51,11 @@ class LimitedTarInputStream extends TarArchiveInputStream {
             sparseSize += current.getRealSize();
             checkLimit(sparseSize, MAX_SPARSE_SIZE);
         }
-        source.allowed = MAX_HEADER_SIZE + (current == null ? 0 : current.getSize());
+        if (current != null) {
+            source.allowed = Long.MAX_VALUE;
+            IOUtils.skip(this, Long.MAX_VALUE);
+        }
+        source.allowed = MAX_HEADER_SIZE;
         return getNextEntry();
     }
 
