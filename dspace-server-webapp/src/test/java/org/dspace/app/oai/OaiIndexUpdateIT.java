@@ -234,6 +234,25 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
     }
 
     @Test
+    public void mappedItemIsAlsoInTheOtherCollection() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Collection other = CollectionBuilder.createCollection(context, parentCommunity).withName("Other").build();
+        context.restoreAuthSystemState();
+        String mappedCollections = "/api/core/items/" + item.getID() + "/mappedCollections";
+        String otherSet = "col_" + other.getHandle().replace("/", "_");
+
+        getClient(adminToken).perform(post(mappedCollections)
+                        .contentType(parseMediaType(TEXT_URI_LIST_VALUE))
+                        .content("https://localhost:8080/spring-rest/api/core/collections/" + other.getID()))
+                .andExpect(status().isNoContent());
+        assertThat(listRecords(), containsString(otherSet));
+
+        getClient(adminToken).perform(delete(mappedCollections + "/" + other.getID()))
+                .andExpect(status().isNoContent());
+        assertThat(listRecords(), not(containsString(otherSet)));
+    }
+
+    @Test
     public void itemThatCannotBeIndexedIsNotListed() throws Exception {
         AuthorizeService brokenService = mock(AuthorizeService.class);
         when(brokenService.authorizeActionBoolean(any(), any(), anyInt(), anyBoolean())).thenThrow(new SQLException());

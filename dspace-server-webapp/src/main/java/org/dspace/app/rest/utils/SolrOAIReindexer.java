@@ -334,7 +334,7 @@ public class SolrOAIReindexer {
                 // The new document depends on the old one, so delete the old one only after that
                 solrInput = index(item);
             } finally {
-                // Also when the indexing fails, because the old document could show an item that is not public any more
+                // Also when the indexing fails, so that no outdated document stays in the index
                 deleteItemByQuery(item);
             }
             SolrClient server = solrServerResolver.getServer();
