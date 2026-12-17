@@ -321,11 +321,11 @@ public class FileDownloaderTest {
     }
 
     /**
-     * A URL whose host java.net.URI cannot parse has no port either, while HttpClient would still read the port
-     * from the raw authority. Such a URL must be refused before the port check.
+     * A URL whose host java.net.URI cannot parse has no port either, so the port check sees 80, while HttpClient
+     * would read 8983 from the raw authority. Such a URL must be refused by the host check.
      */
     @Test
-    public void testUrlWithoutParsedHostIsRefusedBeforeThePortCheck() throws Exception {
+    public void testUrlWithoutParsedHostIsRefused() throws Exception {
         try (CloseableHttpClient client = newClient(HttpClients.custom(), allowTestHost())) {
             IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> FileDownloader.download(client, URI.create("http://files_x.example:8983/x"), Set.of(80, 443)));

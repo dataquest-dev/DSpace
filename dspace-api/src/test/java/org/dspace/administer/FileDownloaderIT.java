@@ -30,6 +30,7 @@ import org.dspace.builder.BundleBuilder;
 import org.dspace.builder.CollectionBuilder;
 import org.dspace.builder.CommunityBuilder;
 import org.dspace.builder.ItemBuilder;
+import org.dspace.builder.ResourcePolicyBuilder;
 import org.dspace.builder.WorkspaceItemBuilder;
 import org.dspace.content.Bitstream;
 import org.dspace.content.Collection;
@@ -38,6 +39,7 @@ import org.dspace.content.Item;
 import org.dspace.content.WorkspaceItem;
 import org.dspace.content.factory.ContentServiceFactory;
 import org.dspace.content.service.BitstreamService;
+import org.dspace.core.Constants;
 import org.dspace.services.ConfigurationService;
 import org.dspace.services.factory.DSpaceServicesFactory;
 import org.junit.After;
@@ -394,11 +396,17 @@ public class FileDownloaderIT extends AbstractIntegrationTestWithDatabase {
         mockServerRule.getClient().verify(request().withPath("/test"), VerificationTimes.never());
     }
 
-    /** The same when the item already has an ORIGINAL bundle, which is where the file would be added. */
+    /**
+     * When the item already has an ORIGINAL bundle, the file goes into that bundle, so the permission is checked
+     * there: ADD on the item alone is not enough, and the URL is not requested.
+     */
     @Test
     public void testNoPermissionToAddToExistingBundleIsRefusedBeforeTheRequest() throws Exception {
         context.turnOffAuthorisationSystem();
         BundleBuilder.createBundle(context, item).withName("ORIGINAL").build();
+        // after the bundle exists, so the bundle does not inherit it
+        ResourcePolicyBuilder.createResourcePolicy(context, eperson, null)
+                .withDspaceObject(item).withAction(Constants.ADD).build();
         context.restoreAuthSystemState();
         context.setCurrentUser(eperson);
         String[] args = new String[] {"file-downloader", "-i", item.getID().toString(),

@@ -292,9 +292,11 @@ public class FileDownloader extends DSpaceRunnable<FileDownloaderConfiguration> 
         if (StringUtils.isBlank(target.getHost())) {
             throw new IllegalArgumentException("The URL has no host: " + target);
         }
-        // only after the host check: for a URL without a host, HttpClient reads the port from the raw authority
-        if (!allowedPorts.contains(port(target))) {
-            throw new IllegalArgumentException("Downloading from port " + port(target) + " is not allowed: " + target);
+        // port() is reliable only for a URL with a host: without one, HttpClient reads the port from the raw
+        // authority, so the host check above is what keeps such a URL away from other ports
+        int port = port(target);
+        if (!allowedPorts.contains(port)) {
+            throw new IllegalArgumentException("Downloading from port " + port + " is not allowed: " + target);
         }
         try {
             return client.execute(new HttpGet(target));
