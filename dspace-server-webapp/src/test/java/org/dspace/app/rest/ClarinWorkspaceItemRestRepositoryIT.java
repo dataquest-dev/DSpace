@@ -12,11 +12,20 @@ import static org.dspace.content.InstallItemServiceImpl.SET_OWNING_COLLECTION_EV
 import static org.dspace.content.clarin.ClarinLicense.Confirmation;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.hasProperty;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -50,6 +59,8 @@ import org.dspace.app.rest.model.patch.ReplaceOperation;
 import org.dspace.app.rest.submit.step.validation.MetadataValidation;
 import org.dspace.app.rest.test.AbstractControllerIntegrationTest;
 import org.dspace.app.util.DCInput;
+import org.dspace.app.util.DCInputSet;
+import org.dspace.app.util.DCInputsReader;
 import org.dspace.app.util.SubmissionConfigReader;
 import org.dspace.authorize.AuthorizeException;
 import org.dspace.builder.ClarinLicenseBuilder;
@@ -442,21 +453,52 @@ public class ClarinWorkspaceItemRestRepositoryIT extends AbstractControllerInteg
         itemService.addMetadata(context, witem.getItem(), "local", "contact", "person", null, "Jana;Test;not-an-email");
         context.restoreAuthSystemState();
 
-        MetadataValidation validation = DSpaceServicesFactory.getInstance().getServiceManager()
-                .getServicesByType(MetadataValidation.class).get(0);
-        DCInput contactPerson = Arrays.stream(validation.getInputReader()
-                        .getInputsByFormName("traditionalpageone").getFields())
-                .flatMap(Arrays::stream)
-                .filter(input -> "local.contact.person".equals(input.getFieldName())).findFirst().orElseThrow();
-        contactPerson.getComplexDefinition().getInputs().get("affiliation").put("required", "true");
+        MetadataValidation validation = metadataValidation();
+        contactPerson(validation).getComplexDefinition().getInputs().get("affiliation").put("required", "true");
 
-        List<String> errors = validation.validate(null, witem,
-                        new SubmissionConfigReader().getStepConfig("traditionalpageone")).stream()
-                .map(error -> error.getMessage() + " " + error.getPaths()).collect(Collectors.toList());
-
-        assertThat(errors, hasItems(
+        assertThat(validate(validation, witem), hasItems(
                 "error.validation.required [/sections/traditionalpageone/local.contact.person]",
                 "error.validation.regex [/sections/traditionalpageone/local.contact.person/0]"));
+    }
+
+    @Test
+    public void complexFieldRemovedByTheTypeIsNotValidated() throws Exception {
+        WorkspaceItem witem = this.createSimpleWorkspaceItem();
+        context.turnOffAuthorisationSystem();
+        itemService.addMetadata(context, witem.getItem(), "local", "contact", "person", null, "Jana;Test;not-an-email");
+        context.restoreAuthSystemState();
+        List<MetadataValue> values = itemService.getMetadataByMetadataString(witem.getItem(), "local.contact.person");
+
+        MetadataValidation validation = metadataValidation();
+        ItemService items = mock(ItemService.class);
+        when(items.getMetadataByMetadataString(witem.getItem(), "local.contact.person")).thenReturn(values);
+        validation.setItemService(items);
+        DCInput contactPerson = spy(contactPerson(validation));
+        doReturn(false).when(contactPerson).isAllowedFor(anyList());
+        DCInputSet inputs = mock(DCInputSet.class);
+        when(inputs.getFields()).thenReturn(new DCInput[][] {{contactPerson}});
+        DCInputsReader reader = mock(DCInputsReader.class);
+        when(reader.getInputsByFormName("traditionalpageone")).thenReturn(inputs);
+        validation.setInputReader(reader);
+
+        assertThat(validate(validation, witem), empty());
+        verify(items).removeMetadataValues(any(), eq(witem.getItem()), eq(values));
+    }
+
+    private MetadataValidation metadataValidation() {
+        return DSpaceServicesFactory.getInstance().getServiceManager()
+                .getServicesByType(MetadataValidation.class).get(0);
+    }
+
+    private DCInput contactPerson(MetadataValidation validation) throws Exception {
+        return Arrays.stream(validation.getInputReader().getInputsByFormName("traditionalpageone").getFields())
+                .flatMap(Arrays::stream)
+                .filter(input -> "local.contact.person".equals(input.getFieldName())).findFirst().orElseThrow();
+    }
+
+    private List<String> validate(MetadataValidation validation, WorkspaceItem witem) throws Exception {
+        return validation.validate(null, witem, new SubmissionConfigReader().getStepConfig("traditionalpageone"))
+                .stream().map(error -> error.getMessage() + " " + error.getPaths()).collect(Collectors.toList());
     }
 
     @Test

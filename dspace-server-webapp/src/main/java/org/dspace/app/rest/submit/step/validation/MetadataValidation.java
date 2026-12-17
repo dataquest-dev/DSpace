@@ -168,7 +168,9 @@ public class MetadataValidation extends AbstractValidation {
                                     "name");
                         }
                     }
-                    validateMetadataValues(mdv, input, config, isAuthorityControlled, fieldKey, errors);
+                    if (!valuesRemoved) {
+                        validateMetadataValues(mdv, input, config, isAuthorityControlled, fieldKey, errors);
+                    }
                     if (((input.isRequired() && mdv.size() == 0) && input.isVisible(DCInput.SUBMISSION_SCOPE)
                             && !valuesRemoved)
                             || !isValidComplexDefinitionMetadata(input, mdv)) {
