@@ -7,6 +7,7 @@
  */
 package org.dspace.app.util;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
@@ -14,6 +15,9 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 import org.dspace.app.util.XMLUtils.PathRestrictedEntityResolver;
@@ -64,6 +68,27 @@ public class XMLUtils_PathRestrictedEntityResolverTest {
         InputSource result = resolver.resolveEntity(null, systemId);
         // resolved successfully!
         assertNotNull(result);
+    }
+
+    @Test
+    public void plainFilePath_withHash_isResolved() throws Exception {
+        assertRawPathResolves("schema#2.dtd");
+    }
+
+    @Test
+    public void plainFilePath_withPercentEncoding_isResolved() throws Exception {
+        assertRawPathResolves("a%20b.dtd");
+    }
+
+    private void assertRawPathResolves(String filename) throws IOException, SAXException {
+        byte[] content = "<!ELEMENT item EMPTY>".getBytes(StandardCharsets.UTF_8);
+        Path file = Files.write(allowedDir.resolve(filename), content);
+        PathRestrictedEntityResolver resolver = new PathRestrictedEntityResolver(allowedDir.toString());
+
+        InputSource result = resolver.resolveEntity(null, file.toAbsolutePath().toString());
+        try (InputStream stream = result.getByteStream()) {
+            assertArrayEquals(content, stream.readAllBytes());
+        }
     }
 
     @Test
