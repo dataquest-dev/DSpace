@@ -393,6 +393,17 @@ rest.cors.allowed-origins = https://repo.example.org
 Nginx then proxies `/repository/` and `/repository/server/`, and the health-check URL becomes
 `http://127.0.0.1:8085/repository/server/api`.
 
+The two CMDI rewrites from step 3 become:
+
+```nginx
+if ($arg_format ~* "cmdi") {
+    rewrite ^/repository/handle/(.*)$ /repository/server/cmdi/oai-metadata?metadataPrefix=cmdi&handle=$1? last;
+}
+if ($http_accept = "application/x-cmdi+xml") {
+    rewrite ^/repository/handle/(.*)$ /repository/server/cmdi/oai-metadata?metadataPrefix=cmdi&handle=$1? last;
+}
+```
+
 ## What changed against v7
 
 - No Tomcat. The backend runs as `java -jar /dspace/webapps/server-boot.jar`, so the Tomcat symlink for
