@@ -199,36 +199,28 @@ public class OREIngestionCrosswalkTest extends AbstractIntegrationTestWithDataba
         ConfigurationService configurationService = DSpaceServicesFactory.getInstance().getConfigurationService();
         String allowPrivate = "oai.harvester.ore.file.allowPrivateAddresses";
         String forbiddenHosts = "oai.harvester.ore.file.forbiddenHostUrls";
-        String previousAllowPrivate = configurationService.getProperty(allowPrivate);
-        String[] previousForbiddenHosts = configurationService.getArrayProperty(forbiddenHosts);
-        try {
-            configurationService.setProperty(allowPrivate, null);
-            configurationService.setProperty(forbiddenHosts, null);
-            OREIngestionCrosswalk defaults = new OREIngestionCrosswalk();
-            for (String host : List.of("10.0.0.1", "172.16.0.1", "192.168.1.1", "[fc00::1]", "[fd12::1]",
-                                       "100.64.0.1", "224.0.0.1", "[ff02::1]")) {
-                assertFalse(host + " should be forbidden", defaults.validResourceUri("http://" + host + "/"));
-            }
-            for (String host : List.of("100.63.255.255", "100.128.0.1", "192.0.2.10")) {
-                assertTrue(host + " should be allowed", defaults.validResourceUri("http://" + host + "/"));
-            }
-
-            configurationService.setProperty(allowPrivate, true);
-            OREIngestionCrosswalk privateAllowed = new OREIngestionCrosswalk();
-            assertTrue(privateAllowed.validResourceUri("http://10.0.0.1/"));
-            assertTrue(privateAllowed.validResourceUri("http://[fd12::1]/"));
-            assertTrue(privateAllowed.validResourceUri("http://100.64.0.1/"));
-            assertFalse(privateAllowed.validResourceUri("http://224.0.0.1/"));
-            assertFalse(privateAllowed.validResourceUri("http://[fd00:ec2::254]/"));
-
-            configurationService.setProperty(forbiddenHosts, "10.9.9.9");
-            OREIngestionCrosswalk customList = new OREIngestionCrosswalk();
-            assertFalse(customList.validResourceUri("http://10.9.9.9/"));
-        } finally {
-            configurationService.setProperty(allowPrivate, previousAllowPrivate);
-            configurationService.setProperty(forbiddenHosts,
-                    previousForbiddenHosts.length == 0 ? null : previousForbiddenHosts);
+        configurationService.setProperty(allowPrivate, null);
+        configurationService.setProperty(forbiddenHosts, null);
+        OREIngestionCrosswalk defaults = new OREIngestionCrosswalk();
+        for (String host : List.of("10.0.0.1", "172.16.0.1", "192.168.1.1", "[fc00::1]", "[fd12::1]",
+                                   "100.64.0.1", "224.0.0.1", "[ff02::1]")) {
+            assertFalse(host + " should be forbidden", defaults.validResourceUri("http://" + host + "/"));
         }
+        for (String host : List.of("100.63.255.255", "100.128.0.1", "192.0.2.10")) {
+            assertTrue(host + " should be allowed", defaults.validResourceUri("http://" + host + "/"));
+        }
+
+        configurationService.setProperty(allowPrivate, true);
+        OREIngestionCrosswalk privateAllowed = new OREIngestionCrosswalk();
+        assertTrue(privateAllowed.validResourceUri("http://10.0.0.1/"));
+        assertTrue(privateAllowed.validResourceUri("http://[fd12::1]/"));
+        assertTrue(privateAllowed.validResourceUri("http://100.64.0.1/"));
+        assertFalse(privateAllowed.validResourceUri("http://224.0.0.1/"));
+        assertFalse(privateAllowed.validResourceUri("http://[fd00:ec2::254]/"));
+
+        configurationService.setProperty(forbiddenHosts, "10.9.9.9");
+        OREIngestionCrosswalk customList = new OREIngestionCrosswalk();
+        assertFalse(customList.validResourceUri("http://10.9.9.9/"));
     }
 
     @Test
@@ -290,20 +282,13 @@ public class OREIngestionCrosswalkTest extends AbstractIntegrationTestWithDataba
         ConfigurationService configurationService = DSpaceServicesFactory.getInstance().getConfigurationService();
         String connectTimeout = "oai.harvester.ore.connect-timeout";
         String readTimeout = "oai.harvester.ore.read-timeout";
-        String previousConnect = configurationService.getProperty(connectTimeout);
-        String previousRead = configurationService.getProperty(readTimeout);
-        try {
-            configurationService.setProperty(connectTimeout, null);
-            configurationService.setProperty(readTimeout, null);
-            assertHttpClientTimeouts(10000, 60000);
+        configurationService.setProperty(connectTimeout, null);
+        configurationService.setProperty(readTimeout, null);
+        assertHttpClientTimeouts(10000, 60000);
 
-            configurationService.setProperty(connectTimeout, 1234);
-            configurationService.setProperty(readTimeout, 5678);
-            assertHttpClientTimeouts(1234, 5678);
-        } finally {
-            configurationService.setProperty(connectTimeout, previousConnect);
-            configurationService.setProperty(readTimeout, previousRead);
-        }
+        configurationService.setProperty(connectTimeout, 1234);
+        configurationService.setProperty(readTimeout, 5678);
+        assertHttpClientTimeouts(1234, 5678);
     }
 
     private void assertHttpClientTimeouts(int connectTimeout, int readTimeout) throws Exception {

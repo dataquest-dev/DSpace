@@ -160,7 +160,6 @@ public class FileDownloaderIT extends AbstractIntegrationTestWithDatabase {
     @After
     public void resetAllowedInternalHosts() {
         configurationService.setProperty(ALLOWED_INTERNAL_HOSTS, null);
-        configurationService.setProperty(CONNECT_TIMEOUT, null);
         configurationService.setProperty(READ_TIMEOUT, null);
     }
 
