@@ -354,9 +354,10 @@ public class XMLUtils {
             } catch (Exception e) {
                 throw new SAXException("Invalid path: " + systemId, e);
             }
-            if (!resolvedPath.isAbsolute()) {
+            if (scheme == null && resolvedPath.getRoot() == null) {
                 throw new SAXException("Invalid path: " + systemId);
             }
+            resolvedPath = resolvedPath.toAbsolutePath();
 
             boolean isAllowed = false;
             for (String basePath : allowedBasePaths) {
