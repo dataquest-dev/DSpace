@@ -17,6 +17,7 @@ import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -452,7 +453,9 @@ public class ItemExportServiceImpl implements ItemExportService {
                             }
                             isDone = true;
                         } else {
-                            myName = myPrefix + "_" + oldName;
+                            Path name = Path.of(oldName);
+                            Path normalized = name.normalize();
+                            myName = myPrefix + "_" + (name.equals(normalized) ? oldName : normalized.toString());
                             // keep appending numbers to the filename until unique
                             myPrefix++;
                         }
