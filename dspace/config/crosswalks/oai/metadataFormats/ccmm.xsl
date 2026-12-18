@@ -2280,7 +2280,8 @@
                 <ccmm:iri>https://www.isbn-international.org/</ccmm:iri>
                 <ccmm:label xml:lang="en">ISBN</ccmm:label>
             </xsl:when>
-            <xsl:when test="contains(., 'doi.org/') or starts-with(normalize-space(.), 'doi:')
+            <xsl:when test="(contains(., 'doi.org/') and not(starts-with(normalize-space(.), '10.')))
+                            or starts-with(normalize-space(.), 'doi:')
                             or matches(normalize-space(.), $BARE_DOI_PATTERN)">
                 <ccmm:iri>https://doi.org/</ccmm:iri>
                 <ccmm:label xml:lang="en">DOI</ccmm:label>
