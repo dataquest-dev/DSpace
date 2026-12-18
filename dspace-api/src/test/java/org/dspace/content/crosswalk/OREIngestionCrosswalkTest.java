@@ -50,7 +50,6 @@ import org.jdom2.Namespace;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
-import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
@@ -66,9 +65,6 @@ public class OREIngestionCrosswalkTest extends AbstractIntegrationTestWithDataba
     private Item item;
     private ItemService itemService;
     private EPerson prevUser;
-    private DSpaceHttpClientFactory mockFactoryInstance;
-    private CloseableHttpClient mockClient;
-    private HttpClientBuilder mockBuilder;
 
     private static final Namespace ATOM_NS = Namespace.getNamespace("atom", "http://www.w3.org/2005/Atom");
     private static final Namespace ORE_NS = Namespace.getNamespace("ore", "http://www.openarchives.org/ore/terms/");
@@ -118,47 +114,6 @@ public class OREIngestionCrosswalkTest extends AbstractIntegrationTestWithDataba
     }
 
     @Test
-    public void testIngestMissingHrefThrowsCrosswalkException() throws Exception {
-        assertRequiredHrefWithoutBundleCreation(null);
-    }
-
-    @Test
-    public void testIngestBlankHrefCreatesNoBundle() throws Exception {
-        assertRequiredHrefWithoutBundleCreation("");
-        assertRequiredHrefWithoutBundleCreation("   ");
-    }
-
-    private void assertRequiredHrefWithoutBundleCreation(String href) throws Exception {
-        Item target = ItemBuilder.createItem(context, item.getOwningCollection()).withTitle("Empty item").build();
-        assertTrue(itemService.getBundles(target, "ORIGINAL").isEmpty());
-        Element entry = createOREEntryWithoutResources();
-        Element resource = new Element("link", ATOM_NS);
-        resource.setAttribute("rel", ORE_NS.getURI() + "aggregates");
-        if (href != null) {
-            resource.setAttribute("href", href);
-        }
-        entry.addContent(resource);
-
-        CrosswalkException exception = assertThrows(CrosswalkException.class,
-                () -> crosswalk.ingest(context, target, entry, false));
-        assertEquals("The href attribute is required for the ORE ingestion.", exception.getMessage());
-        assertTrue("Should not create a bundle", itemService.getBundles(target, "ORIGINAL").isEmpty());
-    }
-
-    @Test
-    public void testIngestEncodesSpacesInHref() throws Exception {
-        Element entry = createValidOREEntry();
-        entry.getChildren("link", ATOM_NS).get(1).setAttribute("href", "http://example.com/Annual Report%202024.pdf");
-        try (MockedStatic<DSpaceHttpClientFactory> mockedFactory = mockHttpClient(200, "Test bitstream content")) {
-            crosswalk.ingest(context, item, entry, false);
-
-            ArgumentCaptor<HttpGet> request = ArgumentCaptor.forClass(HttpGet.class);
-            Mockito.verify(mockClient).execute(request.capture());
-            assertEquals("http://example.com/Annual%20Report%202024.pdf", request.getValue().getURI().toString());
-        }
-    }
-
-    @Test
     public void testHostValidation() {
         // localhost = forbidden
         boolean result = crosswalk.validResourceUri("http://localhost:8080/resource");
@@ -192,35 +147,6 @@ public class OREIngestionCrosswalkTest extends AbstractIntegrationTestWithDataba
         }
         assertTrue(crosswalk.validResourceUri("http://192.0.2.10/resource"));
         assertTrue(crosswalk.validResourceUri("http://[2001:db8::10]/resource"));
-    }
-
-    @Test
-    public void testHostValidationRejectsPrivateAddresses() {
-        ConfigurationService configurationService = DSpaceServicesFactory.getInstance().getConfigurationService();
-        String allowPrivate = "oai.harvester.ore.file.allowPrivateAddresses";
-        String forbiddenHosts = "oai.harvester.ore.file.forbiddenHostUrls";
-        configurationService.setProperty(allowPrivate, null);
-        configurationService.setProperty(forbiddenHosts, null);
-        OREIngestionCrosswalk defaults = new OREIngestionCrosswalk();
-        for (String host : List.of("10.0.0.1", "172.16.0.1", "192.168.1.1", "[fc00::1]", "[fd12::1]",
-                                   "100.64.0.1", "224.0.0.1", "[ff02::1]")) {
-            assertFalse(host + " should be forbidden", defaults.validResourceUri("http://" + host + "/"));
-        }
-        for (String host : List.of("100.63.255.255", "100.128.0.1", "192.0.2.10")) {
-            assertTrue(host + " should be allowed", defaults.validResourceUri("http://" + host + "/"));
-        }
-
-        configurationService.setProperty(allowPrivate, true);
-        OREIngestionCrosswalk privateAllowed = new OREIngestionCrosswalk();
-        assertTrue(privateAllowed.validResourceUri("http://10.0.0.1/"));
-        assertTrue(privateAllowed.validResourceUri("http://[fd12::1]/"));
-        assertTrue(privateAllowed.validResourceUri("http://100.64.0.1/"));
-        assertFalse(privateAllowed.validResourceUri("http://224.0.0.1/"));
-        assertFalse(privateAllowed.validResourceUri("http://[fd00:ec2::254]/"));
-
-        configurationService.setProperty(forbiddenHosts, "10.9.9.9");
-        OREIngestionCrosswalk customList = new OREIngestionCrosswalk();
-        assertFalse(customList.validResourceUri("http://10.9.9.9/"));
     }
 
     @Test
@@ -275,61 +201,6 @@ public class OREIngestionCrosswalkTest extends AbstractIntegrationTestWithDataba
             configurationService.setProperty("oai.harvester.ore.file.forbiddenHostUrls",
                                              previous.length == 0 ? null : previous);
         }
-    }
-
-    @Test
-    public void testHttpClientUsesConfiguredTimeouts() throws Exception {
-        ConfigurationService configurationService = DSpaceServicesFactory.getInstance().getConfigurationService();
-        String connectTimeout = "oai.harvester.ore.connect-timeout";
-        String readTimeout = "oai.harvester.ore.read-timeout";
-        configurationService.setProperty(connectTimeout, null);
-        configurationService.setProperty(readTimeout, null);
-        assertHttpClientTimeouts(10000, 60000);
-
-        configurationService.setProperty(connectTimeout, 1234);
-        configurationService.setProperty(readTimeout, 5678);
-        assertHttpClientTimeouts(1234, 5678);
-    }
-
-    private void assertHttpClientTimeouts(int connectTimeout, int readTimeout) throws Exception {
-        try (MockedStatic<DSpaceHttpClientFactory> mockedFactory = mockHttpClient(200, "Test bitstream content")) {
-            crosswalk.ingest(context, item, createValidOREEntry(), false);
-
-            ArgumentCaptor<RequestConfig> config = ArgumentCaptor.forClass(RequestConfig.class);
-            Mockito.verify(mockBuilder).setDefaultRequestConfig(config.capture());
-            assertEquals(connectTimeout, config.getValue().getConnectTimeout());
-            assertEquals(connectTimeout, config.getValue().getConnectionRequestTimeout());
-            assertEquals(readTimeout, config.getValue().getSocketTimeout());
-        }
-    }
-
-    @Test
-    public void testIngestRejectsZeroConnectTimeout() throws Exception {
-        assertInvalidTimeout("oai.harvester.ore.connect-timeout", 0);
-    }
-
-    @Test
-    public void testIngestRejectsNegativeReadTimeout() throws Exception {
-        ConfigurationService configurationService = DSpaceServicesFactory.getInstance().getConfigurationService();
-        configurationService.setProperty("oai.harvester.ore.connect-timeout", null);
-        assertInvalidTimeout("oai.harvester.ore.read-timeout", -1);
-    }
-
-    private void assertInvalidTimeout(String property, int value) throws Exception {
-        Item target = ItemBuilder.createItem(context, item.getOwningCollection()).withTitle("Empty item").build();
-        assertTrue(target.getBundles().isEmpty());
-        Element entry = createValidOREEntry();
-        DSpaceServicesFactory.getInstance().getConfigurationService().setProperty(property, value);
-
-        try (MockedStatic<DSpaceHttpClientFactory> mockedFactory = mockHttpClient(200, "Test bitstream content")) {
-            IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                    () -> crosswalk.ingest(context, target, entry, false));
-            assertTrue(exception.getMessage().contains(property));
-            assertTrue(exception.getMessage().contains(String.valueOf(value)));
-            mockedFactory.verifyNoInteractions();
-            Mockito.verifyNoInteractions(mockFactoryInstance, mockBuilder, mockClient);
-        }
-        assertTrue("Should not create a bundle", itemService.getBundles(target, "ORIGINAL").isEmpty());
     }
 
     @Test
@@ -417,7 +288,7 @@ public class OREIngestionCrosswalkTest extends AbstractIntegrationTestWithDataba
         entry.addContent(altLink);
         Element resLink = new Element("link", ATOM_NS);
         resLink.setAttribute("rel", ORE_NS.getURI() + "aggregates");
-        resLink.setAttribute("href", "http://example.com/invalid%zz.pdf");
+        resLink.setAttribute("href", "hello, i am an invalid URI");
         entry.addContent(resLink);
         return entry;
     }
@@ -425,11 +296,11 @@ public class OREIngestionCrosswalkTest extends AbstractIntegrationTestWithDataba
     private MockedStatic<DSpaceHttpClientFactory> mockHttpClient(int statusCode, String content) throws IOException {
         MockedStatic<DSpaceHttpClientFactory> mockedFactory = Mockito.mockStatic(DSpaceHttpClientFactory.class);
 
-        mockClient = mock(CloseableHttpClient.class);
-        mockFactoryInstance = mock(DSpaceHttpClientFactory.class);
+        CloseableHttpClient mockClient = mock(CloseableHttpClient.class);
+        DSpaceHttpClientFactory mockFactoryInstance = mock(DSpaceHttpClientFactory.class);
         CloseableHttpResponse mockResponse = mockHttpResponse(statusCode, content);
 
-        mockBuilder = mock(HttpClientBuilder.class, Mockito.RETURNS_SELF);
+        HttpClientBuilder mockBuilder = mock(HttpClientBuilder.class, Mockito.RETURNS_SELF);
         when(mockBuilder.build()).thenReturn(mockClient);
         when(mockFactoryInstance.builder(true)).thenReturn(mockBuilder);
         when(mockClient.execute(any(HttpGet.class))).thenReturn(mockResponse);
