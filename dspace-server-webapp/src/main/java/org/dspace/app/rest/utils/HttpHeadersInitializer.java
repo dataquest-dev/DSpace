@@ -15,8 +15,10 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.Objects;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -294,7 +296,7 @@ public class HttpHeadersInitializer {
         if (ANY_ETAG.equals(matchHeader.trim())) {
             return true;
         }
-        for (String value : matchHeader.split(",(?=(?:[^\"]*\"[^\"]*\")*+[^\"]*$)")) {
+        for (String value : splitEntityTags(matchHeader)) {
             String entityTag = value.trim();
             if (entityTag.startsWith(WEAK_ETAG_PREFIX)) {
                 if (!weakAllowed) {
@@ -307,6 +309,24 @@ public class HttpHeadersInitializer {
             }
         }
         return false;
+    }
+
+    /** Split at unquoted commas, scanning from the right to preserve handling of unmatched quotes. */
+    private static Deque<String> splitEntityTags(String header) {
+        Deque<String> tags = new ArrayDeque<>();
+        int end = header.length();
+        boolean inQuotes = false;
+        for (int i = end - 1; i >= 0; i--) {
+            char c = header.charAt(i);
+            if (c == '"') {
+                inQuotes = !inQuotes;
+            } else if (c == ',' && !inQuotes) {
+                tags.addFirst(header.substring(i + 1, end));
+                end = i;
+            }
+        }
+        tags.addFirst(header.substring(0, end));
+        return tags;
     }
 
     /**

@@ -177,7 +177,7 @@ public class ClarinUserMetadataRestController {
         checkForRequiredInfoKeys(clarinUserMetadataRestArray, requiredInfoKeys);
         List<ClarinUserMetadataRest> firstFileMetadata = null;
 
-        for (var entry : keysByMapping.entrySet()) {
+        for (Map.Entry<ClarinLicenseResourceMapping, Set<String>> entry : keysByMapping.entrySet()) {
             ClarinLicenseResourceMapping clarinLicenseResourceMapping = entry.getKey();
             List<ClarinUserMetadataRest> clarinUserMetadataRestList = getFilteredUserMetadataForClarinLicense(
                     clarinUserMetadataRestArray, entry.getValue());
