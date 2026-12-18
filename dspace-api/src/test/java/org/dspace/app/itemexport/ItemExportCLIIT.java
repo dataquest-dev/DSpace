@@ -7,16 +7,20 @@
  */
 package org.dspace.app.itemexport;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.stream.Collectors;
 
 import org.apache.commons.codec.CharEncoding;
@@ -184,6 +188,38 @@ public class ItemExportCLIIT extends AbstractIntegrationTestWithDatabase {
         perfomExportScript(args);
 
         checkDir();
+    }
+
+    @Test
+    public void exportItemWithBitstreamsNamedLikeControlFiles() throws Exception {
+        byte[] collectionsBytes = "collections bitstream".getBytes(StandardCharsets.UTF_8);
+        byte[] handleBytes = "handle bitstream".getBytes(StandardCharsets.UTF_8);
+        Item item;
+        context.turnOffAuthorisationSystem();
+        try {
+            item = ItemBuilder.createItem(context, collection).withTitle(title).build();
+            BitstreamBuilder.createBitstream(context, item, new ByteArrayInputStream(collectionsBytes))
+                    .withName("collections").withMimeType("text/plain").build();
+            BitstreamBuilder.createBitstream(context, item, new ByteArrayInputStream(handleBytes))
+                    .withName("handle").withMimeType("text/plain").build();
+        } finally {
+            context.restoreAuthSystemState();
+        }
+
+        perfomExportScript(new String[] { "export", "-t", "ITEM", "-i", item.getHandle(),
+                "-d", tempDir.toString(), "-n", "1" });
+        Path itemDir = tempDir.resolve("1");
+        assertEquals(List.of(collection.getHandle()), Files.readAllLines(itemDir.resolve("collections")));
+        assertEquals(List.of(item.getHandle()), Files.readAllLines(itemDir.resolve("handle")));
+        assertArrayEquals(collectionsBytes, Files.readAllBytes(itemDir.resolve("1_collections")));
+        assertArrayEquals(handleBytes, Files.readAllBytes(itemDir.resolve("1_handle")));
+        List<String> contents = Files.readAllLines(itemDir.resolve("contents"));
+        assertTrue(contents.stream().anyMatch(line -> line.startsWith("1_collections\t")));
+        assertTrue(contents.stream().anyMatch(line -> line.startsWith("1_handle\t")));
+
+        perfomExportScript(new String[] { "export", "-t", "ITEM", "-i", item.getHandle(),
+                "-d", tempDir.toString(), "-n", "2", "-m" });
+        assertArrayEquals(handleBytes, Files.readAllBytes(tempDir.resolve("2/handle")));
     }
 
     @Test
