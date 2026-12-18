@@ -11,6 +11,8 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.net.URI;
+import java.net.URISyntaxException;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -342,6 +344,24 @@ public class XMLUtils {
 
             String scheme = fileUri.getScheme();
 
+            Path literalPath = null;
+            if (scheme == null) {
+                try {
+                    literalPath = Paths.get(systemId);
+                } catch (InvalidPathException e) {
+                    // A URI path such as /C:/schemas/example.dtd is not a native Windows path.
+                }
+            }
+
+            if (scheme == null && (literalPath == null || literalPath.getRoot() == null)) {
+                try {
+                    fileUri = new URI("file", fileUri.getSchemeSpecificPart(), fileUri.getFragment());
+                    scheme = fileUri.getScheme();
+                } catch (URISyntaxException e) {
+                    throw new SAXException("Cannot convert to absolute file URI:" + systemId, e);
+                }
+            }
+
             // Only allow for "file" scheme
             if (scheme != null && !"file".equalsIgnoreCase(scheme)) {
                 throw new SAXException("External resources not allowed: " + systemId +
@@ -350,14 +370,10 @@ public class XMLUtils {
 
             Path resolvedPath;
             try {
-                resolvedPath = (scheme == null ? Paths.get(systemId) : Paths.get(fileUri).toAbsolutePath()).normalize();
+                resolvedPath = (scheme == null ? literalPath : Paths.get(fileUri)).toAbsolutePath().normalize();
             } catch (Exception e) {
                 throw new SAXException("Invalid path: " + systemId, e);
             }
-            if (scheme == null && resolvedPath.getRoot() == null) {
-                throw new SAXException("Invalid path: " + systemId);
-            }
-            resolvedPath = resolvedPath.toAbsolutePath();
 
             boolean isAllowed = false;
             for (String basePath : allowedBasePaths) {
