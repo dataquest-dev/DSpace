@@ -1164,6 +1164,48 @@ public class ClarinUserMetadataRestControllerIT extends AbstractControllerIntegr
     }
 
     @Test
+    public void manageZipAnonymousWithSendTokenLicenseSendsEmail() throws Exception {
+        Item item = createArchivedItemWithLicensedFiles("SEND_TOKEN,EXTRA_EMAIL",
+                Confirmation.ALLOW_ANONYMOUS, Confirmation.ALLOW_ANONYMOUS);
+        // Production serves every request in a fresh Hibernate session; drop the one the fixtures were built in
+        context.commit();
+
+        getClient().perform(post("/api/core/clarinusermetadata/manage/zip?itemUUID=" + item.getID())
+                        .content(sendTokenUserMetadataBody())
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", is(CHECK_EMAIL_RESPONSE_CONTENT)));
+
+        getClient(getAuthToken(admin.getEmail(), password)).perform(get("/api/core/clarinlruallowances")
+                        .contentType(contentType))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page.totalElements", is(2)));
+    }
+
+    @Test
+    public void manageZipSignedInWithSendTokenLicenseSendsEmail() throws Exception {
+        Item item = createArchivedItemWithLicensedFiles("SEND_TOKEN,EXTRA_EMAIL",
+                Confirmation.ASK_ALWAYS, Confirmation.ASK_ALWAYS);
+        context.turnOffAuthorisationSystem();
+        ClarinUserRegistrationBuilder.createClarinUserRegistration(context).withEPersonID(eperson.getID()).build();
+        context.restoreAuthSystemState();
+        String epersonToken = getAuthToken(eperson.getEmail(), password);
+        // Production serves every request in a fresh Hibernate session; drop the one the fixtures were built in
+        context.commit();
+
+        getClient(epersonToken).perform(post("/api/core/clarinusermetadata/manage/zip?itemUUID=" + item.getID())
+                        .content(sendTokenUserMetadataBody())
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", is(CHECK_EMAIL_RESPONSE_CONTENT)));
+
+        getClient(getAuthToken(admin.getEmail(), password)).perform(get("/api/core/clarinlruallowances")
+                        .contentType(contentType))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page.totalElements", is(2)));
+    }
+
+    @Test
     public void manageZipSendTokenLicenceWithoutEmailStoresNothing() throws Exception {
         Item item = createArchivedItemWithRequiredInfo("SEND_TOKEN,NAME");
 
@@ -1250,8 +1292,17 @@ public class ClarinUserMetadataRestControllerIT extends AbstractControllerIntegr
      * Every file gets its own licence.
      */
     private Item createArchivedItemWithLicensedFiles(Confirmation... confirmations) throws Exception {
+        return createArchivedItemWithLicensedFiles("NAME", confirmations);
+    }
+
+    /**
+     * Create an archived item, readable by anonymous users, with one ORIGINAL file per given licence confirmation.
+     * Every file gets its own licence with the given required info.
+     */
+    private Item createArchivedItemWithLicensedFiles(String requiredInfo, Confirmation... confirmations)
+            throws Exception {
         return createArchivedItemWithLicensedFiles(List.of(confirmations),
-                Collections.nCopies(confirmations.length, "NAME"));
+                Collections.nCopies(confirmations.length, requiredInfo));
     }
 
     private Item createArchivedItemWithLicensedFiles(List<Confirmation> confirmations, List<String> requiredInfo)
@@ -1289,6 +1340,15 @@ public class ClarinUserMetadataRestControllerIT extends AbstractControllerIntegr
         clarinUserMetadata.setMetadataKey("NAME");
         clarinUserMetadata.setMetadataValue("Test");
         return new ObjectMapper().writeValueAsBytes(new ClarinUserMetadataRest[] { clarinUserMetadata });
+    }
+
+    private byte[] sendTokenUserMetadataBody() throws Exception {
+        ClarinUserMetadataRest sendToken = new ClarinUserMetadataRest();
+        sendToken.setMetadataKey("SEND_TOKEN");
+        ClarinUserMetadataRest email = new ClarinUserMetadataRest();
+        email.setMetadataKey("EXTRA_EMAIL");
+        email.setMetadataValue("test@test.edu");
+        return new ObjectMapper().writeValueAsBytes(new ClarinUserMetadataRest[] { sendToken, email });
     }
 
     private void assertNoDownloadTokenCreated() throws Exception {
