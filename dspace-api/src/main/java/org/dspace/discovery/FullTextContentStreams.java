@@ -307,14 +307,19 @@ public class FullTextContentStreams extends ContentStreamBase {
             ? textName.substring(0, textName.length() - ".txt".length()) : null;
 
         if (originals == null) {
-            indexOriginals(parentItem);
+            originals = collectOriginals(parentItem);
+        }
+        if (sourceName == null) {
+            return originals;
+        }
+        if (originalsByName == null) {
+            originalsByName = indexOriginalsByName();
         }
         return originalsByName.getOrDefault(sourceName, originals);
     }
 
-    private void indexOriginals(Item parentItem) {
+    private List<Bitstream> collectOriginals(Item parentItem) {
         List<Bitstream> files = new ArrayList<>();
-        Map<String, List<Bitstream>> byName = new HashMap<>();
         for (Bundle bundle : emptyIfNull(parentItem.getBundles())) {
             if (StringUtils.equals(Constants.CONTENT_BUNDLE_NAME, bundle.getName())) {
                 for (Bitstream bitstream : emptyIfNull(bundle.getBitstreams())) {
@@ -322,15 +327,21 @@ public class FullTextContentStreams extends ContentStreamBase {
                         continue;
                     }
                     files.add(bitstream);
-                    String name = bitstream.getName();
-                    if (name != null) {
-                        byName.computeIfAbsent(name, key -> new ArrayList<>()).add(bitstream);
-                    }
                 }
             }
         }
-        originals = files;
-        originalsByName = byName;
+        return files;
+    }
+
+    private Map<String, List<Bitstream>> indexOriginalsByName() {
+        Map<String, List<Bitstream>> byName = new HashMap<>();
+        for (Bitstream bitstream : originals) {
+            String name = bitstream.getName();
+            if (name != null) {
+                byName.computeIfAbsent(name, key -> new ArrayList<>()).add(bitstream);
+            }
+        }
+        return byName;
     }
 
     @Override
