@@ -2361,9 +2361,12 @@ public class CcmmXslTest extends AbstractXSLTest {
     @Test
     public void ccmmCatalogueNumberStartingWithTenDotIsNotADoi() throws Exception {
         String result = ccmmOf(add(fixture(BARE), "dc",
-            field("identifier", "none", "10.2024.17", "10.1234/abc extra", "10.1234/abc")));
+            field("identifier", "none", "10.2024.17", "10.1234/abc extra", "10.2024.doi.org/ABC",
+                "10.1234/abc https://doi.org/10.5678/xyz", "10.1234/abc")));
         String identifier = "//ccmm:dataset/ccmm:identifier";
-        for (String value : new String[] {"10.2024.17", "10.1234/abc extra"}) {
+        for (String value : new String[] {
+            "10.2024.17", "10.1234/abc extra", "10.2024.doi.org/ABC", "10.1234/abc https://doi.org/10.5678/xyz"
+        }) {
             String local = identifier + "[ccmm:value='" + value + "']";
             assertThat(value, result, is(ccmm().withXPath(
                 local + "/ccmm:scheme/ccmm:label", equalTo("Local identifier"))));
