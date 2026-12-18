@@ -1596,7 +1596,7 @@ public class CcmmXslTest extends AbstractXSLTest {
 
     @Test
     public void ccmmRepeatedSpacesInAFileNameSurviveInTheEndpointUrl() throws Exception {
-        String result = ccmmOf(withOriginalFiles(bitstream("a  b.txt", 1) + bitstream("a b.txt", 2)));
+        String result = ccmmWithDownloadsOf(withOriginalFiles(bitstream("a  b.txt", 1) + bitstream("a b.txt", 2)));
         String file = "//ccmm:distribution_downloadable_file";
         String base = TEST_SERVER_URL + "/api/core/bitstreams/handle/99999/test-1/";
         assertThat(result, is(ccmm().withXPath(
