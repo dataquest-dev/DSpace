@@ -253,10 +253,10 @@ Replace `4005` / `8085` with this instance's `DSPACE_FE_PORT` / `DSPACE_DOCKER_R
 `X-Forwarded-Proto` the backend thinks it is on http behind your TLS, which breaks the secure CSRF
 cookie and, with a namespace, CORS.
 
-Check SSR is on (must print `0`):
+Check SSR is on (must print `SSR on`):
 
 ```sh
-curl -s https://repo.example.org/ | grep -c '<ds-app></ds-app>'
+code=$(curl -sS -o /tmp/ssr.html -w '%{http_code}' https://repo.example.org/) && [ "$code" = 200 ] && grep -q 'ng-server-context="ssr"' /tmp/ssr.html && echo 'SSR on'
 ```
 
 ## 4. Cron
