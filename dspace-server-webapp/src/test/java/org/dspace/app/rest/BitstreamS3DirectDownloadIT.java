@@ -7,6 +7,8 @@
  */
 package org.dspace.app.rest;
 
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.hasItem;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -22,6 +24,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.io.InputStream;
+import java.net.URI;
+import java.util.Arrays;
 
 import org.apache.commons.codec.CharEncoding;
 import org.apache.commons.io.IOUtils;
@@ -35,6 +39,7 @@ import org.dspace.content.Collection;
 import org.dspace.content.Item;
 import org.dspace.content.service.BitstreamService;
 import org.dspace.services.ConfigurationService;
+import org.dspace.storage.bitstore.S3DirectDownloadServiceImpl;
 import org.dspace.storage.bitstore.factory.StorageServiceFactory;
 import org.dspace.storage.bitstore.service.BitstreamStorageService;
 import org.dspace.storage.bitstore.service.S3DirectDownloadService;
@@ -45,6 +50,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.util.ReflectionTestUtils;
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 /**
  * Integration tests for the 302-to-presigned-URL branch of the bitstream content endpoints.
@@ -66,6 +75,9 @@ public class BitstreamS3DirectDownloadIT extends AbstractControllerIntegrationTe
 
     @Autowired
     private BitstreamService bitstreamService;
+
+    @Autowired
+    private BitstreamRestController bitstreamRestController;
 
     @MockBean(name = "s3DirectDownload")
     private S3DirectDownloadService s3DirectDownloadService;
@@ -127,6 +139,31 @@ public class BitstreamS3DirectDownloadIT extends AbstractControllerIntegrationTe
         verify(s3DirectDownloadService)
                 .generatePresignedUrl(eq(BUCKET), anyString(), eq(EXPIRATION_SECONDS), eq(FILE_NAME),
                         eq("inline; filename=\"" + FILE_NAME + "\"; filename*=UTF-8''" + FILE_NAME));
+    }
+
+    @Test
+    public void redirectKeepsBitstreamContentType() throws Exception {
+        Bitstream bitstream = originalBundleBitstream();
+        try (S3Presigner presigner = S3Presigner.builder()
+                .region(Region.US_EAST_1)
+                .credentialsProvider(StaticCredentialsProvider.create(AwsBasicCredentials.create("test", "test")))
+                .build()) {
+            S3DirectDownloadServiceImpl service = new S3DirectDownloadServiceImpl();
+            ReflectionTestUtils.setField(service, "s3Presigner", presigner);
+            ReflectionTestUtils.setField(bitstreamRestController, "s3DirectDownloadService", service);
+            try {
+                String location = getClient().perform(get("/api/core/bitstreams/" + bitstream.getID() + "/content"))
+                        .andExpect(status().isFound())
+                        .andExpect(header().exists(HttpHeaders.LOCATION))
+                        .andReturn().getResponse().getHeader(HttpHeaders.LOCATION);
+
+                assertThat(Arrays.asList(URI.create(location).getQuery().split("&")),
+                        hasItem("response-content-type=text/plain"));
+            } finally {
+                ReflectionTestUtils.setField(bitstreamRestController, "s3DirectDownloadService",
+                        s3DirectDownloadService);
+            }
+        }
     }
 
     @Test
