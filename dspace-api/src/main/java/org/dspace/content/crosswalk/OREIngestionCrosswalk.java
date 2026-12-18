@@ -132,13 +132,14 @@ public class OREIngestionCrosswalk
             return;
         }
 
+        int connectTimeout = getPositiveTimeout("oai.harvester.ore.connect-timeout", 10000);
+        int readTimeout = getPositiveTimeout("oai.harvester.ore.read-timeout", 60000);
         var followRedirects = configurationService
                 .getBooleanProperty("oai.harvester.ore.follow-redirects", false);
-        int connectTimeout = configurationService.getIntProperty("oai.harvester.ore.connect-timeout", 10000);
         var requestConfig = RequestConfig.custom()
                 .setConnectTimeout(connectTimeout)
                 .setConnectionRequestTimeout(connectTimeout)
-                .setSocketTimeout(configurationService.getIntProperty("oai.harvester.ore.read-timeout", 60000))
+                .setSocketTimeout(readTimeout)
                 .setRedirectsEnabled(followRedirects).build();
 
         Document doc = new Document();
@@ -232,6 +233,14 @@ public class OREIngestionCrosswalk
         log.info(
                 "OREIngest for Item " + item.getID() + " took: " +
                         (Instant.now().toEpochMilli() - timeStart.toEpochMilli()) + "ms.");
+    }
+
+    private int getPositiveTimeout(String property, int defaultValue) {
+        int value = configurationService.getIntProperty(property, defaultValue);
+        if (value <= 0) {
+            throw new IllegalArgumentException(property + " must be positive, got " + value);
+        }
+        return value;
     }
 
     /**
