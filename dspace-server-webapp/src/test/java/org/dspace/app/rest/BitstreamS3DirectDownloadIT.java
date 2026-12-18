@@ -110,7 +110,7 @@ public class BitstreamS3DirectDownloadIT extends AbstractControllerIntegrationTe
     @Test
     public void redirectsToPresignedUrl() throws Exception {
         when(s3DirectDownloadService.generatePresignedUrl(anyString(), anyString(), anyInt(), anyString(),
-                nullable(String.class)))
+                nullable(String.class), nullable(String.class)))
                 .thenReturn(PRESIGNED_URL);
         Bitstream bitstream = originalBundleBitstream();
 
@@ -120,7 +120,7 @@ public class BitstreamS3DirectDownloadIT extends AbstractControllerIntegrationTe
 
         verify(s3DirectDownloadService)
                 .generatePresignedUrl(eq(BUCKET), anyString(), eq(EXPIRATION_SECONDS), eq(FILE_NAME),
-                        eq(ATTACHMENT_DISPOSITION));
+                        eq(ATTACHMENT_DISPOSITION), eq("text/plain"));
     }
 
     @Test
@@ -128,7 +128,7 @@ public class BitstreamS3DirectDownloadIT extends AbstractControllerIntegrationTe
         // The redirect must serve what the streaming path would: inline for an allowlisted format
         configurationService.setProperty("webui.content_disposition_inline", new String[] {"text/plain"});
         when(s3DirectDownloadService.generatePresignedUrl(anyString(), anyString(), anyInt(), anyString(),
-                nullable(String.class)))
+                nullable(String.class), nullable(String.class)))
                 .thenReturn(PRESIGNED_URL);
         Bitstream bitstream = originalBundleBitstream();
 
@@ -138,7 +138,7 @@ public class BitstreamS3DirectDownloadIT extends AbstractControllerIntegrationTe
 
         verify(s3DirectDownloadService)
                 .generatePresignedUrl(eq(BUCKET), anyString(), eq(EXPIRATION_SECONDS), eq(FILE_NAME),
-                        eq("inline; filename=\"" + FILE_NAME + "\"; filename*=UTF-8''" + FILE_NAME));
+                        eq("inline; filename=\"" + FILE_NAME + "\"; filename*=UTF-8''" + FILE_NAME), eq("text/plain"));
     }
 
     @Test
@@ -169,7 +169,7 @@ public class BitstreamS3DirectDownloadIT extends AbstractControllerIntegrationTe
     @Test
     public void redirectDoesNotOpenStream() throws Exception {
         when(s3DirectDownloadService.generatePresignedUrl(anyString(), anyString(), anyInt(), anyString(),
-                nullable(String.class)))
+                nullable(String.class), nullable(String.class)))
                 .thenReturn(PRESIGNED_URL);
         Bitstream bitstream = originalBundleBitstream();
         BitstreamStorageService storage = StorageServiceFactory.getInstance().getBitstreamStorageService();
