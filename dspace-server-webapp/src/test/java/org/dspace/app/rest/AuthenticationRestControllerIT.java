@@ -388,6 +388,8 @@ public class AuthenticationRestControllerIT extends AbstractControllerIntegratio
         try {
             assertThatNoException().isThrownBy(() -> assertShibAuthCookiePath(
                     "https://dspace.example.com/café/server", "/server", "/caf%C3%A9/server/api/authn"));
+            assertThatNoException().isThrownBy(() -> assertShibAuthCookiePath(
+                    "https://dspace.example.com/cafe\u0301/server", "/server", "/cafe%CC%81/server/api/authn"));
         } finally {
             configurationService.setProperty("dspace.server.url", serverUrl);
         }
