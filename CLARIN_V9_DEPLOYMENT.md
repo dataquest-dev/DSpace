@@ -345,9 +345,11 @@ in `local.cfg`:
       - published: 2641
         target: 2641
         protocol: tcp
+        host_ip: ${HANDLE_IP:?set HANDLE_IP}
       - published: 2641
         target: 2641
         protocol: udp
+        host_ip: ${HANDLE_IP:?set HANDLE_IP}
     volumes:
       - ${INSTANCE_DIR}/local.cfg:/dspace/config/local.cfg
       - dspace_logs:/dspace/log
@@ -356,6 +358,10 @@ in `local.cfg`:
 
 Add `handle_server:` to the `volumes:` block. When migrating a v7 instance, copy its `handle-server`
 folder (keys and config) into this volume, otherwise every existing hdl.handle.net link dies.
+
+Set `HANDLE_IP` in `.env` to the host IP that the registered Handle endpoint reaches (behind NAT,
+the host address the public IP forwards to). A second instance with its own Handle server on the
+same host needs its own IP because the registered endpoint uses port 2641.
 
 ## Namespace (serve under a subpath)
 
