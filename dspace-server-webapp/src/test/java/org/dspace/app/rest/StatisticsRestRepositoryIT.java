@@ -1015,6 +1015,39 @@ public class StatisticsRestRepositoryIT extends AbstractControllerIntegrationTes
     }
 
     @Test
+    public void TotalDownloadsReport_Item_LegacyAndUuidIdsOfOneBitstreamAreOnePoint() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Bitstream bitstream = context.reloadEntity(bitstreamNotVisited);
+        int legacyId = 12345;
+        Session session = HibernateTestUtil.getHibernateSession(context);
+        session.createNativeQuery("UPDATE bitstream SET bitstream_id = :id WHERE uuid = :uuid")
+            .setParameter("id", legacyId).setParameter("uuid", bitstream.getID()).executeUpdate();
+        session.refresh(bitstream);
+        context.restoreAuthSystemState();
+
+        // The higher count puts the legacy facet first, so its label should survive the merge.
+        for (String id : List.of(String.valueOf(legacyId), String.valueOf(legacyId), bitstream.getID().toString())) {
+            SolrInputDocument document = new SolrInputDocument();
+            document.addField("id", id);
+            document.addField("type", Constants.BITSTREAM);
+            document.addField("owningItem", itemNotVisitedWithBitstreams.getID().toString());
+            document.addField("time", new Date());
+            document.addField("isBot", false);
+            solrStatisticsCore.getSolr().add(document);
+        }
+        solrStatisticsCore.getSolr().commit();
+
+        configurationService.setProperty("usage-statistics.authorization.admin.usage", false);
+        String reportId = itemNotVisitedWithBitstreams.getID() + "_" + TOTAL_DOWNLOADS_REPORT_ID;
+        UsageReportPointDsoTotalVisitsRest point = getExpectedDsoViews(bitstream, 3);
+        point.setLabel(bitstream.getName() + "(legacy)");
+        getClient().perform(get("/api/statistics/usagereports/" + reportId))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$", Matchers.is(UsageReportMatcher.matchUsageReport(
+                reportId, TOTAL_DOWNLOADS_REPORT_ID, List.of(point)))));
+    }
+
+    @Test
     public void TotalDownloadsReport_Item_NotVisited() throws Exception {
         // ** WHEN **
         // You don't visit an item's bitstreams

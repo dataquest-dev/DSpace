@@ -325,8 +325,11 @@ public class JWTTokenRestAuthenticationServiceImpl implements RestAuthentication
      * @return cookie path
      */
     private String getAuthorizationCookiePath() {
-        String serverPath = URI.create(configurationService.getProperty("dspace.server.url")).getRawPath();
-        return StringUtils.removeEnd(serverPath, "/") + "/api/authn";
+        URI serverUrl = URI.create(configurationService.getProperty("dspace.server.url"));
+        String serverPath = URI.create(serverUrl.toASCIIString()).getRawPath();
+        String path = StringUtils.removeEnd(serverPath, "/") + "/api/authn";
+        // URI.normalize() would collapse repeated slashes in the public path.
+        return org.springframework.util.StringUtils.cleanPath(path).replaceFirst("^/(?:\\.\\./)++", "/");
     }
 
     /**

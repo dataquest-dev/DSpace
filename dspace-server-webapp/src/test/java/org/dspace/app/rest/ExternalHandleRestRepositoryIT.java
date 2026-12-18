@@ -502,6 +502,18 @@ public class ExternalHandleRestRepositoryIT extends AbstractControllerIntegratio
     }
 
     @Test
+    public void createRejectsMagicDelimiterOverlappingTheNextSeparator() throws Exception {
+        postHandle(ALLOWED_URL, "title@magicLindat", TEST_EMAIL)
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    public void createAcceptsMagicWordAtAFieldBoundary() throws Exception {
+        createHandle(null, Map.of("url", ALLOWED_URL, "title", "title", "reportemail", TEST_EMAIL,
+                "datasetName", "magicLindat", "datasetVersion", "magicLindat@foo"));
+    }
+
+    @Test
     public void createAcceptsMagicWordThatFormsNoDelimiter() throws Exception {
         createHandle(null, Map.of("url", ALLOWED_URL, "title", "The magicLindat corpus", "reportemail", TEST_EMAIL));
     }
