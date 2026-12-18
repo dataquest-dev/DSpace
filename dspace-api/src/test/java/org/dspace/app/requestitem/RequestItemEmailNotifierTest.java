@@ -12,13 +12,18 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.not;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.time.Period;
 
@@ -280,6 +285,67 @@ public class RequestItemEmailNotifierTest
                 configurationService.getProperty("dspace.shortname")
                         + ": Request for Copy of Restricted Document is Denied",
                 myMessage.getSubject());
+    }
+
+    @Test
+    public void testSendResponseWithBitstreamOfAnotherItemIsNotSent() throws Exception {
+        RequestItem request = acceptedSingleFileRequest(true);
+        Session session = DSpaceServicesFactory.getInstance().getEmailService().getSession();
+        Provider transportProvider = new Provider(Provider.Type.TRANSPORT,
+                DUMMY_PROTO, JavaMailTestTransport.class.getCanonicalName(), "DSpace", "1.0");
+        session.addProvider(transportProvider);
+        session.setProvider(transportProvider);
+        session.setProtocolForAddress("rfc822", DUMMY_PROTO);
+
+        Message previous = JavaMailTestTransport.getMessage();
+        String disabled = configurationService.getProperty("mail.server.disabled");
+        try {
+            configurationService.setProperty("mail.server.disabled", "false");
+            assertThrows(IOException.class,
+                    () -> requestItemEmailNotifier.sendResponse(context, request, "Subject", TEST_MESSAGE));
+            assertSame(previous, JavaMailTestTransport.getMessage());
+        } finally {
+            configurationService.setProperty("mail.server.disabled", disabled);
+        }
+    }
+
+    @Test
+    public void testSendResponseRestoresAuthorizationWhenRetrieveFails() throws Exception {
+        RequestItem request = acceptedSingleFileRequest(false);
+        BitstreamStorageService originalService = StorageServiceFactory.getInstance().getBitstreamStorageService();
+        BitstreamStorageService spyService = spy(originalService);
+        doThrow(new IOException("Retrieval failed")).when(spyService).retrieve(any(), eq(request.getBitstream()));
+
+        ReflectionTestUtils.setField(bitstreamService, "bitstreamStorageService", spyService);
+        try {
+            assertThrows(IOException.class,
+                    () -> requestItemEmailNotifier.sendResponse(context, request, "Subject", TEST_MESSAGE));
+            Mockito.verify(spyService).retrieve(any(), eq(request.getBitstream()));
+            assertFalse(context.ignoreAuthorization());
+        } finally {
+            ReflectionTestUtils.setField(bitstreamService, "bitstreamStorageService", originalService);
+        }
+    }
+
+    private RequestItem acceptedSingleFileRequest(boolean fromAnotherItem) throws Exception {
+        context.turnOffAuthorisationSystem();
+        try {
+            Community community = CommunityBuilder.createCommunity(context).build();
+            Collection collection = CollectionBuilder.createCollection(context, community).build();
+            Item item = ItemBuilder.createItem(context, collection).withTitle("Requested item").build();
+            Item owner = fromAnotherItem ? ItemBuilder.createItem(context, collection).build() : item;
+            Bitstream bitstream = BitstreamBuilder
+                    .createBitstream(context, owner, new ByteArrayInputStream(new byte[1]))
+                    .withName("small.txt")
+                    .withMimeType("text/plain")
+                    .build();
+            return RequestItemBuilder.createRequestItem(context, item, bitstream)
+                    .withAllFiles(false)
+                    .withAcceptRequest(true)
+                    .build();
+        } finally {
+            context.restoreAuthSystemState();
+        }
     }
 
     @Test
