@@ -182,6 +182,9 @@ public final class ClarinOidcLoginConfigurer {
         }
         // only the DSpace JWT represents the login, not Spring's OAuth2AuthenticationToken
         SecurityContextHolder.clearContext();
+        // log in the user of this callback, so start from a new context, not from the one of an older token
+        ContextUtil.abortContext(request);
+        request.removeAttribute(ContextUtil.DSPACE_CONTEXT);
 
         request.setAttribute(OidcAuthenticationBean.OIDC_AUTH_ATTRIBUTE, OidcAuthenticationBean.OIDC_AUTH_ATTRIBUTE);
         // plain claim maps, so that dspace-api doesn't depend on Spring Security's OAuth2 classes

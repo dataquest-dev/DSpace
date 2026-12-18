@@ -226,6 +226,32 @@ public class ClarinOidcAuthenticationRestControllerIT extends AbstractController
     }
 
     @Test
+    public void testLoginIgnoresAnOlderToken() throws Exception {
+        EPerson first = createEPerson("first@email.it", true);
+        createIdentity(first, PROVIDER, "perun1");
+        EPerson second = createEPerson("second@email.it", true);
+        createIdentity(second, PROVIDER, "perun2");
+
+        mockUserInfo("perun1", "first@email.it", null);
+        Cookie firstCookie = loginResult().getResponse().getCookie("Authorization-cookie");
+
+        // the browser still sends the cookie of the first login, the second user logs in
+        mockUserInfo("perun2", "second@email.it", null);
+        provider.idTokenSubject = "perun2";
+        MvcResult start = startLogin();
+        String state = provider.authorize(start.getResponse().getRedirectedUrl()).get("state");
+        MvcResult result = getClient().perform(get(CALLBACK_URL)
+                        .param("code", CODE)
+                        .param("state", state)
+                        .session(session(start))
+                        .cookie(firstCookie))
+                .andExpect(status().is3xxRedirection())
+                .andReturn();
+
+        assertThat(getEPersonIdFromAuthorizationCookie(result), equalTo(second.getID().toString()));
+    }
+
+    @Test
     public void testClarinBeanIsUsed() {
         assertThat(oidcAuthentication, instanceOf(ClarinOidcAuthenticationBean.class));
     }
