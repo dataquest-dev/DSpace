@@ -17,6 +17,9 @@ import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -1594,23 +1597,40 @@ public class CcmmXslTest extends AbstractXSLTest {
     private static final int FILE_COUNT = 1000;
     private static final int GROWTH = 8;
     private static final int MAX_TIME_RATIO = 16;
+    private static final int TIMED_RUNS = 3;
 
     @Test
     public void ccmmManyUniquelyNamedFilesTransformInLinearTime() throws Exception {
         TransformBuilder transform = apply("ccmm.xsl");
-        timeFileTransform(transform, FILE_COUNT); // warm up
-        Duration baseline = timeFileTransform(transform, FILE_COUNT);
-        Duration larger = timeFileTransform(transform, FILE_COUNT * GROWTH);
-        assertThat(larger, is(lessThan(baseline.multipliedBy(MAX_TIME_RATIO))));
+        byte[] small = fileRecord(FILE_COUNT);
+        byte[] large = fileRecord(FILE_COUNT * GROWTH);
+        // Warm up both sizes before collecting timings.
+        timeFileTransform(transform, small, FILE_COUNT);
+        timeFileTransform(transform, large, FILE_COUNT * GROWTH);
+
+        List<Duration> smallTimes = new ArrayList<>();
+        List<Duration> largeTimes = new ArrayList<>();
+        for (int i = 0; i < TIMED_RUNS; i++) {
+            smallTimes.add(timeFileTransform(transform, small, FILE_COUNT));
+            largeTimes.add(timeFileTransform(transform, large, FILE_COUNT * GROWTH));
+        }
+        Duration minSmall = Collections.min(smallTimes);
+        Duration minLarge = Collections.min(largeTimes);
+        System.out.println("CCMM small=" + smallTimes + " min=" + minSmall
+            + ", large=" + largeTimes + " min=" + minLarge);
+        assertThat(minLarge, is(lessThan(minSmall.multipliedBy(MAX_TIME_RATIO))));
     }
 
-    private Duration timeFileTransform(TransformBuilder transform, int fileCount) throws Exception {
+    private byte[] fileRecord(int fileCount) throws Exception {
         StringBuilder files = new StringBuilder();
         for (int i = 1; i <= fileCount; i++) {
             files.append(bitstream("file-" + i + ".txt", i));
         }
-        String record = withOriginalFiles(files.toString());
-        InputStream input = new ByteArrayInputStream(record.getBytes(StandardCharsets.UTF_8));
+        return withOriginalFiles(files.toString()).getBytes(StandardCharsets.UTF_8);
+    }
+
+    private Duration timeFileTransform(TransformBuilder transform, byte[] record, int fileCount) throws Exception {
+        InputStream input = new ByteArrayInputStream(record);
         long start = System.nanoTime();
         String result = transform.to(input);
         Duration elapsed = Duration.ofNanos(System.nanoTime() - start);
