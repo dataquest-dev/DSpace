@@ -1591,24 +1591,32 @@ public class CcmmXslTest extends AbstractXSLTest {
             file + "[ccmm:title='a b.txt']/ccmm:download_url/ccmm:iri", equalTo(base + "a%20b.txt"))));
     }
 
-    private static final Duration FILE_TRANSFORM_LIMIT = Duration.ofSeconds(5);
+    private static final int FILE_COUNT = 1000;
+    private static final int GROWTH = 8;
+    private static final int MAX_TIME_RATIO = 16;
 
     @Test
     public void ccmmManyUniquelyNamedFilesTransformInLinearTime() throws Exception {
-        int fileCount = 4000;
+        TransformBuilder transform = apply("ccmm.xsl");
+        timeFileTransform(transform, FILE_COUNT); // warm up
+        Duration baseline = timeFileTransform(transform, FILE_COUNT);
+        Duration larger = timeFileTransform(transform, FILE_COUNT * GROWTH);
+        assertThat(larger, is(lessThan(baseline.multipliedBy(MAX_TIME_RATIO))));
+    }
+
+    private Duration timeFileTransform(TransformBuilder transform, int fileCount) throws Exception {
         StringBuilder files = new StringBuilder();
         for (int i = 1; i <= fileCount; i++) {
             files.append(bitstream("file-" + i + ".txt", i));
         }
         String record = withOriginalFiles(files.toString());
         InputStream input = new ByteArrayInputStream(record.getBytes(StandardCharsets.UTF_8));
-        TransformBuilder transform = apply("ccmm.xsl");
         long start = System.nanoTime();
         String result = transform.to(input);
         Duration elapsed = Duration.ofNanos(System.nanoTime() - start);
         assertThat(result, is(ccmm().withXPath(
             "count(//ccmm:distribution_downloadable_file)", equalTo(Integer.toString(fileCount)))));
-        assertThat(elapsed, is(lessThan(FILE_TRANSFORM_LIMIT)));
+        return elapsed;
     }
 
     @Test

@@ -311,8 +311,7 @@ public class OREIngestionCrosswalk
 
     /**
      * Validate a resource URI against the host and scheme of the remote OAI endpoint, or a configured
-     * list of allowed prefixes. IP literals are checked against {@link #isForbiddenAddress(InetAddress)}
-     * even when host validation is disabled.
+     * list of allowed prefixes. Some default forbidden hosts are also included to prevent SSRF.
      * Even if the URL prefix validation is disabled, schemes will still be enforced to http(s) so file:/// and
      * other unwanted schemes cannot be used
      * @param resourceUrl the resource URL of the aggregated ORE resource
@@ -379,10 +378,11 @@ public class OREIngestionCrosswalk
     }
 
     /**
-     * Loopback, wildcard, link-local and multicast addresses and addresses in
-     * oai.harvester.ore.file.forbiddenHostUrls are always forbidden. Site-local, IPv6 unique local
-     * (fc00::/7) and CGNAT (100.64.0.0/10) addresses are forbidden unless
-     * oai.harvester.ore.file.allowPrivateAddresses is true.
+     * Check an address against the forbidden addresses. Loopback, wildcard and link-local addresses (which
+     * include the 169.254.169.254 cloud metadata endpoint) are always forbidden, as are the IP addresses
+     * configured in oai.harvester.ore.file.forbiddenHostUrls.
+     * Multicast addresses are always forbidden. Site-local, IPv6 unique local (fc00::/7) and CGNAT
+     * (100.64.0.0/10) addresses are forbidden unless oai.harvester.ore.file.allowPrivateAddresses is true.
      * @param address the address to check
      * @return true if the address must not be requested
      */
@@ -402,8 +402,8 @@ public class OREIngestionCrosswalk
     }
 
     /**
-     * Build the HTTP client for ORE resources. Its DNS resolver rejects hosts if any resolved address
-     * is forbidden by {@link #isForbiddenAddress(InetAddress)}. This check also applies to redirects
+     * Build the HTTP client for ORE resources. Its DNS resolver rejects hosts that resolve to a forbidden
+     * address, so the check also applies to hostnames that point to internal addresses and to redirects
      * (if enabled). When an outbound proxy is configured, the proxy resolves the target host, so only
      * {@link #validResourceUri(String)} applies.
      * @param requestConfig the request configuration

@@ -715,18 +715,19 @@
         </xsl:call-template>
     </xsl:template>
 
-    <!--
-        One qualified_relation per agent named in $values.  DSpace stores each agent as a value of
-        its own; a legacy value that packs several ("A; B; C") is split on semicolons only.  Commas
-        stay part of the name: "Family, Given" and organization names such as "Example University,
-        Faculty of ..., Prague" are one agent each.
-    -->
+    <!-- ANVL placeholders and "et al." name nobody -->
     <xsl:function name="cw:agentNames" as="xs:string*">
         <xsl:param name="values"/>
         <xsl:sequence select="for $value in $values return tokenize(normalize-space($value), '\s*;\s*')
                               [. != '' and not(matches(., '^\(:un')) and lower-case(.) != 'et al.']"/>
     </xsl:function>
 
+    <!--
+        One qualified_relation per agent named in $values.  DSpace stores each agent as a value of
+        its own; a legacy value that packs several ("A; B; C") is split on semicolons only.  Commas
+        stay part of the name: "Family, Given" and organization names such as "Example University,
+        Faculty of ..., Prague" are one agent each.
+    -->
     <xsl:template name="AgentRelations">
         <xsl:param name="values"/>
         <xsl:param name="roleIri"/>
@@ -1265,7 +1266,8 @@
         as an organisational contact so a record always names somebody reachable.
     -->
     <xsl:template name="ContactPoints">
-        <xsl:variable name="cp" as="element(cw:contact)*">
+        <xsl:variable name="cp" select="tokenize((doc:metadata/doc:element[@name='local']/doc:element[@name='contact']/doc:element[@name='person']/doc:element/doc:field[@name='value'])[1], ';')"/>
+        <xsl:variable name="contacts" as="element(cw:contact)*">
             <xsl:for-each select="doc:metadata/doc:element[@name='local']/doc:element[@name='contact']
                                   /doc:element[@name='person']/doc:element/doc:field[@name='value']">
                 <xsl:variable name="parts" select="tokenize(., ';')"/>
@@ -1273,7 +1275,7 @@
                 <cw:contact given="{normalize-space($parts[1][not(contains(., '@'))])}"
                             family="{normalize-space($parts[2][not(contains(., '@'))])}"
                             org="{normalize-space($parts[4])}">
-                    <xsl:for-each select="$parts[position() = (2, 3)][contains(., '@')]">
+                    <xsl:for-each select="$parts[position() le 3][contains(., '@')]">
                         <cw:mail><xsl:value-of select="normalize-space(.)"/></cw:mail>
                     </xsl:for-each>
                 </cw:contact>
@@ -1312,11 +1314,11 @@
             own field wins over the migrated META-SHARE copy, which is only the fallback for an
             item without one.  The same person entered twice (another address) is one contact.
         -->
-        <xsl:variable name="cpNamed" select="$cp[@given != '' or @family != '']"/>
-        <xsl:variable name="given"  select="if ($cpNamed) then '' else $msGiven"/>
-        <xsl:variable name="family" select="if ($cpNamed) then '' else $msSur"/>
-        <xsl:variable name="mail"   select="if ($msMail != '') then $msMail else $cp[1]/cw:mail"/>
-        <xsl:variable name="org"    select="if ($msOrg != '') then $msOrg else $cp[1]/@org"/>
+        <xsl:variable name="cpNamed" select="$contacts[@given != '' or @family != '']"/>
+        <xsl:variable name="given"  select="if ($cpNamed) then '' else normalize-space((($msGiven, $cp[1])[normalize-space(.) != ''], '')[1])"/>
+        <xsl:variable name="family" select="if ($cpNamed) then '' else normalize-space((($msSur,   $cp[2])[normalize-space(.) != ''], '')[1])"/>
+        <xsl:variable name="mail"   select="normalize-space((($msMail,  $cp[3])[normalize-space(.) != ''], '')[1])"/>
+        <xsl:variable name="org"    select="normalize-space((($msOrg,   $cp[4])[normalize-space(.) != ''], '')[1])"/>
         <xsl:for-each-group select="$cpNamed" group-by="lower-case(concat(@family, ';', @given))">
             <xsl:variable name="g" select="string(@given)"/>
             <xsl:variable name="f" select="string(@family)"/>
