@@ -7,20 +7,26 @@
  */
 package org.dspace.app.itemimport;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Iterator;
 import java.util.List;
 import java.util.stream.Collectors;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import org.apache.commons.io.file.PathUtils;
 import org.dspace.AbstractIntegrationTestWithDatabase;
+import org.dspace.app.itemimport.factory.ItemImportServiceFactory;
+import org.dspace.app.itemimport.service.ItemImportService;
 import org.dspace.builder.CollectionBuilder;
 import org.dspace.builder.CommunityBuilder;
 import org.dspace.builder.EntityTypeBuilder;
@@ -259,6 +265,56 @@ public class ItemImportCLIIT extends AbstractIntegrationTestWithDatabase {
         // confirm that TEMP_DIR still exists
         File workTempDir = new File(workDir + File.separator + TEMP_DIR);
         assertTrue(workTempDir.exists());
+    }
+
+    @Test
+    public void unzipEmptyZipFails() throws Exception {
+        ItemImportService service = ItemImportServiceFactory.getInstance().getItemImportService();
+        Path zip = createZip(tempDir);
+        Path dest = Files.createDirectory(tempDir.resolve("dest"));
+
+        assertThrows(IOException.class, () -> service.unzip(zip.toFile(), dest.toString()));
+        assertFalse(Files.exists(dest.resolve(ZIP_NAME)));
+    }
+
+    @Test
+    public void unzipFailureKeepsPreExistingDestination() throws Exception {
+        ItemImportService service = ItemImportServiceFactory.getInstance().getItemImportService();
+        Path zip = createZip(tempDir, "../evil.txt");
+        Path dest = Files.createDirectory(tempDir.resolve("dest"));
+        Path existing = Files.createDirectory(dest.resolve(ZIP_NAME));
+        Path sentinel = Files.createFile(existing.resolve("sentinel"));
+
+        assertThrows(IOException.class, () -> service.unzip(zip.toFile(), dest.toString()));
+        assertTrue(Files.exists(sentinel));
+    }
+
+    @Test
+    public void importItemByZipWithBadEntryKeepsSourceDir() throws Exception {
+        Path srcDir = Files.createDirectory(tempDir.resolve("source"));
+        Path zip = createZip(srcDir, "../evil.txt");
+        byte[] zipBytes = Files.readAllBytes(zip);
+        Path sentinel = Files.writeString(srcDir.resolve("sentinel"), "keep me");
+        String[] args = new String[] { "import", "-a", "-e", admin.getEmail(), "-c", collection.getID().toString(),
+                "-s", srcDir.toString(), "-z", ZIP_NAME, "-m", tempDir.resolve("mapfile.out").toString() };
+
+        Exception thrown = assertThrows(Exception.class, () -> perfomImportScript(args));
+        assertTrue(thrown.getMessage().contains("Bad zip entry"));
+        assertTrue(Files.isDirectory(srcDir));
+        assertArrayEquals(zipBytes, Files.readAllBytes(zip));
+        assertEquals("keep me", Files.readString(sentinel));
+    }
+
+    private Path createZip(Path directory, String... entries) throws IOException {
+        Path zip = directory.resolve(ZIP_NAME);
+        try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(zip))) {
+            for (String entry : entries) {
+                out.putNextEntry(new ZipEntry(entry));
+                out.write(1);
+                out.closeEntry();
+            }
+        }
+        return zip;
     }
 
     @Test
