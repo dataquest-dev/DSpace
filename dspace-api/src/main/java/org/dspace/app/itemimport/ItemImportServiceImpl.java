@@ -2053,6 +2053,9 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
         ZipEntry entry;
         Enumeration<? extends ZipEntry> entries = zf.entries();
         try {
+            if (!entries.hasMoreElements()) {
+                throw new IOException("Empty zip file '" + zipfile.getAbsolutePath() + "'! Cannot process this file.");
+            }
             while (entries.hasMoreElements()) {
                 entry = entries.nextElement();
                 String entryName = entry.getName();
