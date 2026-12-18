@@ -18,8 +18,11 @@ import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Enumeration;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 
 import com.google.common.base.Function;
 import com.google.common.collect.Iterables;
@@ -83,6 +86,10 @@ public class FullTextContentStreams extends ContentStreamBase {
     protected Group anonymousGroup;
     private boolean anonymousGroupResolved;
     private Boolean textBundleRestricted;
+    private List<Bitstream> originals;
+    private Map<String, List<Bitstream>> originalsByName;
+    private Map<Bitstream, Boolean> sourceAccess;
+    private Boolean allOriginalsDownloadable;
 
     public FullTextContentStreams(Context context, Item parentItem) throws SQLException {
         this.context = context;
@@ -91,6 +98,10 @@ public class FullTextContentStreams extends ContentStreamBase {
 
     protected void init(Item parentItem) {
         fullTextStreams = new ArrayList<>();
+        originals = null;
+        originalsByName = null;
+        sourceAccess = new IdentityHashMap<>();
+        allOriginalsDownloadable = null;
 
         if (parentItem != null) {
             sourceInfo = parentItem.getHandle();
@@ -174,17 +185,32 @@ public class FullTextContentStreams extends ContentStreamBase {
             if (!licenseAllowsAnonymous(textBitstream)) {
                 return false;
             }
-            for (Bitstream source : sources) {
-                if (!anonymousCanDownload(source)) {
-                    return false;
-                }
+            if (sources != originals) {
+                return allSourcesDownloadable(sources);
             }
-            return true;
+            if (allOriginalsDownloadable == null) {
+                allOriginalsDownloadable = allSourcesDownloadable(originals);
+            }
+            return allOriginalsDownloadable;
         } catch (SQLException | RuntimeException e) {
             log.error("Unable to check read access for full-text bitstream of item "
                     + sourceInfo + ": " + e.getMessage(), e);
             return false;
         }
+    }
+
+    private boolean allSourcesDownloadable(List<Bitstream> sources) throws SQLException {
+        for (Bitstream source : sources) {
+            Boolean allowed = sourceAccess.get(source);
+            if (allowed == null) {
+                allowed = anonymousCanDownload(source);
+                sourceAccess.put(source, allowed);
+            }
+            if (!allowed) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -276,22 +302,31 @@ public class FullTextContentStreams extends ContentStreamBase {
         String sourceName = textName != null && textName.endsWith(".txt")
             ? textName.substring(0, textName.length() - ".txt".length()) : null;
 
-        List<Bitstream> originals = new ArrayList<>();
-        List<Bitstream> sources = new ArrayList<>();
+        if (originals == null) {
+            indexOriginals(parentItem);
+        }
+        return originalsByName.getOrDefault(sourceName, originals);
+    }
+
+    private void indexOriginals(Item parentItem) {
+        List<Bitstream> files = new ArrayList<>();
+        Map<String, List<Bitstream>> byName = new HashMap<>();
         for (Bundle bundle : emptyIfNull(parentItem.getBundles())) {
             if (StringUtils.equals(Constants.CONTENT_BUNDLE_NAME, bundle.getName())) {
                 for (Bitstream bitstream : emptyIfNull(bundle.getBitstreams())) {
                     if (bitstream == null) {
                         continue;
                     }
-                    originals.add(bitstream);
-                    if (sourceName != null && sourceName.equals(bitstream.getName())) {
-                        sources.add(bitstream);
+                    files.add(bitstream);
+                    String name = bitstream.getName();
+                    if (name != null) {
+                        byName.computeIfAbsent(name, key -> new ArrayList<>()).add(bitstream);
                     }
                 }
             }
         }
-        return sources.isEmpty() ? originals : sources;
+        originals = files;
+        originalsByName = byName;
     }
 
     @Override
