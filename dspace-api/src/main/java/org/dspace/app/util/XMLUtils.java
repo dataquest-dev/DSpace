@@ -353,6 +353,7 @@ public class XMLUtils {
                 }
             }
 
+            // Without a scheme, use rooted native paths literally (no %/# decoding) and resolve others as file: URIs.
             if (scheme == null && (literalPath == null || literalPath.getRoot() == null)) {
                 try {
                     fileUri = new URI("file", fileUri.getSchemeSpecificPart(), fileUri.getFragment());

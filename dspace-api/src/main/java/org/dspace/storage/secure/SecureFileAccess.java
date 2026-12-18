@@ -29,14 +29,16 @@ public final class SecureFileAccess {
     private SecureFileAccess() {}
 
     /**
-     * Validate a given path against an allowed base path. Does not attempt to calculate "real path"
-     * before validation, as this breaks for new files which don't yet exist. This can make the resulting
-     * validation still vulnerable to symlink traversal in some cases
+     * Validate a given path against an allowed base path.
+     * Resolve allowed base paths to their real paths and map a file under a symlinked base onto the real base.
+     * The file itself may not exist yet, so its real path is not resolved. This can leave validation
+     * vulnerable to symlink traversal in some cases.
      * @param file the unvalidated file, usually derived from user input or configuration
      *             This MUST be an absolute path, and the caller is expected to calculate it based on best
      *             context (e.g. configured base path, CWD, dspace.dir, and so on)
      * @param allowedBasePaths list of allowed base paths for this use case as per system configuration
      * @param purpose the name of the calling component / use case for logging and inspection
+     * @return the validated path under the real base, which may differ from the input path
      * @throws IOException on validation failure
      */
     public static Path validatePathForWrite(String file, List<String> allowedBasePaths, String purpose)
