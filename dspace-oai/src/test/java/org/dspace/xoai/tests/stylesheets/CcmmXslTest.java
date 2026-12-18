@@ -1953,6 +1953,20 @@ public class CcmmXslTest extends AbstractXSLTest {
         assertPublicationKeepsTheIri(result);
     }
 
+    @Test
+    public void ccmmMigratedDuplicateOfAStatedRelationKeepsItsIdentifier() throws Exception {
+        String record = add(fixture(BARE), "dc", field("relation.isreferencedby", "none", SOURCE_URI));
+        String publication = field("local.additional.metadata", "none", "Publications (field_publications):"
+            + SOURCE_URI);
+        String dc = "<element name=\"dc\">";
+        String result = ccmmOf(once(record, dc, publication + dc));
+        String resource = "//ccmm:related_resource[ccmm:resource_url='" + SOURCE_URI + "']";
+        assertThat(result, is(ccmm().withXPath("count(" + resource + ")", equalTo("1"))));
+        assertThat(result, is(ccmm().withXPath(resource + "/ccmm:iri", equalTo(SOURCE_URI))));
+        assertThat(result, is(ccmm().withXPath(relationTypeOf(SOURCE_URI), equalTo(RELATION + "IsReferencedBy"))));
+        assertThat(result, is(ccmm().withXPath("count(" + resource + "/ccmm:identifier)", equalTo("1"))));
+    }
+
     private void assertPublicationKeepsTheIri(String result) {
         String resource = "//ccmm:related_resource[ccmm:resource_url='" + SOURCE_URI + "']";
         assertThat(result, is(ccmm().withXPath("count(" + resource + ")", equalTo("2"))));
