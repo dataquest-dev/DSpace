@@ -134,7 +134,11 @@ public class OREIngestionCrosswalk
 
         var followRedirects = configurationService
                 .getBooleanProperty("oai.harvester.ore.follow-redirects", false);
+        int connectTimeout = configurationService.getIntProperty("oai.harvester.ore.connect-timeout", 10000);
         var requestConfig = RequestConfig.custom()
+                .setConnectTimeout(connectTimeout)
+                .setConnectionRequestTimeout(connectTimeout)
+                .setSocketTimeout(configurationService.getIntProperty("oai.harvester.ore.read-timeout", 60000))
                 .setRedirectsEnabled(followRedirects).build();
 
         Document doc = new Document();
@@ -161,10 +165,13 @@ public class OREIngestionCrosswalk
 
         for (Element resource : aggregatedResources) {
             String href = resource.getAttributeValue("href");
+            if (StringUtils.isBlank(href)) {
+                throw new CrosswalkException("The href attribute is required for the ORE ingestion.");
+            }
             log.debug("ORE processing: " + href);
             String processedURL;
             try {
-                processedURL = new URIBuilder(href).build().toString();
+                processedURL = new URIBuilder(href.replace(" ", "%20")).build().toString();
             } catch (URISyntaxException e) {
                 throw new CrosswalkException("Could not parse URI: " + href, e);
             }
@@ -199,9 +206,6 @@ public class OREIngestionCrosswalk
                 targetBundle = targetBundles.get(0);
             }
 
-            if (StringUtils.isBlank(href)) {
-                throw new CrosswalkException("The href attribute is required for the ORE ingestion.");
-            }
             try (CloseableHttpClient httpClient = buildHttpClient(requestConfig)) {
                 if (!validResourceUri(processedURL)) {
                     throw new FileNotFoundException("Invalid resource URI: " + processedURL);
@@ -307,7 +311,8 @@ public class OREIngestionCrosswalk
 
     /**
      * Validate a resource URI against the host and scheme of the remote OAI endpoint, or a configured
-     * list of allowed prefixes. Some default forbidden hosts are also included to prevent SSRF.
+     * list of allowed prefixes. IP literals are checked against {@link #isForbiddenAddress(InetAddress)}
+     * even when host validation is disabled.
      * Even if the URL prefix validation is disabled, schemes will still be enforced to http(s) so file:/// and
      * other unwanted schemes cannot be used
      * @param resourceUrl the resource URL of the aggregated ORE resource
@@ -374,21 +379,31 @@ public class OREIngestionCrosswalk
     }
 
     /**
-     * Check an address against the forbidden addresses. Loopback, wildcard and link-local addresses (which
-     * include the 169.254.169.254 cloud metadata endpoint) are always forbidden, as are the IP addresses
-     * configured in oai.harvester.ore.file.forbiddenHostUrls.
+     * Loopback, wildcard, link-local and multicast addresses and addresses in
+     * oai.harvester.ore.file.forbiddenHostUrls are always forbidden. Site-local, IPv6 unique local
+     * (fc00::/7) and CGNAT (100.64.0.0/10) addresses are forbidden unless
+     * oai.harvester.ore.file.allowPrivateAddresses is true.
      * @param address the address to check
      * @return true if the address must not be requested
      */
     boolean isForbiddenAddress(InetAddress address) {
         initializeForbiddenHosts();
-        return address.isLoopbackAddress() || address.isAnyLocalAddress() || address.isLinkLocalAddress()
-                || forbiddenAddresses.contains(address);
+        if (address.isLoopbackAddress() || address.isAnyLocalAddress() || address.isLinkLocalAddress()
+                || address.isMulticastAddress() || forbiddenAddresses.contains(address)) {
+            return true;
+        }
+        if (configurationService.getBooleanProperty("oai.harvester.ore.file.allowPrivateAddresses", false)) {
+            return false;
+        }
+        byte[] raw = address.getAddress();
+        return address.isSiteLocalAddress()
+                || (raw.length == 16 && (raw[0] & 0xfe) == 0xfc)
+                || (raw.length == 4 && raw[0] == 100 && (raw[1] & 0xc0) == 0x40);
     }
 
     /**
-     * Build the HTTP client for ORE resources. Its DNS resolver rejects hosts that resolve to a forbidden
-     * address, so the check also applies to hostnames that point to internal addresses and to redirects
+     * Build the HTTP client for ORE resources. Its DNS resolver rejects hosts if any resolved address
+     * is forbidden by {@link #isForbiddenAddress(InetAddress)}. This check also applies to redirects
      * (if enabled). When an outbound proxy is configured, the proxy resolves the target host, so only
      * {@link #validResourceUri(String)} applies.
      * @param requestConfig the request configuration
