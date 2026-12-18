@@ -335,7 +335,7 @@ in `local.cfg`:
       - '-c'
       - |
         while (!</dev/tcp/dspacedb/5432) > /dev/null 2>&1; do sleep 1; done;
-        /dspace/bin/dspace database migrate
+        /dspace/bin/dspace database migrate || exit 1
         /dspace/bin/start-handle-server
         java -jar /dspace/webapps/server-boot.jar
     ports: !override
