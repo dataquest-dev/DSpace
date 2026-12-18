@@ -46,6 +46,7 @@ import org.dspace.discovery.MockSolrSearchCore;
 import org.dspace.eperson.Group;
 import org.dspace.eperson.factory.EPersonServiceFactory;
 import org.dspace.eperson.service.GroupService;
+import org.dspace.services.ConfigurationService;
 import org.dspace.services.factory.DSpaceServicesFactory;
 import org.dspace.versioning.Version;
 import org.junit.Assert;
@@ -364,6 +365,91 @@ public class RestrictedBundleBitstreamIT extends AbstractIntegrationTestWithData
         // Text that belongs to the current file is not extracted again
         runDSpaceScript("filter-media", "-i", item.getHandle());
         Assert.assertEquals(texts.get(0).getID(), getTextBitstreams(item, "report.txt.txt").get(0).getID());
+    }
+
+    @Test
+    public void testMediaFilterRemovesOnlyStaleTextNextToSameNamedUpload() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Item item = ItemBuilder.createItem(context, collection)
+                .withTitle("Archived item with extracted and uploaded text of the same name")
+                .inArchive()
+                .build();
+        Bitstream source = BitstreamBuilder.createBitstream(context, item,
+                IOUtils.toInputStream("original scan", CharEncoding.UTF_8))
+                .withName("scan.txt").guessFormat().build();
+        context.restoreAuthSystemState();
+        context.commit();
+
+        runDSpaceScript("filter-media", "-i", item.getHandle());
+        Bitstream extracted = getTextBitstreams(item, "scan.txt.txt").get(0);
+        Assert.assertNotNull(getRecordedSourceChecksum(extracted));
+
+        context.turnOffAuthorisationSystem();
+        bitstreamService.delete(context, context.reloadEntity(source));
+        Item reloadedItem = context.reloadEntity(item);
+        BitstreamBuilder.createBitstream(context, reloadedItem,
+                IOUtils.toInputStream("replacement scan", CharEncoding.UTF_8))
+                .withName("scan.txt").guessFormat().build();
+        Bitstream uploaded = BitstreamBuilder.createBitstream(context, reloadedItem,
+                IOUtils.toInputStream("corrected OCR text", CharEncoding.UTF_8), "TEXT")
+                .withName("scan.txt.txt").build();
+        context.restoreAuthSystemState();
+        context.commit();
+
+        runDSpaceScript("filter-media", "-i", item.getHandle());
+
+        List<Bitstream> texts = getTextBitstreams(item, "scan.txt.txt");
+        Assert.assertEquals("Only the uploaded text should be left", 1, texts.size());
+        Assert.assertEquals(uploaded.getID(), texts.get(0).getID());
+        Assert.assertNotEquals(extracted.getID(), texts.get(0).getID());
+    }
+
+    @Test
+    public void testMediaFilterKeepsUploadedTextWithUnrelatedIsFormatOf() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Item item = ItemBuilder.createItem(context, collection)
+                .withTitle("Archived item with uploaded OCR text linked to a scan")
+                .inArchive()
+                .build();
+        BitstreamBuilder.createBitstream(context, item, IOUtils.toInputStream("scan", CharEncoding.UTF_8))
+                .withName("scan.txt").guessFormat().build();
+        Bitstream uploaded = BitstreamBuilder.createBitstream(context, item,
+                IOUtils.toInputStream("uploaded OCR text", CharEncoding.UTF_8), "TEXT")
+                .withName("scan.txt.txt")
+                .withMetadata("dc", "relation", "isformatof", null, "https://example.org/ocr/scan")
+                .build();
+        context.restoreAuthSystemState();
+        context.commit();
+
+        runDSpaceScript("filter-media", "-i", item.getHandle());
+
+        Assert.assertEquals(uploaded.getID(), getTextBitstreams(item, "scan.txt.txt").get(0).getID());
+    }
+
+    @Test
+    public void testMediaFilterKeepsLegacyTextWithoutReadWhenTextIsNotRestricted() throws Exception {
+        ConfigurationService configurationService = DSpaceServicesFactory.getInstance().getConfigurationService();
+        configurationService.setProperty("core.authorization.restricted-bundle", new String[] {"LICENSE", "SWORD"});
+
+        context.turnOffAuthorisationSystem();
+        Item item = ItemBuilder.createItem(context, collection)
+                .withTitle("Archived item with legacy extracted text without READ policies")
+                .inArchive()
+                .build();
+        BitstreamBuilder.createBitstream(context, item, IOUtils.toInputStream("source", CharEncoding.UTF_8))
+                .withName("legacy.txt").guessFormat().build();
+        Bitstream legacy = BitstreamBuilder.createBitstream(context, item,
+                IOUtils.toInputStream("legacy filter output", CharEncoding.UTF_8), "TEXT")
+                .withName("legacy.txt.txt").build();
+        legacy.setSource(context, "Written by FormatFilter org.dspace.app.mediafilter.TikaTextExtractionFilter");
+        bitstreamService.update(context, legacy);
+        authorizeService.removeAllPolicies(context, legacy);
+        context.restoreAuthSystemState();
+        context.commit();
+
+        runDSpaceScript("filter-media", "-i", item.getHandle());
+
+        Assert.assertEquals(legacy.getID(), getTextBitstreams(item, "legacy.txt.txt").get(0).getID());
     }
 
     @Test
