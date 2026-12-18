@@ -17,7 +17,7 @@ import org.apache.solr.client.solrj.SolrQuery;
 import org.apache.solr.common.SolrDocument;
 import org.apache.solr.common.SolrDocumentList;
 import org.dspace.AbstractIntegrationTestWithDatabase;
-import org.dspace.app.mediafilter.factory.MediaFilterServiceFactory;
+import org.dspace.app.mediafilter.TikaTextExtractionFilter;
 import org.dspace.app.mediafilter.service.MediaFilterService;
 import org.dspace.authorize.factory.AuthorizeServiceFactory;
 import org.dspace.authorize.service.AuthorizeService;
@@ -65,8 +65,6 @@ public class RestrictedBundleBitstreamIT extends AbstractIntegrationTestWithData
     private final BundleService bundleService = ContentServiceFactory.getInstance().getBundleService();
     private final WorkspaceItemService workspaceItemService =
             ContentServiceFactory.getInstance().getWorkspaceItemService();
-    private final MediaFilterService mediaFilterService =
-            MediaFilterServiceFactory.getInstance().getMediaFilterService();
     private final InstallItemService installItemService = ContentServiceFactory.getInstance().getInstallItemService();
     private final ItemService itemService = ContentServiceFactory.getInstance().getItemService();
     private final AuthorizeService authorizeService = AuthorizeServiceFactory.getInstance().getAuthorizeService();
@@ -142,28 +140,35 @@ public class RestrictedBundleBitstreamIT extends AbstractIntegrationTestWithData
 
     @Test
     public void testRestrictedBundleBitstreamMediaFilter() throws Exception {
+        MediaFilterService mediaFilterService = DSpaceServicesFactory.getInstance().getServiceManager()
+                .getServiceByName(null, MediaFilterService.class);
+        mediaFilterService.setFilterClasses(List.of(new TikaTextExtractionFilter()));
+
         context.turnOffAuthorisationSystem();
-        // New public item, in archive. Then add a TEXT bundle + bitstream and call the
-        // "update policies" method with the media filter service, which normally applies additional policies.
+        Group anonymous = groupService.findByName(context, Group.ANONYMOUS);
         Item item = ItemBuilder.createItem(context, collection)
-                .withTitle("Archived item with SWORD bundle added")
+                .withTitle("Archived item with a public original and restricted text")
                 .inArchive()
                 .build();
+        Bitstream original = BitstreamBuilder.createBitstream(context, item,
+                IOUtils.toInputStream("source", CharEncoding.UTF_8))
+                .withName("derived.pdf").withReaderGroup(anonymous).build();
         Bundle textBundle = BundleBuilder.createBundle(context, item).withName("TEXT").build();
-        InputStream bitstreamContent = IOUtils.toInputStream("Test archived bitstream", CharEncoding.UTF_8);
-        Bitstream bitstream = BitstreamBuilder.createBitstream(context, item, bitstreamContent)
-                .withName("Derived fulltext file").build();
-        bundleService.addBitstream(context, textBundle, bitstream);
-        mediaFilterService.updatePoliciesOfDerivativeBitstreams(context, item, bitstream);
+        Bitstream text = BitstreamBuilder.createBitstream(context, textBundle,
+                IOUtils.toInputStream("extracted text", CharEncoding.UTF_8))
+                .withName("derived.pdf.txt").build();
+        authorizeService.addPolicy(context, text, Constants.READ, anonymous);
+        Assert.assertTrue("Anonymous should have READ on the text before the policy refresh",
+                authorizeService.getPoliciesActionFilter(context, text, Constants.READ).stream()
+                        .anyMatch(policy -> anonymous.equals(policy.getGroup())));
+
+        mediaFilterService.updatePoliciesOfDerivativeBitstreams(context, item, original);
         context.restoreAuthSystemState();
 
-        // Expect NO policies on bundle or bitstream
-        Bundle reloadedSwordBundle = context.reloadEntity(textBundle);
-        Bitstream reloadedSwordBitstream = context.reloadEntity(bitstream);
-        Assert.assertTrue("TEXT bundle should contain no resource policies",
-                authorizeService.getPolicies(context, reloadedSwordBundle).isEmpty());
         Assert.assertTrue("TEXT bitstream should contain no resource policies",
-                authorizeService.getPolicies(context, reloadedSwordBitstream).isEmpty());
+                authorizeService.getPolicies(context, text).isEmpty());
+        Assert.assertTrue("TEXT bundle should contain no resource policies",
+                authorizeService.getPolicies(context, textBundle).isEmpty());
     }
 
     @Test

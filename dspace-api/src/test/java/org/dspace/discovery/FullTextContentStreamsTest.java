@@ -13,6 +13,8 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayInputStream;
@@ -478,6 +480,31 @@ public class FullTextContentStreamsTest {
         streams.init(item);
 
         assertEquals("Text must be indexed when every ORIGINAL file is public", "doc.pdf.txt", streams.getName());
+    }
+
+    @Test
+    public void testSourceAccessIsCheckedOncePerItem() throws Exception {
+        UUID publicId = UUID.randomUUID();
+        UUID otherId = UUID.randomUUID();
+        when(publicOriginalBitstream.getID()).thenReturn(publicId);
+        when(otherOriginalBitstream.getID()).thenReturn(otherId);
+        when(item.getBundles()).thenReturn(Arrays.asList(originalBundle, textBundle));
+        when(originalBundle.getBitstreams()).thenReturn(Arrays.asList(publicOriginalBitstream, otherOriginalBitstream));
+        when(textBundle.getBitstreams()).thenReturn(Arrays.asList(textBitstream1, textBitstream2, textBitstream3));
+        when(authorizeService.getPoliciesActionFilter(null, otherOriginalBitstream, Constants.READ))
+            .thenReturn(Collections.singletonList(anonymousReadPolicy));
+
+        streams.init(item);
+
+        assertEquals("Full Text 1;Full Text 2;Full Text 3", streams.getName());
+        assertEquals((Long) 6L, streams.getSize());
+        assertEquals("\nThis is text 1\nThis is text 2\nThis is text 3",
+                     IOUtils.toString(streams.getStream(), StandardCharsets.UTF_8));
+
+        verify(authorizeService, times(1)).getPoliciesActionFilter(null, publicOriginalBitstream, Constants.READ);
+        verify(clarinLicenseResourceMappingService, times(1)).findByBitstreamUUID(null, publicId);
+        verify(authorizeService, times(1)).getPoliciesActionFilter(null, otherOriginalBitstream, Constants.READ);
+        verify(clarinLicenseResourceMappingService, times(1)).findByBitstreamUUID(null, otherId);
     }
 
     /**
