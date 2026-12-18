@@ -1821,7 +1821,7 @@
             relation, an untyped one to an assumed one.  Every relation the record states is
             published, also two different ones to one resource - choosing between them would be
             correcting the record.  The same relation stated twice (dc.relation and the migrated
-            catalogue's publications) is one element, the first.  Resources known only by a title
+            catalogue's publications) is one element, with an identifier if available.  Resources known only by a title
             have no identity to compare and all stay.  A URL that is already one of the record's
             distributions (a featured service also given as the demo, a web service also given as
             the source) is not repeated as a related resource: CCMM says distributions SHALL NOT be
@@ -1836,7 +1836,7 @@
                 <xsl:for-each-group select="current-group()[cw:relationRank(.) = $best]"
                                     group-by="string(ccmm:resource_relation_type/ccmm:iri)">
                     <xsl:variable name="nth" select="position()"/>
-                    <xsl:for-each select="current-group()[1]">
+                    <xsl:for-each select="(current-group()[ccmm:identifier], current-group())[1]">
                         <!-- without the cw:assumed mark and its namespace, on every level -->
                         <xsl:copy copy-namespaces="no">
                             <xsl:copy-of select="node()[not($nth &gt; 1 and self::ccmm:iri)]" copy-namespaces="no"/>
