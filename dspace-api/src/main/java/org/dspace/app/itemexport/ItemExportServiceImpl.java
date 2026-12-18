@@ -194,11 +194,11 @@ public class ItemExportServiceImpl implements ItemExportService {
             if (itemDir.mkdir()) {
                 // make it this far, now start exporting
                 writeMetadata(c, myItem, itemDir, migrate);
-                writeBitstreams(c, myItem, itemDir, excludeBitstreams);
                 writeCollections(myItem, itemDir);
                 if (!migrate) {
                     writeHandle(c, myItem, itemDir);
                 }
+                writeBitstreams(c, myItem, itemDir, excludeBitstreams);
             } else {
                 throw new Exception("Error, can't make dir " + itemDir);
             }
