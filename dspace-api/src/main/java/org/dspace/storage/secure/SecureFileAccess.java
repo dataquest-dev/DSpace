@@ -57,6 +57,26 @@ public final class SecureFileAccess {
                 return resolvedPath;
             }
         }
+        for (String allowedBasePath : allowedBasePaths) {
+            Path alias = Path.of(allowedBasePath).toAbsolutePath();
+            Path prefix = filePath.startsWith(alias) ? alias : alias.normalize();
+            if (!filePath.startsWith(prefix)) {
+                continue;
+            }
+            Path basePath = alias.toRealPath();
+            try {
+                if (!Files.isSameFile(alias.normalize(), basePath)) {
+                    continue;
+                }
+            } catch (IOException e) {
+                // Normalizing a symlink followed by ".." can leave a nonexistent path.
+                continue;
+            }
+            Path mappedPath = basePath.resolve(prefix.relativize(filePath)).normalize();
+            if (mappedPath.startsWith(basePath)) {
+                return mappedPath;
+            }
+        }
 
         // If no valid path was resolved and returned by now
         // we raise an exception and treat this as illegal access
