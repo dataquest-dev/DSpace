@@ -11,7 +11,6 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.net.URI;
-import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -343,28 +342,20 @@ public class XMLUtils {
 
             String scheme = fileUri.getScheme();
 
-            // If our URI has a null scheme, that means it's a relative URI or missing its scheme (e.g. /tmp/path)
-            // Because we only accept file URIs, we'll attempt to recreate it as a file URI.
-            if (scheme == null) {
-                try {
-                    fileUri = new URI("file", fileUri.getSchemeSpecificPart(), fileUri.getFragment());
-                    scheme = fileUri.getScheme();
-                } catch (URISyntaxException e) {
-                    throw new SAXException("Cannot convert to absolute file URI:" + systemId, e);
-                }
-            }
-
             // Only allow for "file" scheme
-            if (!"file".equalsIgnoreCase(scheme)) {
+            if (scheme != null && !"file".equalsIgnoreCase(scheme)) {
                 throw new SAXException("External resources not allowed: " + systemId +
                         ". Only local file paths are permitted.");
             }
 
             Path resolvedPath;
             try {
-                resolvedPath = Paths.get(fileUri).toAbsolutePath().normalize();
+                resolvedPath = (scheme == null ? Paths.get(systemId) : Paths.get(fileUri).toAbsolutePath()).normalize();
             } catch (Exception e) {
                 throw new SAXException("Invalid path: " + systemId, e);
+            }
+            if (!resolvedPath.isAbsolute()) {
+                throw new SAXException("Invalid path: " + systemId);
             }
 
             boolean isAllowed = false;
