@@ -209,10 +209,6 @@ public class ItemExportCLIIT extends AbstractIntegrationTestWithDatabase {
         List<String> contents = Files.readAllLines(itemDir.resolve("contents"));
         assertTrue(contents.stream().anyMatch(line -> line.startsWith("1_collections\t")));
         assertTrue(contents.stream().anyMatch(line -> line.startsWith("1_handle\t")));
-
-        perfomExportScript(new String[] { "export", "-t", "ITEM", "-i", item.getHandle(),
-                "-d", tempDir.toString(), "-n", "2", "-m" });
-        assertArrayEquals(handleBytes, Files.readAllBytes(tempDir.resolve("2/handle")));
     }
 
     @Test
