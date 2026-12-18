@@ -112,6 +112,13 @@ public class HttpHeadersInitializerTest {
     }
 
     @Test
+    public void ifMatchWithAnUnclosedQuoteAfterOurEtagIsAccepted() throws Exception {
+        request.addHeader("If-Match", QUOTED_CHECKSUM + ", \"unfinished");
+
+        assertTrue(initializer().isValid());
+    }
+
+    @Test
     public void ifMatchOnAWeakEtagIsRejected() throws Exception {
         request.addHeader("If-Match", "W/" + QUOTED_CHECKSUM);
 
@@ -164,6 +171,13 @@ public class HttpHeadersInitializerTest {
 
         assertFalse(initializer().isValid());
         assertEquals(SC_NOT_MODIFIED, response.getStatus());
+    }
+
+    @Test
+    public void ifNoneMatchWithATrailingCommaDoesNotMatchAnEmptyChecksum() throws Exception {
+        request.addHeader("If-None-Match", "\"other\",");
+
+        assertTrue(initializer().withChecksum("").isValid());
     }
 
     @Test

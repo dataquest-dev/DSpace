@@ -311,21 +311,29 @@ public class HttpHeadersInitializer {
         return false;
     }
 
-    /** Split at unquoted commas, scanning from the right to preserve handling of unmatched quotes. */
+    /** Split on commas outside paired quotes, dropping trailing empty tags as String.split(",") does. */
     private static Deque<String> splitEntityTags(String header) {
         Deque<String> tags = new ArrayDeque<>();
         int end = header.length();
-        boolean inQuotes = false;
-        for (int i = end - 1; i >= 0; i--) {
+        while (end > 0 && header.charAt(end - 1) == ',') {
+            end--;
+        }
+        int start = 0;
+        for (int i = 0; i < end; i++) {
             char c = header.charAt(i);
             if (c == '"') {
-                inQuotes = !inQuotes;
-            } else if (c == ',' && !inQuotes) {
-                tags.addFirst(header.substring(i + 1, end));
-                end = i;
+                int closingQuote = header.indexOf('"', i + 1);
+                if (closingQuote != -1) {
+                    i = closingQuote;
+                }
+            } else if (c == ',') {
+                tags.addLast(header.substring(start, i));
+                start = i + 1;
             }
         }
-        tags.addFirst(header.substring(0, end));
+        if (end > 0 || header.isEmpty()) {
+            tags.addLast(header.substring(start, end));
+        }
         return tags;
     }
 
