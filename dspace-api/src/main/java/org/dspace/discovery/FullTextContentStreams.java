@@ -63,7 +63,10 @@ public class FullTextContentStreams extends ContentStreamBase {
 
     public static final String FULLTEXT_BUNDLE = "TEXT";
 
-    // start of the dc.source that processBitstream sets on every bitstream it writes
+    /**
+     * Start of the dc.source the media filter (MediaFilterServiceImpl.processBitstream) sets on every
+     * bitstream it writes.
+     */
     public static final String FORMAT_FILTER_SOURCE_PREFIX = "Written by FormatFilter ";
 
     /**
@@ -185,6 +188,7 @@ public class FullTextContentStreams extends ContentStreamBase {
             if (!licenseAllowsAnonymous(textBitstream)) {
                 return false;
             }
+            // With no same-named original, the fallback returns the cached originals list itself.
             if (sources != originals) {
                 return allSourcesDownloadable(sources);
             }

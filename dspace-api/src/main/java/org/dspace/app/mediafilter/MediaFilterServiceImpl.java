@@ -340,7 +340,7 @@ public class MediaFilterServiceImpl implements MediaFilterService, InitializingB
         List<Bundle> bundles = itemService.getBundles(item, formatFilter.getBundleName());
 
         if (!bundles.isEmpty()) {
-            // For forced runs keep the last matching bundle and all matching bitstreams
+            // only finds the last matching bundle and all matching bitstreams in the proper bundle(s)
             for (Bundle bundle : bundles) {
                 List<Bitstream> bitstreams = bundle.getBitstreams();
 
@@ -456,8 +456,9 @@ public class MediaFilterServiceImpl implements MediaFilterService, InitializingB
      * Extracted text is only indexed when the source checksum it records belongs to a current source file with
      * the same name, and admin-only text (a restricted TEXT bundle) must record one, see
      * {@link FullTextContentStreams}. Extract it again, without waiting for a forced run, when it records the
-     * checksum of a file that is gone (replaced by another file with the same name), or when restricted TEXT contains
-     * filter output with no checksum or READ policies (e.g. copied by versioning). Text the media filter did not write
+     * checksum of a file that is gone (replaced by another file with the same name), or when it is filter output
+     * that predates the checksum and has no READ policies while TEXT is a restricted bundle
+     * (e.g. copied by versioning). Text the media filter did not write
      * (e.g. uploaded OCR text) and older filter output that still has READ policies are left alone.
      */
     private boolean isStaleExtractedText(Context context, Item item, Bitstream source, FormatFilter formatFilter,

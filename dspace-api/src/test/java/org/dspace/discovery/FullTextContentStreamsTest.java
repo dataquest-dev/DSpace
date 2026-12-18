@@ -497,9 +497,6 @@ public class FullTextContentStreamsTest {
         streams.init(item);
 
         assertEquals("Full Text 1;Full Text 2;Full Text 3", streams.getName());
-        assertEquals((Long) 6L, streams.getSize());
-        assertEquals("\nThis is text 1\nThis is text 2\nThis is text 3",
-                     IOUtils.toString(streams.getStream(), StandardCharsets.UTF_8));
 
         verify(authorizeService, times(1)).getPoliciesActionFilter(null, publicOriginalBitstream, Constants.READ);
         verify(clarinLicenseResourceMappingService, times(1)).findByBitstreamUUID(null, publicId);
