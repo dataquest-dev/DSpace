@@ -15,13 +15,11 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.io.ByteArrayInputStream;
-import java.io.File;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.stream.Collectors;
 
 import org.apache.commons.codec.CharEncoding;
 import org.apache.commons.io.IOUtils;
@@ -79,11 +77,8 @@ public class ItemExportCLIIT extends AbstractIntegrationTestWithDatabase {
         context.restoreAuthSystemState();
 
         tempDir = Files.createTempDirectory("safExportTest");
-        File file = new File(configurationService.getProperty("org.dspace.app.itemexport.work.dir"));
-        if (!file.exists()) {
-            Files.createDirectory(Path.of(file.getAbsolutePath()));
-        }
-        workDir = Path.of(file.getAbsolutePath());
+        workDir = Files.createTempDirectory("safExportWork");
+        configurationService.setProperty("org.dspace.app.itemexport.work.dir", workDir.toString());
 
         configurationService.setProperty("org.dspace.app.itemexport.allowed.dir",
                 new String[] { tempDir.toString(), workDir.toString() });
@@ -93,9 +88,7 @@ public class ItemExportCLIIT extends AbstractIntegrationTestWithDatabase {
     @Override
     public void destroy() throws Exception {
         PathUtils.deleteOnExit(tempDir);
-        for (Path path : Files.list(workDir).collect(Collectors.toList())) {
-            PathUtils.delete(path);
-        }
+        PathUtils.delete(workDir);
         super.destroy();
     }
 
