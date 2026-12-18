@@ -14,6 +14,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -21,6 +22,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import org.dspace.app.util.XMLUtils.PathRestrictedEntityResolver;
+import org.junit.Assume;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -68,6 +70,24 @@ public class XMLUtils_PathRestrictedEntityResolverTest {
         InputSource result = resolver.resolveEntity(null, systemId);
         // resolved successfully!
         assertNotNull(result);
+    }
+
+    @Test
+    public void plainFilePath_withDriveAfterLeadingSlash_isResolvedOnWindows() throws Exception {
+        Assume.assumeTrue(File.separatorChar == '\\');
+        byte[] content = "<!ELEMENT item EMPTY>".getBytes(StandardCharsets.UTF_8);
+        Files.write(allowedFile, content);
+        PathRestrictedEntityResolver resolver = new PathRestrictedEntityResolver(allowedDir.toString());
+
+        String systemId = "/" + allowedFile.toString().replace('\\', '/');
+        InputSource result = resolver.resolveEntity(null, systemId);
+        try (InputStream stream = result.getByteStream()) {
+            assertArrayEquals(content, stream.readAllBytes());
+        }
+
+        String missingId = "/" + allowedDir.resolve("missing.dtd").toString().replace('\\', '/');
+        SAXException ex = assertThrows(SAXException.class, () -> resolver.resolveEntity(null, missingId));
+        assertTrue(ex.getMessage().contains("File not found"));
     }
 
     @Test
