@@ -213,10 +213,10 @@ public class ConfigFileServiceImpl implements ConfigFileService {
         }
 
         Path configDir = getConfigDirectory().toAbsolutePath().normalize();
-        Path source = filePath.toAbsolutePath().normalize();
+        Path parent = filePath.toAbsolutePath().normalize().getParent();
         // Keep the config-relative folder so files with the same name get separate backups.
-        Path backupDir = source.startsWith(configDir)
-                ? getBackupDirectory().resolve(configDir.relativize(source)).getParent()
+        Path backupDir = parent.startsWith(configDir)
+                ? getBackupDirectory().resolve(configDir.relativize(parent))
                 : getBackupDirectory();
         String backupName = filePath.getFileName() + ".backup." + backupTimestamp();
 
