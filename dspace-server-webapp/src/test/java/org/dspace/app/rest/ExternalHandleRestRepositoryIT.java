@@ -390,6 +390,30 @@ public class ExternalHandleRestRepositoryIT extends AbstractControllerIntegratio
     }
 
     @Test
+    public void shortMagicUrlIsListedAndNotUpdatable() throws Exception {
+        String targetUrl = "https://example.org/short";
+        String magicUrl = ExternalHandleConstants.MAGIC_BEAN + "title" + ExternalHandleConstants.MAGIC_BEAN + targetUrl;
+        context.turnOffAuthorisationSystem();
+        org.dspace.handle.Handle handle;
+        try {
+            handle = ClarinHandleBuilder.createHandle(context, prefix + "short", magicUrl).build();
+            context.commit();
+        } finally {
+            context.restoreAuthSystemState();
+        }
+
+        allowAnyUrl();
+        updateHandleIsNotFound(handle.getHandle(), "token0");
+
+        String entry = "$[?(@.handle == '" + HandlePlugin.getCanonicalHandlePrefix() + handle.getHandle() + "')]";
+        getClient().perform(get("/api/services/handles/magic"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(entry + ".url", hasItem(targetUrl)))
+                .andExpect(jsonPath(entry + ".title", hasItem("title")))
+                .andExpect(jsonPath(entry + ".repository").doesNotExist());
+    }
+
+    @Test
     public void updateOfHandleWithMagicMarkerInsideUrlIsNotFound() throws Exception {
         // HandlePlugin resolves this as a plain url, so it is not an external handle with a token
         String url = TEST_URL + handlesWithMagicURLs.get(0).getUrl();
