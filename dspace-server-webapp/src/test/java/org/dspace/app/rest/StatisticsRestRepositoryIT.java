@@ -1025,8 +1025,13 @@ public class StatisticsRestRepositoryIT extends AbstractControllerIntegrationTes
         session.refresh(bitstream);
         context.restoreAuthSystemState();
 
-        // The higher count puts the legacy facet first, so its label should survive the merge.
-        for (String id : List.of(String.valueOf(legacyId), String.valueOf(legacyId), bitstream.getID().toString())) {
+        // Solr returns the other bitstream first (4), then the legacy (3) and UUID (2) facets.
+        // The merged point must lead with 5 views and use the UUID facet's label.
+        String legacy = String.valueOf(legacyId);
+        String mergedId = bitstream.getID().toString();
+        String mergedLabel = bitstream.getName();
+        String otherId = bitstreamVisited.getID().toString();
+        for (String id : List.of(legacy, legacy, legacy, mergedId, mergedId, otherId, otherId, otherId, otherId)) {
             SolrInputDocument document = new SolrInputDocument();
             document.addField("id", id);
             document.addField("type", Constants.BITSTREAM);
@@ -1039,12 +1044,15 @@ public class StatisticsRestRepositoryIT extends AbstractControllerIntegrationTes
 
         configurationService.setProperty("usage-statistics.authorization.admin.usage", false);
         String reportId = itemNotVisitedWithBitstreams.getID() + "_" + TOTAL_DOWNLOADS_REPORT_ID;
-        UsageReportPointDsoTotalVisitsRest point = getExpectedDsoViews(bitstream, 3);
-        point.setLabel(bitstream.getName() + "(legacy)");
         getClient().perform(get("/api/statistics/usagereports/" + reportId))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$", Matchers.is(UsageReportMatcher.matchUsageReport(
-                reportId, TOTAL_DOWNLOADS_REPORT_ID, List.of(point)))));
+            .andExpectAll(
+                jsonPath("$.points", Matchers.hasSize(2)),
+                jsonPath("$.points[?(@.id == '" + mergedId + "')].label", Matchers.contains(mergedLabel)),
+                jsonPath("$.points[0].id").value(mergedId),
+                jsonPath("$.points[0].values.views").value(5),
+                jsonPath("$.points[1].id").value(otherId),
+                jsonPath("$.points[1].values.views").value(4));
     }
 
     @Test
