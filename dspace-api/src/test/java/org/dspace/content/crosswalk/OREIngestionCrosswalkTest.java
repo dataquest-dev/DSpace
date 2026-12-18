@@ -66,6 +66,7 @@ public class OREIngestionCrosswalkTest extends AbstractIntegrationTestWithDataba
     private Item item;
     private ItemService itemService;
     private EPerson prevUser;
+    private DSpaceHttpClientFactory mockFactoryInstance;
     private CloseableHttpClient mockClient;
     private HttpClientBuilder mockBuilder;
 
@@ -318,6 +319,35 @@ public class OREIngestionCrosswalkTest extends AbstractIntegrationTestWithDataba
     }
 
     @Test
+    public void testIngestRejectsZeroConnectTimeout() throws Exception {
+        assertInvalidTimeout("oai.harvester.ore.connect-timeout", 0);
+    }
+
+    @Test
+    public void testIngestRejectsNegativeReadTimeout() throws Exception {
+        ConfigurationService configurationService = DSpaceServicesFactory.getInstance().getConfigurationService();
+        configurationService.setProperty("oai.harvester.ore.connect-timeout", null);
+        assertInvalidTimeout("oai.harvester.ore.read-timeout", -1);
+    }
+
+    private void assertInvalidTimeout(String property, int value) throws Exception {
+        Item target = ItemBuilder.createItem(context, item.getOwningCollection()).withTitle("Empty item").build();
+        assertTrue(target.getBundles().isEmpty());
+        Element entry = createValidOREEntry();
+        DSpaceServicesFactory.getInstance().getConfigurationService().setProperty(property, value);
+
+        try (MockedStatic<DSpaceHttpClientFactory> mockedFactory = mockHttpClient(200, "Test bitstream content")) {
+            IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                    () -> crosswalk.ingest(context, target, entry, false));
+            assertTrue(exception.getMessage().contains(property));
+            assertTrue(exception.getMessage().contains(String.valueOf(value)));
+            mockedFactory.verifyNoInteractions();
+            Mockito.verifyNoInteractions(mockFactoryInstance, mockBuilder, mockClient);
+        }
+        assertTrue("Should not create a bundle", itemService.getBundles(target, "ORIGINAL").isEmpty());
+    }
+
+    @Test
     public void testSchemeValidation() throws Exception {
         boolean result = crosswalk.validResourceUri("file:///etc/passwd");
         assertFalse("file:// scheme should be forbidden", result);
@@ -411,7 +441,7 @@ public class OREIngestionCrosswalkTest extends AbstractIntegrationTestWithDataba
         MockedStatic<DSpaceHttpClientFactory> mockedFactory = Mockito.mockStatic(DSpaceHttpClientFactory.class);
 
         mockClient = mock(CloseableHttpClient.class);
-        DSpaceHttpClientFactory mockFactoryInstance = mock(DSpaceHttpClientFactory.class);
+        mockFactoryInstance = mock(DSpaceHttpClientFactory.class);
         CloseableHttpResponse mockResponse = mockHttpResponse(statusCode, content);
 
         mockBuilder = mock(HttpClientBuilder.class, Mockito.RETURNS_SELF);
