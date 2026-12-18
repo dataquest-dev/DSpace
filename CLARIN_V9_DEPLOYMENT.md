@@ -292,14 +292,17 @@ docker exec dspacedb<N> pg_dump -U dspace dspace > dump.sql
 On the v9 host:
 
 ```sh
+(
+set -e
 $DC stop dspace
 docker cp dump.sql dspacedb5:/tmp/dump.sql
-docker exec dspacedb5 bash -c "dropdb -U dspace dspace && createdb -U dspace --owner=dspace --encoding=UNICODE dspace && psql -U dspace -d dspace -f /tmp/dump.sql"
+docker exec dspacedb5 bash -c "dropdb -U dspace dspace && createdb -U dspace --owner=dspace --encoding=UNICODE dspace && psql -v ON_ERROR_STOP=1 -U dspace -d dspace -f /tmp/dump.sql"
 $DC run --rm --no-deps --entrypoint /bin/bash dspace -c "/dspace/bin/dspace database repair && /dspace/bin/dspace database migrate ignored"
-$DC start dspace
 docker cp /path/to/assetstore dspace5:/dspace/
+$DC start dspace
 docker exec dspace5 /dspace/bin/dspace index-discovery -b
 docker exec dspace5 /dspace/bin/dspace oai import -c
+)
 ```
 
 The source folder must be called `assetstore`. No `chown` is needed, the v9 image runs as root.
