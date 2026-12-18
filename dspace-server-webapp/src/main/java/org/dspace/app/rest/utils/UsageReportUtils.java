@@ -287,6 +287,9 @@ public class UsageReportUtils {
                 UsageReportPointDsoTotalVisitsRest existing = points.get(bitstream.getID());
                 if (existing != null) {
                     existing.getValues().merge("views", views, Integer::sum);
+                    if (existing.getId().equalsIgnoreCase(bitstreamId)) {
+                        existing.setLabel(dataset.getColLabels().get(i));
+                    }
                     continue;
                 }
                 UsageReportPointDsoTotalVisitsRest totalDownloadsPoint = new UsageReportPointDsoTotalVisitsRest();
@@ -299,6 +302,8 @@ public class UsageReportUtils {
                 points.put(bitstream.getID(), totalDownloadsPoint);
                 usageReportRest.addPoint(totalDownloadsPoint);
             }
+            usageReportRest.getPoints().sort((a, b) -> Integer.compare(
+                b.getValues().get("views"), a.getValues().get("views")));
             return usageReportRest;
         }
         throw new IllegalArgumentException("TotalDownloads report only available for items and bitstreams");
