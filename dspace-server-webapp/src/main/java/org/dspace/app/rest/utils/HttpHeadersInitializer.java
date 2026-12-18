@@ -226,7 +226,7 @@ public class HttpHeadersInitializer {
         }
 
         // If-Unmodified-Since header should be greater than LastModified. If not, then return 412.
-        long ifUnmodifiedSince = readDateHeader(IF_UNMODIFIED_SINCE);
+        long ifUnmodifiedSince = isNull(ifMatch) ? readDateHeader(IF_UNMODIFIED_SINCE) : -1;
         if (ifUnmodifiedSince != -1 && ifUnmodifiedSince + 1000 <= lastModified) {
             log.debug("If-Unmodified-Since header should be greater than LastModified. If not, then return 412.");
             response.sendError(HttpServletResponse.SC_PRECONDITION_FAILED);
@@ -284,7 +284,7 @@ public class HttpHeadersInitializer {
     }
 
     /**
-     * Compare an If-Match, If-None-Match or If-Range header against our ETag (RFC 9110 section 8.8.3.2).
+     * Compare an If-Match or If-None-Match header against our ETag (RFC 9110 section 8.8.3.2).
      * Missing quotes are tolerated so that clients which drop them keep working.
      *
      * @param matchHeader the header value, which may list several entity tags
@@ -294,7 +294,7 @@ public class HttpHeadersInitializer {
         if (ANY_ETAG.equals(matchHeader.trim())) {
             return true;
         }
-        for (String value : matchHeader.split(",")) {
+        for (String value : matchHeader.split(",(?=(?:[^\"]*\"[^\"]*\")*+[^\"]*$)")) {
             String entityTag = value.trim();
             if (entityTag.startsWith(WEAK_ETAG_PREFIX)) {
                 if (!weakAllowed) {
@@ -316,7 +316,9 @@ public class HttpHeadersInitializer {
     private boolean ifRangeStillHolds(String ifRange) {
         long ifRangeDate = FastHttpDateFormat.parseDate(ifRange);
         if (ifRangeDate == -1) {
-            return matchesChecksum(ifRange, false);
+            String entityTag = ifRange.trim();
+            return StringUtils.isNotBlank(checksum)
+                && (entityTag.equals(quotedChecksum()) || entityTag.equals(checksum));
         }
         // an HTTP date carries whole seconds only, so compare against the date we sent
         return lastModified > 0 && ifRangeDate == lastModified / 1000 * 1000;
