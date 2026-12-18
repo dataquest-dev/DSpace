@@ -455,7 +455,8 @@ public class ItemExportServiceImpl implements ItemExportService {
                         } else {
                             Path name = Path.of(oldName);
                             Path normalized = name.normalize();
-                            myName = myPrefix + "_" + (name.equals(normalized) ? oldName : normalized.toString());
+                            myName = myPrefix + "_" + (name.equals(normalized) ? oldName
+                                : normalized.toString().replace(File.separatorChar, '/'));
                             // keep appending numbers to the filename until unique
                             myPrefix++;
                         }
