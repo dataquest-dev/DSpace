@@ -55,6 +55,27 @@ public class ItemExportServiceImplTest {
         assertCollisionResolved("folder/..");
     }
 
+    @Test
+    public void writeBitstreams_normalizedCollisionUsesForwardSlashInManifest() throws Exception {
+        Path itemDir = tempDir.getRoot().toPath().toRealPath();
+        Path existing = itemDir.resolve("a/b.txt");
+        byte[] original = "existing content".getBytes(StandardCharsets.UTF_8);
+        Files.createDirectory(existing.getParent());
+        Files.write(existing, original);
+
+        byte[] content = "bitstream content".getBytes(StandardCharsets.UTF_8);
+        ItemExportServiceImpl service = new ItemExportServiceImpl();
+        service.bitstreamService = mock(BitstreamService.class);
+        Item item = mockItemWithBitstream(service.bitstreamService, "a/./b.txt", content);
+        service.writeBitstreams(null, item, itemDir.toFile(), false);
+
+        List<String> lines = Files.readAllLines(itemDir.resolve("contents"));
+        assertEquals(1, lines.size());
+        assertEquals("1_a/b.txt", lines.get(0).split("\t")[0]);
+        assertArrayEquals(content, Files.readAllBytes(itemDir.resolve("1_a/b.txt")));
+        assertArrayEquals(original, Files.readAllBytes(existing));
+    }
+
     private void assertCollisionResolved(String name) throws Exception {
         Path itemDir = tempDir.getRoot().toPath().toRealPath();
         byte[] content = "bitstream content".getBytes(StandardCharsets.UTF_8);
