@@ -541,6 +541,7 @@ public class RestrictedBundleBitstreamIT extends AbstractIntegrationTestWithData
 
     // What the media filter records on the text it extracts, so that the text can be tied to its source file
     private void recordSourceChecksum(Bitstream text, Bitstream source) throws Exception {
+        text.setSource(context, "Written by FormatFilter org.dspace.app.mediafilter.TikaTextExtractionFilter");
         bitstreamService.addMetadata(context, text, "dc", "relation", "isformatof", null,
                 source.getChecksumAlgorithm() + ":" + source.getChecksum());
         bitstreamService.update(context, text);

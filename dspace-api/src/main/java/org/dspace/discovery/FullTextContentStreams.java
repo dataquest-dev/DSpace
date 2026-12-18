@@ -60,6 +60,9 @@ public class FullTextContentStreams extends ContentStreamBase {
 
     public static final String FULLTEXT_BUNDLE = "TEXT";
 
+    // start of the dc.source that processBitstream sets on every bitstream it writes
+    public static final String FORMAT_FILTER_SOURCE_PREFIX = "Written by FormatFilter ";
+
     /**
      * Metadata field (dc.relation.isformatof) in which the media filter records, on the text it extracts, the
      * checksum of the source file, see {@link #getSourceChecksum(Bitstream)}.
@@ -143,7 +146,7 @@ public class FullTextContentStreams extends ContentStreamBase {
      * recorded the checksum of its source is only indexed when one of the source files has that checksum.</p>
      *
      * <p>When TEXT is on the {@code core.authorization.restricted-bundle} list, its bitstreams carry no
-     * policies at all (admin only), so only the source files decide, and such a text must record its source
+     * policies at all (admin only), so only the source files decide. Such text needs filter provenance and a source
      * checksum. A TEXT bitstream that still has READ policies (created before the bundle was restricted) is
      * checked as before.</p>
      */
@@ -153,8 +156,11 @@ public class FullTextContentStreams extends ContentStreamBase {
             if (sources.isEmpty()) {
                 return false;
             }
-            String recordedChecksum = getBitstreamService().getMetadataFirstValue(textBitstream,
-                SOURCE_CHECKSUM_SCHEMA, SOURCE_CHECKSUM_ELEMENT, SOURCE_CHECKSUM_QUALIFIER, Item.ANY);
+            String recordedChecksum = null;
+            if (StringUtils.startsWith(textBitstream.getSource(), FORMAT_FILTER_SOURCE_PREFIX)) {
+                recordedChecksum = getBitstreamService().getMetadataFirstValue(textBitstream,
+                    SOURCE_CHECKSUM_SCHEMA, SOURCE_CHECKSUM_ELEMENT, SOURCE_CHECKSUM_QUALIFIER, Item.ANY);
+            }
             if (recordedChecksum != null && !isChecksumOfOneOf(recordedChecksum, sources)) {
                 return false;
             }

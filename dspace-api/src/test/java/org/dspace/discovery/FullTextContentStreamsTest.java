@@ -624,6 +624,7 @@ public class FullTextContentStreamsTest {
     public void testRestrictedTextBundleIsNotIndexedWithoutRecordedSourceChecksum() throws Exception {
         restrictTextBundle();
         when(derivedTextBitstream.getName()).thenReturn("doc.pdf.txt");
+        givenRecordedSourceChecksum(derivedTextBitstream, null);
         when(sourceBitstream.getName()).thenReturn("doc.pdf");
 
         when(item.getBundles()).thenReturn(Arrays.asList(originalBundle, textBundle));
@@ -757,6 +758,8 @@ public class FullTextContentStreamsTest {
 
     // what the media filter records on the text it extracts
     private void givenRecordedSourceChecksum(Bitstream text, String recordedChecksum) {
+        when(text.getSource())
+            .thenReturn("Written by FormatFilter org.dspace.app.mediafilter.TikaTextExtractionFilter");
         when(bitstreamService.getMetadataFirstValue(text, "dc", "relation", "isformatof", Item.ANY))
             .thenReturn(recordedChecksum);
     }
