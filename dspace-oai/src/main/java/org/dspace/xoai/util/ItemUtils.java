@@ -173,6 +173,7 @@ public class ItemUtils {
         List<Bundle> bs;
 
         Set<String> excludedBundleNames = getExcludedBundleNames();
+        Group anonymous = groupService.findByName(context, Group.ANONYMOUS);
 
         bs = item.getBundles();
         for (Bundle b : bs) {
@@ -261,6 +262,10 @@ public class ItemUtils {
                 bitstream.getField().add(createValue("id", bit.getID().toString()));
                 // Add primary bitstream field to allow locating easily the primary bitstream information
                 bitstream.getField().add(createValue("primary", primary + ""));
+                // Lets a crosswalk leave out files an anonymous visitor cannot see at all (embargoed,
+                // private). Licence-gated files count as readable: the licence is checked at download.
+                bitstream.getField().add(createValue("anonymousRead", String.valueOf(
+                        isReadableByAnonymousNow(context, policiesByBitstream.get(bit.getID()), anonymous))));
                 if (!restricted.get()) {
                     List<ClarinLicenseResourceMapping> clarinLicenseResourceMappingList =
                             clarinLicenseResourceMappingService.findByBitstreamUUID(context, bit.getID());
@@ -431,6 +436,28 @@ public class ItemUtils {
         // Add list of resource policies to the corresponding Bitstream XML Element
         bitstreamEl.getElement().add(resourcePolicies);
         return policies;
+    }
+
+    /**
+     * Whether an anonymous user may read the bitstream right now: a READ policy, valid today, for Anonymous
+     * or a group that has Anonymous as a subgroup. Clarin licences are not considered.
+     * The value is computed at OAI indexing time; an embargo that ends later shows up when the item is
+     * reindexed.
+     *
+     * @param context      DSpace context
+     * @param readPolicies the READ policies of the bitstream
+     * @param anonymous    the Anonymous group, may be null
+     * @return true if anonymous users can read the bitstream now
+     * @throws SQLException if the policies cannot be read
+     */
+    static boolean isReadableByAnonymousNow(Context context, List<ResourcePolicy> readPolicies, Group anonymous)
+            throws SQLException {
+        for (ResourcePolicy policy : readPolicies) {
+            if (includesAnonymous(context, policy.getGroup(), anonymous) && resourcePolicyService.isDateValid(policy)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

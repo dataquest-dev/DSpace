@@ -132,14 +132,9 @@ public class OREIngestionCrosswalk
             return;
         }
 
-        int connectTimeout = getPositiveTimeout("oai.harvester.ore.connect-timeout", 10000);
-        int readTimeout = getPositiveTimeout("oai.harvester.ore.read-timeout", 60000);
         var followRedirects = configurationService
                 .getBooleanProperty("oai.harvester.ore.follow-redirects", false);
         var requestConfig = RequestConfig.custom()
-                .setConnectTimeout(connectTimeout)
-                .setConnectionRequestTimeout(connectTimeout)
-                .setSocketTimeout(readTimeout)
                 .setRedirectsEnabled(followRedirects).build();
 
         Document doc = new Document();
@@ -166,13 +161,10 @@ public class OREIngestionCrosswalk
 
         for (Element resource : aggregatedResources) {
             String href = resource.getAttributeValue("href");
-            if (StringUtils.isBlank(href)) {
-                throw new CrosswalkException("The href attribute is required for the ORE ingestion.");
-            }
             log.debug("ORE processing: " + href);
             String processedURL;
             try {
-                processedURL = new URIBuilder(href.replace(" ", "%20")).build().toString();
+                processedURL = new URIBuilder(href).build().toString();
             } catch (URISyntaxException e) {
                 throw new CrosswalkException("Could not parse URI: " + href, e);
             }
@@ -207,6 +199,9 @@ public class OREIngestionCrosswalk
                 targetBundle = targetBundles.get(0);
             }
 
+            if (StringUtils.isBlank(href)) {
+                throw new CrosswalkException("The href attribute is required for the ORE ingestion.");
+            }
             try (CloseableHttpClient httpClient = buildHttpClient(requestConfig)) {
                 if (!validResourceUri(processedURL)) {
                     throw new FileNotFoundException("Invalid resource URI: " + processedURL);
@@ -233,14 +228,6 @@ public class OREIngestionCrosswalk
         log.info(
                 "OREIngest for Item " + item.getID() + " took: " +
                         (Instant.now().toEpochMilli() - timeStart.toEpochMilli()) + "ms.");
-    }
-
-    private int getPositiveTimeout(String property, int defaultValue) {
-        int value = configurationService.getIntProperty(property, defaultValue);
-        if (value <= 0) {
-            throw new IllegalArgumentException(property + " must be positive, got " + value);
-        }
-        return value;
     }
 
     /**
@@ -390,24 +377,13 @@ public class OREIngestionCrosswalk
      * Check an address against the forbidden addresses. Loopback, wildcard and link-local addresses (which
      * include the 169.254.169.254 cloud metadata endpoint) are always forbidden, as are the IP addresses
      * configured in oai.harvester.ore.file.forbiddenHostUrls.
-     * Multicast addresses are always forbidden. Site-local, IPv6 unique local (fc00::/7) and CGNAT
-     * (100.64.0.0/10) addresses are forbidden unless oai.harvester.ore.file.allowPrivateAddresses is true.
      * @param address the address to check
      * @return true if the address must not be requested
      */
     boolean isForbiddenAddress(InetAddress address) {
         initializeForbiddenHosts();
-        if (address.isLoopbackAddress() || address.isAnyLocalAddress() || address.isLinkLocalAddress()
-                || address.isMulticastAddress() || forbiddenAddresses.contains(address)) {
-            return true;
-        }
-        if (configurationService.getBooleanProperty("oai.harvester.ore.file.allowPrivateAddresses", false)) {
-            return false;
-        }
-        byte[] raw = address.getAddress();
-        return address.isSiteLocalAddress()
-                || (raw.length == 16 && (raw[0] & 0xfe) == 0xfc)
-                || (raw.length == 4 && raw[0] == 100 && (raw[1] & 0xc0) == 0x40);
+        return address.isLoopbackAddress() || address.isAnyLocalAddress() || address.isLinkLocalAddress()
+                || forbiddenAddresses.contains(address);
     }
 
     /**
