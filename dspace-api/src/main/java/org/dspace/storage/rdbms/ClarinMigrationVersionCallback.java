@@ -45,6 +45,10 @@ public class ClarinMigrationVersionCallback implements Callback {
      * { version, script } of migrations whose DELETE rows from "database repair" are removed.
      */
     private static final String[][] REPAIRED = {
+        {"7.6.2024.03.07", "V7.6_2024.03.07__set_eperson_process_nullable.sql"},
+        {"7.6.2024.05.07", "V7.6_2024.05.07__process_eperson_constraint.sql"},
+        {"7.6.2024.12.17", "V7.6_2024.12.17__workspaceitem_add_item_id_unique_constraint.sql"},
+        {"7.6.2025.06.03", "V7.6_2025.06.03__Create_table_report_result.sql"},
         {"7.6.2025.11.01", "V7.6_2025.11.01__set_eperson_process_nullable.sql"},
         {"7.6.2025.11.02", "V7.6_2025.11.02__process_eperson_constraint.sql"},
         {"7.6.2025.11.03", "V7.6_2025.11.03__workspaceitem_add_item_id_unique_constraint.sql"},
@@ -85,8 +89,10 @@ public class ClarinMigrationVersionCallback implements Callback {
                     + " AND NOT EXISTS (SELECT 1 FROM " + t + " x WHERE x.\"version\" = ?)",
                                   r[2], r[3], r[0], r[1], r[2]);
                 // Recorded under both versions: keep the new one.
-                changed += update(connection, "DELETE FROM " + t + " WHERE \"version\" = ? AND \"script\" = ?",
-                                  r[0], r[1]);
+                changed += update(connection, "DELETE FROM " + t + " WHERE \"version\" = ? AND \"script\" = ?"
+                    + " AND EXISTS (SELECT 1 FROM " + t + " x"
+                    + " WHERE x.\"version\" = ? AND x.\"script\" = ? AND x.\"type\" = 'SQL')",
+                                  r[0], r[1], r[2], r[3]);
             }
             if (changed > 0) {
                 log.info("Renamed {} migration history row(s) to the migration versions used by this code", changed);
