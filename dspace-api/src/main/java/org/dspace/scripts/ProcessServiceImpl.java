@@ -143,6 +143,9 @@ public class ProcessServiceImpl implements ProcessService {
 
     @Override
     public void start(Context context, Process process) throws SQLException, AuthorizeException {
+        if (!authorizeActionBoolean(context, process)) {
+            throw new AuthorizeException("Cannot update process " + process.getID());
+        }
         process.setProcessStatus(ProcessStatus.RUNNING);
         process.setStartTime(Instant.now());
         update(context, process);
@@ -153,6 +156,9 @@ public class ProcessServiceImpl implements ProcessService {
 
     @Override
     public void fail(Context context, Process process) throws SQLException, AuthorizeException {
+        if (!authorizeActionBoolean(context, process)) {
+            throw new AuthorizeException("Cannot update process " + process.getID());
+        }
         process.setProcessStatus(ProcessStatus.FAILED);
         process.setFinishedTime(Instant.now());
         update(context, process);
@@ -163,6 +169,9 @@ public class ProcessServiceImpl implements ProcessService {
 
     @Override
     public void complete(Context context, Process process) throws SQLException, AuthorizeException {
+        if (!authorizeActionBoolean(context, process)) {
+            throw new AuthorizeException("Cannot update process " + process.getID());
+        }
         process.setProcessStatus(ProcessStatus.COMPLETED);
         process.setFinishedTime(Instant.now());
         update(context, process);
@@ -207,7 +216,8 @@ public class ProcessServiceImpl implements ProcessService {
     @Override
     public void delete(Context context, Process process) throws SQLException, IOException, AuthorizeException {
         if (!authorizeActionBoolean(context, process)) {
-            throw new AuthorizeException("Cannot delete process " + process.getID());
+            // process is null for an unknown ID requested by an admin (the REST permission check lets admins through)
+            throw new AuthorizeException("Cannot delete process " + (process == null ? null : process.getID()));
         }
         for (Bitstream bitstream : ListUtils.emptyIfNull(process.getBitstreams())) {
             bitstreamService.delete(context, bitstream);

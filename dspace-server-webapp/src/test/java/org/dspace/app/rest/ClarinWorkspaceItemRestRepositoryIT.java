@@ -12,10 +12,21 @@ import static org.dspace.content.InstallItemServiceImpl.SET_OWNING_COLLECTION_EV
 import static org.dspace.content.clarin.ClarinLicense.Confirmation;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.hasProperty;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -31,20 +42,31 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 
 import jakarta.ws.rs.core.MediaType;
 import org.apache.commons.io.FileUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.SystemUtils;
+import org.dspace.app.rest.model.ErrorRest;
 import org.dspace.app.rest.model.patch.AddOperation;
 import org.dspace.app.rest.model.patch.Operation;
 import org.dspace.app.rest.model.patch.ReplaceOperation;
+import org.dspace.app.rest.repository.WorkspaceItemRestRepository;
+import org.dspace.app.rest.submit.SubmissionService;
+import org.dspace.app.rest.submit.step.validation.MetadataValidation;
 import org.dspace.app.rest.test.AbstractControllerIntegrationTest;
+import org.dspace.app.util.DCInput;
+import org.dspace.app.util.DCInputSet;
+import org.dspace.app.util.DCInputsReader;
+import org.dspace.app.util.SubmissionConfigReader;
 import org.dspace.authorize.AuthorizeException;
 import org.dspace.builder.ClarinLicenseBuilder;
 import org.dspace.builder.ClarinLicenseLabelBuilder;
@@ -67,13 +89,17 @@ import org.dspace.core.Constants;
 import org.dspace.event.Event;
 import org.dspace.handle.PIDConfiguration;
 import org.dspace.services.ConfigurationService;
+import org.dspace.services.factory.DSpaceServicesFactory;
 import org.junit.Assert;
 import org.junit.Assume;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * Added CLARIN/DSpace modifications for WorkspaceItemRestRepositoryIT class.
@@ -105,6 +131,8 @@ public class ClarinWorkspaceItemRestRepositoryIT extends AbstractControllerInteg
     private InstallItemService installItemService;
     @Autowired
     private ItemService itemService;
+    @Autowired
+    private WorkspaceItemRestRepository workspaceItemRestRepository;
 
     @Test
     public void uploadFileBiggerThanUploadFileSizeLimit() throws Exception {
@@ -278,6 +306,36 @@ public class ClarinWorkspaceItemRestRepositoryIT extends AbstractControllerInteg
     }
 
     @Test
+    public void uploadFileFromServerClosesTheFileWhenTheUploadFails() throws Exception {
+        File file = tempFolder.newFile("data.txt");
+        FileUtils.writeStringToFile(file, "data", StandardCharsets.UTF_8);
+        WorkspaceItem wItem = createWorkspaceItemWithServerFile(file);
+        WorkspaceItemRestRepository target = AopTestUtils.getTargetObject(workspaceItemRestRepository);
+        SubmissionService original = (SubmissionService) ReflectionTestUtils.getField(target, "submissionService");
+        SubmissionService failingUpload = spy(original);
+        AtomicReference<InputStream> uploadedStream = new AtomicReference<>();
+        doAnswer(invocation -> {
+            MultipartFile multipartFile = invocation.getArgument(4);
+            uploadedStream.set(multipartFile.getInputStream());
+            ErrorRest error = new ErrorRest();
+            error.setMessage("Upload failed");
+            return List.of(error);
+        }).when(failingUpload).uploadFileToInprogressSubmission(any(), any(), any(), any(), any());
+
+        ReflectionTestUtils.setField(target, "submissionService", failingUpload);
+        try {
+            patchTitleAsAdmin(wItem).andExpect(status().isBadRequest());
+            Assert.assertNotNull(uploadedStream.get());
+            Assert.assertThrows(IOException.class, () -> uploadedStream.get().read());
+        } finally {
+            ReflectionTestUtils.setField(target, "submissionService", original);
+            if (uploadedStream.get() != null) {
+                uploadedStream.get().close();
+            }
+        }
+    }
+
+    @Test
     public void uploadFileFromServerDeletesTheFileWhenConfigured() throws Exception {
         File file = tempFolder.newFile("data.txt");
         FileUtils.writeStringToFile(file, "data", StandardCharsets.UTF_8);
@@ -426,6 +484,61 @@ public class ClarinWorkspaceItemRestRepositoryIT extends AbstractControllerInteg
         patchTitleAsAdmin(wItem)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.sections.upload.files", hasSize(0)));
+    }
+
+    @Test
+    public void complexFieldWithAMissingPartIsValidated() throws Exception {
+        WorkspaceItem witem = this.createSimpleWorkspaceItem();
+        context.turnOffAuthorisationSystem();
+        itemService.addMetadata(context, witem.getItem(), "local", "contact", "person", null, "Jana;Test;not-an-email");
+        context.restoreAuthSystemState();
+
+        MetadataValidation validation = metadataValidation();
+        contactPerson(validation).getComplexDefinition().getInputs().get("affiliation").put("required", "true");
+
+        assertThat(validate(validation, witem), hasItems(
+                "error.validation.required [/sections/traditionalpageone/local.contact.person]",
+                "error.validation.regex [/sections/traditionalpageone/local.contact.person/0]"));
+    }
+
+    @Test
+    public void complexFieldRemovedByTheTypeIsNotValidated() throws Exception {
+        WorkspaceItem witem = this.createSimpleWorkspaceItem();
+        context.turnOffAuthorisationSystem();
+        itemService.addMetadata(context, witem.getItem(), "local", "contact", "person", null, "Jana;Test;not-an-email");
+        context.restoreAuthSystemState();
+        List<MetadataValue> values = itemService.getMetadataByMetadataString(witem.getItem(), "local.contact.person");
+
+        MetadataValidation validation = metadataValidation();
+        ItemService items = mock(ItemService.class);
+        when(items.getMetadataByMetadataString(witem.getItem(), "local.contact.person")).thenReturn(values);
+        validation.setItemService(items);
+        DCInput contactPerson = spy(contactPerson(validation));
+        doReturn(false).when(contactPerson).isAllowedFor(anyList());
+        DCInputSet inputs = mock(DCInputSet.class);
+        when(inputs.getFields()).thenReturn(new DCInput[][] {{contactPerson}});
+        DCInputsReader reader = mock(DCInputsReader.class);
+        when(reader.getInputsByFormName("traditionalpageone")).thenReturn(inputs);
+        validation.setInputReader(reader);
+
+        assertThat(validate(validation, witem), empty());
+        verify(items).removeMetadataValues(any(), eq(witem.getItem()), eq(values));
+    }
+
+    private MetadataValidation metadataValidation() {
+        return DSpaceServicesFactory.getInstance().getServiceManager()
+                .getServicesByType(MetadataValidation.class).get(0);
+    }
+
+    private DCInput contactPerson(MetadataValidation validation) throws Exception {
+        return Arrays.stream(validation.getInputReader().getInputsByFormName("traditionalpageone").getFields())
+                .flatMap(Arrays::stream)
+                .filter(input -> "local.contact.person".equals(input.getFieldName())).findFirst().orElseThrow();
+    }
+
+    private List<String> validate(MetadataValidation validation, WorkspaceItem witem) throws Exception {
+        return validation.validate(null, witem, new SubmissionConfigReader().getStepConfig("traditionalpageone"))
+                .stream().map(error -> error.getMessage() + " " + error.getPaths()).collect(Collectors.toList());
     }
 
     @Test
