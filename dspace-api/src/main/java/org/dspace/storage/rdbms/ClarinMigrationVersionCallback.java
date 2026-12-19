@@ -81,7 +81,10 @@ public class ClarinMigrationVersionCallback implements Callback {
             int changed = 0;
             for (String[] r : REPAIRED) {
                 changed += update(connection, "DELETE FROM " + t
-                    + " WHERE \"type\" = 'DELETE' AND \"version\" = ? AND \"script\" = ?", r[0], r[1]);
+                    + " WHERE \"type\" = 'DELETE' AND \"version\" = ? AND \"script\" = ?"
+                    + " AND EXISTS (SELECT 1 FROM " + t + " x"
+                    + " WHERE x.\"version\" = ? AND x.\"script\" = ? AND x.\"type\" = 'SQL')",
+                                  r[0], r[1], r[0], r[1]);
             }
             for (String[] r : RENAMED) {
                 changed += update(connection, "UPDATE " + t + " SET \"version\" = ?, \"script\" = ?"
