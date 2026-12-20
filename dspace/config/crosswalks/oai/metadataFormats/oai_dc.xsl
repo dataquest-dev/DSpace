@@ -76,20 +76,22 @@
 			     (the same as on MENDELU, dataquest-dev/DSpace#1312):
 			     "Journal. 2019, vol. 73, č. 1, s. 42-59." Only for an item with a source
 			     (dc.relation.ispartof); volume and issue from oaire.citation.volume/issue, or from
-			     JČU's older "Journal, volume 73, issue: 1"; pages from dc.format ("p. 42-59" or
-			     "42-59"), or oaire.citation.startPage/endPage; a part without a value is left out. -->
-			<xsl:variable name="ispartof" select="normalize-space(doc:metadata/doc:element[@name='dc']/doc:element[@name='relation']/doc:element[@name='ispartof']/doc:element/doc:field[@name='value'][1])" />
+			     JČU's older "Journal, volume 73, issue: 1"; pages from dc.format when it is a page
+			     range ("p. 42-59", "42-59"), else oaire.citation.startPage/endPage; a part without
+			     a value is left out. The first non-empty value of each field counts. -->
+			<xsl:variable name="ispartof" select="normalize-space((doc:metadata/doc:element[@name='dc']/doc:element[@name='relation']/doc:element[@name='ispartof']/doc:element/doc:field[@name='value'][normalize-space(.) != ''])[1])" />
 			<xsl:if test="$ispartof != ''">
 				<xsl:variable name="journal">
 					<xsl:choose>
-						<xsl:when test="contains($ispartof, ', volume ')"><xsl:value-of select="substring-before($ispartof, ', volume ')" /></xsl:when>
+						<xsl:when test="contains($ispartof, ', volume ')"><xsl:value-of select="normalize-space(substring-before($ispartof, ', volume '))" /></xsl:when>
+						<xsl:when test="contains($ispartof, ', issue: ')"><xsl:value-of select="normalize-space(substring-before($ispartof, ', issue: '))" /></xsl:when>
 						<xsl:otherwise><xsl:value-of select="$ispartof" /></xsl:otherwise>
 					</xsl:choose>
 				</xsl:variable>
-				<xsl:variable name="oaireVolume" select="normalize-space(doc:metadata/doc:element[@name='oaire']/doc:element[@name='citation']/doc:element[@name='volume']/doc:element/doc:field[@name='value'][1])" />
-				<xsl:variable name="oaireIssue" select="normalize-space(doc:metadata/doc:element[@name='oaire']/doc:element[@name='citation']/doc:element[@name='issue']/doc:element/doc:field[@name='value'][1])" />
+				<xsl:variable name="oaireVolume" select="normalize-space((doc:metadata/doc:element[@name='oaire']/doc:element[@name='citation']/doc:element[@name='volume']/doc:element/doc:field[@name='value'][normalize-space(.) != ''])[1])" />
+				<xsl:variable name="oaireIssue" select="normalize-space((doc:metadata/doc:element[@name='oaire']/doc:element[@name='citation']/doc:element[@name='issue']/doc:element/doc:field[@name='value'][normalize-space(.) != ''])[1])" />
 				<xsl:variable name="afterVolume" select="substring-after($ispartof, ', volume ')" />
-				<xsl:variable name="afterIssue" select="substring-after($ispartof, 'issue: ')" />
+				<xsl:variable name="afterIssue" select="substring-after($ispartof, ', issue: ')" />
 				<xsl:variable name="volume">
 					<xsl:choose>
 						<xsl:when test="$oaireVolume != ''"><xsl:value-of select="$oaireVolume" /></xsl:when>
@@ -104,19 +106,25 @@
 						<xsl:otherwise><xsl:value-of select="normalize-space($afterIssue)" /></xsl:otherwise>
 					</xsl:choose>
 				</xsl:variable>
-				<xsl:variable name="format" select="normalize-space(doc:metadata/doc:element[@name='dc']/doc:element[@name='format']/doc:element/doc:field[@name='value'][1])" />
-				<xsl:variable name="startPage" select="normalize-space(doc:metadata/doc:element[@name='oaire']/doc:element[@name='citation']/doc:element[@name='startPage']/doc:element/doc:field[@name='value'][1])" />
-				<xsl:variable name="endPage" select="normalize-space(doc:metadata/doc:element[@name='oaire']/doc:element[@name='citation']/doc:element[@name='endPage']/doc:element/doc:field[@name='value'][1])" />
+				<xsl:variable name="format" select="normalize-space((doc:metadata/doc:element[@name='dc']/doc:element[@name='format']/doc:element/doc:field[@name='value'][normalize-space(.) != ''])[1])" />
+				<xsl:variable name="formatPages">
+					<xsl:choose>
+						<xsl:when test="starts-with($format, 'p. ')"><xsl:value-of select="normalize-space(substring-after($format, 'p. '))" /></xsl:when>
+						<xsl:otherwise><xsl:value-of select="$format" /></xsl:otherwise>
+					</xsl:choose>
+				</xsl:variable>
+				<xsl:variable name="startPage" select="normalize-space((doc:metadata/doc:element[@name='oaire']/doc:element[@name='citation']/doc:element[@name='startPage']/doc:element/doc:field[@name='value'][normalize-space(.) != ''])[1])" />
+				<xsl:variable name="endPage" select="normalize-space((doc:metadata/doc:element[@name='oaire']/doc:element[@name='citation']/doc:element[@name='endPage']/doc:element/doc:field[@name='value'][normalize-space(.) != ''])[1])" />
 				<xsl:variable name="pages">
 					<xsl:choose>
-						<xsl:when test="starts-with($format, 'p. ')"><xsl:value-of select="substring-after($format, 'p. ')" /></xsl:when>
-						<xsl:when test="$format != ''"><xsl:value-of select="$format" /></xsl:when>
+						<!-- a page range: digits, dashes, commas and spaces only, at least one digit -->
+						<xsl:when test="$formatPages != '' and translate($formatPages, '0123456789-–, ', '') = '' and translate($formatPages, '0123456789', '') != $formatPages"><xsl:value-of select="$formatPages" /></xsl:when>
 						<xsl:when test="$startPage != '' and $endPage != ''"><xsl:value-of select="concat($startPage, '-', $endPage)" /></xsl:when>
 						<xsl:otherwise><xsl:value-of select="$startPage" /></xsl:otherwise>
 					</xsl:choose>
 				</xsl:variable>
-				<xsl:variable name="year" select="substring(normalize-space(doc:metadata/doc:element[@name='dc']/doc:element[@name='date']/doc:element[@name='issued']/doc:element/doc:field[@name='value'][1]), 1, 4)" />
-				<dc:identifier>
+				<xsl:variable name="year" select="substring(normalize-space((doc:metadata/doc:element[@name='dc']/doc:element[@name='date']/doc:element[@name='issued']/doc:element/doc:field[@name='value'][normalize-space(.) != ''])[1]), 1, 4)" />
+				<xsl:variable name="body">
 					<xsl:value-of select="$journal" />
 					<xsl:if test="$year != ''">
 						<!-- "Proceedings." already ends with its period -->
@@ -125,9 +133,11 @@
 					</xsl:if>
 					<xsl:if test="$volume != ''"><xsl:text>, vol. </xsl:text><xsl:value-of select="$volume" /></xsl:if>
 					<xsl:if test="$issue != ''"><xsl:text>, č. </xsl:text><xsl:value-of select="$issue" /></xsl:if>
-					<!-- pages only when they hold a number (not "nestránkováno") -->
-					<xsl:if test="translate($pages, '0123456789', '') != $pages"><xsl:text>, s. </xsl:text><xsl:value-of select="$pages" /></xsl:if>
-					<xsl:text>.</xsl:text>
+					<xsl:if test="$pages != ''"><xsl:text>, s. </xsl:text><xsl:value-of select="$pages" /></xsl:if>
+				</xsl:variable>
+				<dc:identifier>
+					<xsl:value-of select="$body" />
+					<xsl:if test="substring($body, string-length($body)) != '.'"><xsl:text>.</xsl:text></xsl:if>
 				</dc:identifier>
 			</xsl:if>
 			<!-- dc.identifier -->
