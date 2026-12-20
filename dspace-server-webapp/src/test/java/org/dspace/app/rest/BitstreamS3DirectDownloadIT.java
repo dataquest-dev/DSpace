@@ -14,6 +14,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
@@ -26,6 +27,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.io.InputStream;
 import java.net.URI;
 import java.util.Arrays;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 
 import org.apache.commons.codec.CharEncoding;
 import org.apache.commons.io.IOUtils;
@@ -39,6 +42,7 @@ import org.dspace.content.Collection;
 import org.dspace.content.Item;
 import org.dspace.content.service.BitstreamService;
 import org.dspace.services.ConfigurationService;
+import org.dspace.storage.bitstore.S3BitStoreService;
 import org.dspace.storage.bitstore.S3DirectDownloadServiceImpl;
 import org.dspace.storage.bitstore.factory.StorageServiceFactory;
 import org.dspace.storage.bitstore.service.BitstreamStorageService;
@@ -53,6 +57,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.S3AsyncClient;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 /**
@@ -150,6 +156,13 @@ public class BitstreamS3DirectDownloadIT extends AbstractControllerIntegrationTe
                 .build()) {
             S3DirectDownloadServiceImpl service = new S3DirectDownloadServiceImpl();
             ReflectionTestUtils.setField(service, "s3Presigner", presigner);
+            // the service checks that the object exists before it signs the URL
+            S3AsyncClient s3AsyncClient = mock(S3AsyncClient.class);
+            when(s3AsyncClient.headObject(any(Consumer.class)))
+                    .thenReturn(CompletableFuture.completedFuture(HeadObjectResponse.builder().build()));
+            S3BitStoreService s3BitStoreService = mock(S3BitStoreService.class);
+            ReflectionTestUtils.setField(s3BitStoreService, "s3AsyncClient", s3AsyncClient);
+            ReflectionTestUtils.setField(service, "s3BitStoreService", s3BitStoreService);
             ReflectionTestUtils.setField(bitstreamRestController, "s3DirectDownloadService", service);
             try {
                 String location = getClient().perform(get("/api/core/bitstreams/" + bitstream.getID() + "/content"))
