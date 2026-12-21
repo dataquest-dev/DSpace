@@ -21,6 +21,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
@@ -973,7 +974,8 @@ public class ClarinShibbolethLoginFilterIT extends AbstractControllerIntegration
         // An IdP login that fails signs in nobody
         getClient().perform(get("/api/authn/shibboleth").cookie(olderCookie))
                 .andExpect(redirectedUrl("http://localhost:4000/login/missing-headers"))
-                .andExpect(header().doesNotExist("Authorization"));
+                .andExpect(header().doesNotExist("Authorization"))
+                .andExpect(cookie().maxAge("Authorization-cookie", 0));
 
         deleteShibbolethUser(checkUserWasCreated(netId, IDP_TEST_EPERSON, email, null));
     }
@@ -1260,7 +1262,7 @@ public class ClarinShibbolethLoginFilterIT extends AbstractControllerIntegration
     }
 
     private void checkSignedInAs(String token, String email) throws Exception {
-        getClient(token).perform(get("/api/authn/status").param("embed", "eperson"))
+        getClient(token.replace("Bearer ", "")).perform(get("/api/authn/status").param("embed", "eperson"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.authenticated", is(true)))
                 .andExpect(jsonPath("$._embedded.eperson.email", is(email)));

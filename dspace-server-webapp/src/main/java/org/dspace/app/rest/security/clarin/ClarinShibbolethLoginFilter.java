@@ -219,6 +219,7 @@ public class ClarinShibbolethLoginFilter extends StatelessLoginFilter {
         String authenticateHeaderValue = restAuthenticationService.getWwwAuthenticateHeaderValue(request, response);
 
         response.setHeader("WWW-Authenticate", authenticateHeaderValue);
+        restAuthenticationService.invalidateAuthenticationCookie(request, response);
 
         String redirectUrl = (String) request.getAttribute(FAILURE_REDIRECT_ATTRIBUTE);
         if (StringUtils.isEmpty(redirectUrl)) {
