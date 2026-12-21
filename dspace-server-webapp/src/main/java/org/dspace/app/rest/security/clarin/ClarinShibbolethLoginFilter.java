@@ -42,6 +42,7 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.ProviderNotFoundException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.web.util.WebUtils;
 
 /**
  * This class is copied from `ShibbolethLoginFilter` and modified by the
@@ -219,7 +220,9 @@ public class ClarinShibbolethLoginFilter extends StatelessLoginFilter {
         String authenticateHeaderValue = restAuthenticationService.getWwwAuthenticateHeaderValue(request, response);
 
         response.setHeader("WWW-Authenticate", authenticateHeaderValue);
-        restAuthenticationService.invalidateAuthenticationCookie(request, response);
+        if (WebUtils.getCookie(request, "Authorization-cookie") != null) {
+            restAuthenticationService.invalidateAuthenticationCookie(request, response);
+        }
 
         String redirectUrl = (String) request.getAttribute(FAILURE_REDIRECT_ATTRIBUTE);
         if (StringUtils.isEmpty(redirectUrl)) {

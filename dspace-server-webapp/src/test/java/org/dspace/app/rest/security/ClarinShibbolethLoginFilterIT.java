@@ -977,6 +977,12 @@ public class ClarinShibbolethLoginFilterIT extends AbstractControllerIntegration
                 .andExpect(header().doesNotExist("Authorization"))
                 .andExpect(cookie().maxAge("Authorization-cookie", 0));
 
+        // Without a login cookie the failed login does not touch the cookies
+        getClient().perform(get("/api/authn/shibboleth"))
+                .andExpect(redirectedUrl("http://localhost:4000/login/missing-headers"))
+                .andExpect(cookie().doesNotExist("Authorization-cookie"))
+                .andExpect(cookie().doesNotExist("DSPACE-XSRF-COOKIE"));
+
         deleteShibbolethUser(checkUserWasCreated(netId, IDP_TEST_EPERSON, email, null));
     }
 
