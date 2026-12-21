@@ -74,6 +74,7 @@ public class DataCiteCrosswalkIT extends AbstractIntegrationTestWithDatabase {
         ConfigurationService configurationService = DSpaceServicesFactory.getInstance().getConfigurationService();
         MetadataAuthorityService metadataAuthorityService =
             ContentAuthorityServiceFactory.getInstance().getMetadataAuthorityService();
+        String controlled = configurationService.getProperty("authority.controlled.dc.contributor.author");
         configurationService.setProperty("authority.controlled.dc.contributor.author", "true");
         metadataAuthorityService.clearCache();
         try {
@@ -89,7 +90,7 @@ public class DataCiteCrosswalkIT extends AbstractIntegrationTestWithDatabase {
             assertNull(creators.get(1).getChild("nameIdentifier", DATACITE));
             assertNull(creators.get(2).getChild("nameIdentifier", DATACITE));
         } finally {
-            configurationService.setProperty("authority.controlled.dc.contributor.author", null);
+            configurationService.setProperty("authority.controlled.dc.contributor.author", controlled);
             metadataAuthorityService.clearCache();
         }
     }
