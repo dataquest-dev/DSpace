@@ -488,6 +488,25 @@ public class ClarinLicenseRestRepositoryIT extends AbstractControllerIntegration
                 .andExpect(status().isNotFound());
     }
 
+    // 400
+    @Test
+    public void deleteUsedClarinLicense() throws Exception {
+        context.turnOffAuthorisationSystem();
+        // the file gets the license from the metadata of its item
+        Bitstream bitstream = BitstreamBuilder.createBitstream(context, publicItem1, toInputStream("test", UTF_8))
+                .build();
+        context.restoreAuthSystemState();
+
+        String authTokenAdmin = getAuthToken(admin.getEmail(), password);
+        getClient(authTokenAdmin).perform(delete(BASE_URI + "/" + firstCLicense.getID()))
+                .andExpect(status().isBadRequest());
+
+        getClient(authTokenAdmin).perform(get(BASE_URI + "/" + firstCLicense.getID()))
+                .andExpect(status().isOk());
+        Assert.assertEquals(1, clarinLicenseResourceMappingService
+                .findByBitstreamUUID(context, bitstream.getID()).size());
+    }
+
     // 401
     @Test
     public void unauthorizedDeleteClarinLicense() throws Exception {
