@@ -327,7 +327,14 @@
         </Filter>
         <Filter id="languageResourceFilter">
             <Definition>
-                <Custom ref="isLanguageResourceCondition"/>
+                <Or>
+                    <LeftCondition>
+                        <Custom ref="isLanguageResourceCondition"/>
+                    </LeftCondition>
+                    <RightCondition>
+                        <Custom ref="hasMetashareResourceTypeCondition"/>
+                    </RightCondition>
+                </Or>
             </Definition>
         </Filter>
         <Filter id="elgFilter">
@@ -786,6 +793,20 @@
             <Class>org.dspace.xoai.filter.DSpaceAtLeastOneMetadataFilter</Class>
             <Configuration>
                 <string name="field">dc.type</string>
+                <string name="operator">equal</string>
+                <list name="values">
+                    <string>corpus</string>
+                    <string>lexicalConceptualResource</string>
+                    <string>languageDescription</string>
+                    <string>toolService</string>
+                </list>
+            </Configuration>
+        </CustomCondition>
+
+        <CustomCondition id="hasMetashareResourceTypeCondition">
+            <Class>org.dspace.xoai.filter.DSpaceAtLeastOneMetadataFilter</Class>
+            <Configuration>
+                <string name="field">metashare.ResourceInfo#ContentInfo.resourceType</string>
                 <string name="operator">equal</string>
                 <list name="values">
                     <string>corpus</string>

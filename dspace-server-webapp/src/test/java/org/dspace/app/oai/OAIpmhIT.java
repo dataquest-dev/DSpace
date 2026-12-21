@@ -23,6 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 
 import com.lyncode.xoai.dataprovider.core.XOAIManager;
 import com.lyncode.xoai.dataprovider.exceptions.ConfigurationException;
@@ -206,11 +207,13 @@ public class OAIpmhIT extends AbstractControllerIntegrationTest {
 
     @Test
     public void browserShouldGetHtml() throws Exception {
-        getClient().perform(get(DEFAULT_CONTEXT).param("verb", "Identify")
-                                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"))
-                   .andExpect(status().isOk())
-                   .andExpect(content().contentType("text/html;charset=UTF-8"))
-        ;
+        for (String accept : List.of("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                                     "text/html,application/xhtml+xml;q=1.0,application/xml;q=0.9")) {
+            getClient().perform(get(DEFAULT_CONTEXT).param("verb", "Identify").header("Accept", accept))
+                       .andExpect(status().isOk())
+                       .andExpect(content().contentType("text/html;charset=UTF-8"))
+            ;
+        }
     }
 
     @Test

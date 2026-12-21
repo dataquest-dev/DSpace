@@ -20,7 +20,6 @@ import org.dspace.builder.CollectionBuilder;
 import org.dspace.builder.CommunityBuilder;
 import org.dspace.builder.ItemBuilder;
 import org.dspace.content.Collection;
-import org.dspace.core.Context;
 import org.dspace.solr.MockSolrServer;
 import org.dspace.xoai.app.XOAI;
 import org.dspace.xoai.services.api.cache.XOAICacheService;
@@ -62,13 +61,15 @@ public class OAIPMHMetashareIT extends AbstractControllerIntegrationTest {
         context.turnOffAuthorisationSystem();
         parentCommunity = CommunityBuilder.createCommunity(context).withName("Parent Community").build();
         collection = CollectionBuilder.createCollection(context, parentCommunity).withName("Collection").build();
-        createItem("Czech corpus", "corpus");
+        createItem("Czech corpus", "corpus", null);
+        createItem("Old grammar", null, "languageDescription");
         // "annotated text" cannot be the name of an XML element
-        createItem("Old letters", "annotated text");
+        createItem("Two types", "corpus", "annotated text");
+        createItem("Old letters", "annotated text", null);
         context.restoreAuthSystemState();
         context.commit();
 
-        XOAI indexer = new XOAI(new Context(), false, false);
+        XOAI indexer = new XOAI(context, false, false);
         beanFactory.autowireBean(indexer);
         indexer.index();
     }
@@ -86,14 +87,19 @@ public class OAIPMHMetashareIT extends AbstractControllerIntegrationTest {
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
 
-        assertThat(records, allOf(containsString("Czech corpus"), not(containsString("Old letters"))));
+        assertThat(records, allOf(containsString("Czech corpus"), containsString("Old grammar"),
+                containsString("Two types"), not(containsString("Old letters"))));
     }
 
-    private void createItem(String title, String type) {
-        ItemBuilder.createItem(context, collection)
-                .withTitle(title)
-                .withType(type)
-                .build();
+    private void createItem(String title, String type, String metashareType) {
+        ItemBuilder builder = ItemBuilder.createItem(context, collection).withTitle(title);
+        if (type != null) {
+            builder.withType(type);
+        }
+        if (metashareType != null) {
+            builder.withMetadata("metashare", "ResourceInfo#ContentInfo", "resourceType", metashareType);
+        }
+        builder.build();
     }
 
     private void useSolr(SolrClient client) {

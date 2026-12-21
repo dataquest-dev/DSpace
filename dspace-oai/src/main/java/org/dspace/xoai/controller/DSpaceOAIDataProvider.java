@@ -170,7 +170,8 @@ public class DSpaceOAIDataProvider {
                         break;
                     } else if (acceptMediaType.includes(MediaType.TEXT_HTML)) {
                         // Harvesters may accept HTML too (the default of Java does), only browsers ask for XHTML
-                        shouldServeAsHTML = acceptMediaTypes.contains(MediaType.APPLICATION_XHTML_XML);
+                        shouldServeAsHTML = acceptMediaTypes.stream()
+                                .anyMatch(MediaType.APPLICATION_XHTML_XML::equalsTypeAndSubtype);
                     }
                 }
             }
