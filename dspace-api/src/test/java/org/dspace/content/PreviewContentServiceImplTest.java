@@ -84,18 +84,22 @@ public class PreviewContentServiceImplTest {
 
     @Test
     public void longHtmlIsCut() throws Exception {
-        assertEquals(1_000_000, previewText("text/html", StringUtils.repeat('a', 3 * MB)).trim().length());
+        assertEquals(1_000_000, htmlPreview(StringUtils.repeat('a', 3 * MB)).trim().length());
     }
 
     @Test
     public void htmlIsReadWithoutACopyOfTheFile() throws Exception {
+        assertEquals("<p>text</p>\n", htmlPreview("<p>text</p>"));
+        verify(service.bitstreamService, never()).retrieveFile(any(), any(), anyBoolean());
+    }
+
+    private String htmlPreview(String html) throws Exception {
         Bitstream bitstream = bitstream("text/html", "page.html");
         service.bitstreamService = mock(BitstreamService.class);
         when(service.bitstreamService.retrieve(context, bitstream))
-                .thenReturn(new ByteArrayInputStream("<p>text</p>".getBytes(StandardCharsets.UTF_8)));
+                .thenReturn(new ByteArrayInputStream(html.getBytes(StandardCharsets.UTF_8)));
 
-        assertEquals("<p>text</p>\n", service.getFilePreviewContent(context, bitstream).get(0).content);
-        verify(service.bitstreamService, never()).retrieveFile(any(), any(), anyBoolean());
+        return service.getFilePreviewContent(context, bitstream).get(0).content;
     }
 
     @Test

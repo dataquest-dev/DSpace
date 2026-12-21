@@ -530,7 +530,7 @@ public class MetadataBitstreamRestRepositoryIT extends AbstractControllerIntegra
     }
 
     @Test
-    public void htmlPreviewDoesNotDependOnItemPageLoadProperty() throws Exception {
+    public void htmlPreviewIsReturnedForReadableHtmlFileOnly() throws Exception {
         configurationService.setProperty("create.file-preview.on-item-page-load", false);
 
         context.turnOffAuthorisationSystem();
@@ -546,6 +546,12 @@ public class MetadataBitstreamRestRepositoryIT extends AbstractControllerIntegra
         checkHtmlPreview(getClient(), bitstream);
         // a file of another type
         checkNoHtmlPreview(getClient(), bts);
+
+        // a public file in an item that the user cannot read
+        context.turnOffAuthorisationSystem();
+        authorizeService.removeAllPolicies(context, publicItem);
+        context.restoreAuthSystemState();
+        checkNoHtmlPreview(getClient(), bitstream);
     }
 
     @Test
@@ -707,7 +713,7 @@ public class MetadataBitstreamRestRepositoryIT extends AbstractControllerIntegra
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(bitstream.getID().toString()))
                 .andExpect(jsonPath("$.canPreview").value(true))
-                .andExpect(jsonPath("$.fileInfo[0].content", Matchers.not(Matchers.emptyString())));
+                .andExpect(jsonPath("$.fileInfo[0].content", Matchers.containsString("<h1>Hello</h1>")));
     }
 
     private void checkNoHtmlPreview(MockMvc client, Bitstream bitstream) throws Exception {

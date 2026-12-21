@@ -209,6 +209,7 @@ public class MetadataBitstreamRestRepository extends DSpaceRestRepository<Metada
         Bitstream bitstream = bitstreamService.find(context, uuid);
         if (Objects.isNull(bitstream) || !isHtml(context, bitstream)
                 || !(bitstreamService.getParentObject(context, bitstream) instanceof Item item)
+                || !authorizeService.authorizeActionBoolean(context, item, Constants.READ)
                 || !previewContentService.canPreview(context, bitstream, true)) {
             return null;
         }

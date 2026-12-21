@@ -250,9 +250,6 @@ public class PreviewContentServiceImpl implements PreviewContentService {
             }
             String data = getFileContent(new FileInputStream(file), true);
             fileInfos.add(new FileInfo(data, false));
-        } else if (bitstreamMimeType.equals("text/html")) {
-            String data = getFileContent(new FileInputStream(file), false);
-            fileInfos.add(new FileInfo(data, false));
         } else {
             String data = "";
             Map<String, String> archiveTypes = Map.of(
