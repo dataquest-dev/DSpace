@@ -114,7 +114,8 @@ public class ClarinLicenseServiceImpl implements ClarinLicenseService {
 
         if (dcRights.size() != dcRightsUri.size()) {
             log.warn("The item {} has different length of dc_rights and dc_rights_uri", item.getID());
-        } else if (!dcRights.isEmpty()) {
+        }
+        if (!dcRights.isEmpty()) {
             ClarinLicense clarinLicense = this.findByName(context, dcRights.get(0).getValue());
             if (Objects.nonNull(clarinLicense)) {
                 return clarinLicense;
