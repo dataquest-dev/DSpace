@@ -368,7 +368,7 @@
                 <xsl:value-of select="." />
             </creatorName>
             <!-- CLARIN: the authority of an author picked from ORCID is the ORCID iD -->
-            <xsl:if test="matches($authority, '^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$')">
+            <xsl:if test="@confidence='ACCEPTED' and matches($authority, '^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$')">
                 <nameIdentifier nameIdentifierScheme="ORCID" schemeURI="https://orcid.org">
                     <xsl:value-of select="concat('https://orcid.org/', $authority)" />
                 </nameIdentifier>

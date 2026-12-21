@@ -19,7 +19,11 @@ import org.dspace.builder.ItemBuilder;
 import org.dspace.content.Collection;
 import org.dspace.content.Item;
 import org.dspace.content.authority.Choices;
+import org.dspace.content.authority.factory.ContentAuthorityServiceFactory;
+import org.dspace.content.authority.service.MetadataAuthorityService;
 import org.dspace.core.factory.CoreServiceFactory;
+import org.dspace.services.ConfigurationService;
+import org.dspace.services.factory.DSpaceServicesFactory;
 import org.jdom2.Element;
 import org.jdom2.Namespace;
 import org.junit.Before;
@@ -66,16 +70,27 @@ public class DataCiteCrosswalkIT extends AbstractIntegrationTestWithDatabase {
 
     @Test
     public void authorPickedFromOrcidHasTheOrcidId() throws Exception {
-        Element resource = disseminate(item()
-            .withAuthor("Carberry, Josiah", "0000-0002-1825-0097", Choices.CF_ACCEPTED)
-            .withAuthor("Doe, Jane", "7b9c4a3e-0c1f-4a55-9d3b-2f1f5f3f9c11", Choices.CF_ACCEPTED)
-            .withAuthor("Smith, John"));
+        ConfigurationService configurationService = DSpaceServicesFactory.getInstance().getConfigurationService();
+        MetadataAuthorityService metadataAuthorityService =
+            ContentAuthorityServiceFactory.getInstance().getMetadataAuthorityService();
+        configurationService.setProperty("authority.controlled.dc.contributor.author", "true");
+        metadataAuthorityService.clearCache();
+        try {
+            Element resource = disseminate(item()
+                .withAuthor("Carberry, Josiah", "0000-0002-1825-0097", Choices.CF_ACCEPTED)
+                .withAuthor("Novak, Jan", "0000-0001-5109-3700", Choices.CF_UNCERTAIN)
+                .withAuthor("Doe, Jane", "7b9c4a3e-0c1f-4a55-9d3b-2f1f5f3f9c11", Choices.CF_ACCEPTED));
 
-        List<Element> creators = resource.getChild("creators", DATACITE).getChildren("creator", DATACITE);
-        assertEquals(3, creators.size());
-        assertEquals("https://orcid.org/0000-0002-1825-0097", creators.get(0).getChildText("nameIdentifier", DATACITE));
-        assertNull(creators.get(1).getChild("nameIdentifier", DATACITE));
-        assertNull(creators.get(2).getChild("nameIdentifier", DATACITE));
+            List<Element> creators = resource.getChild("creators", DATACITE).getChildren("creator", DATACITE);
+            assertEquals(3, creators.size());
+            assertEquals("https://orcid.org/0000-0002-1825-0097",
+                creators.get(0).getChildText("nameIdentifier", DATACITE));
+            assertNull(creators.get(1).getChild("nameIdentifier", DATACITE));
+            assertNull(creators.get(2).getChild("nameIdentifier", DATACITE));
+        } finally {
+            configurationService.setProperty("authority.controlled.dc.contributor.author", null);
+            metadataAuthorityService.clearCache();
+        }
     }
 
     private ItemBuilder item() {
