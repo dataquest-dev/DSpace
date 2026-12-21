@@ -188,6 +188,7 @@ public class ClarinShibbolethLoginFilter extends StatelessLoginFilter {
         if (StringUtils.isNotEmpty(verificationToken) && !consumeVerificationToken(ContextUtil.obtainContext(req),
                 verificationToken, dSpaceAuthentication.getName())) {
             log.error("The verification token was already used or does not belong to the authenticated user.");
+            clearOlderLoginCookie(req, res);
             res.sendRedirect(genericFailureUrl());
             this.closeOpenContext(req);
             return;
@@ -220,9 +221,7 @@ public class ClarinShibbolethLoginFilter extends StatelessLoginFilter {
         String authenticateHeaderValue = restAuthenticationService.getWwwAuthenticateHeaderValue(request, response);
 
         response.setHeader("WWW-Authenticate", authenticateHeaderValue);
-        if (WebUtils.getCookie(request, "Authorization-cookie") != null) {
-            restAuthenticationService.invalidateAuthenticationCookie(request, response);
-        }
+        clearOlderLoginCookie(request, response);
 
         String redirectUrl = (String) request.getAttribute(FAILURE_REDIRECT_ATTRIBUTE);
         if (StringUtils.isEmpty(redirectUrl)) {
@@ -295,6 +294,16 @@ public class ClarinShibbolethLoginFilter extends StatelessLoginFilter {
             throw new BadCredentialsException("Unknown verification token.");
         }
         return clarinVerificationToken;
+    }
+
+    /**
+     * A failed login ends without the login cookie of an earlier login. A request without that cookie keeps its
+     * CSRF token.
+     */
+    private void clearOlderLoginCookie(HttpServletRequest request, HttpServletResponse response) {
+        if (WebUtils.getCookie(request, "Authorization-cookie") != null) {
+            restAuthenticationService.invalidateAuthenticationCookie(request, response);
+        }
     }
 
     /**
