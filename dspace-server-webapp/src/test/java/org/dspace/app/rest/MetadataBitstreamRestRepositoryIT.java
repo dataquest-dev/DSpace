@@ -251,7 +251,7 @@ public class MetadataBitstreamRestRepositoryIT extends AbstractControllerIntegra
                         .value(hasItem(is((int) bitstream.getSizeBytes()))))
                 .andExpect(jsonPath("$._embedded.metadatabitstreams[*].canPreview")
                         .value(Matchers.containsInAnyOrder(Matchers.is(false))))
-                .andExpect(jsonPath("$._embedded.metadatabitstreams[*].fileInfo").exists())
+                .andExpect(jsonPath("$._embedded.metadatabitstreams[0].fileInfo", hasSize(0)))
                 .andExpect(jsonPath("$._embedded.metadatabitstreams[*].checksum")
                         .value(Matchers.containsInAnyOrder(Matchers.containsString(bitstream.getChecksum()))));
         ItemBuilder.deleteItem(item.getID());
@@ -517,6 +517,27 @@ public class MetadataBitstreamRestRepositoryIT extends AbstractControllerIntegra
             ItemBuilder.deleteItem(item.getID());
             CollectionBuilder.deleteCollection(col.getID());
         }
+    }
+
+    @Test
+    public void previewForHtmlFileWhenPreviewIsNotCreatedOnItemPageLoad() throws Exception {
+        configurationService.setProperty("create.file-preview.on-item-page-load", false);
+
+        context.turnOffAuthorisationSystem();
+        Collection col = CollectionBuilder.createCollection(context, parentCommunity).withName("Collection2").build();
+        Item item = ItemBuilder.createItem(context, col).withAuthor(AUTHOR).build();
+        Bitstream bitstream;
+        try (InputStream is = getClass().getResourceAsStream("assetstore/hello.html")) {
+            bitstream = BitstreamBuilder.createBitstream(context, item, is)
+                    .withName("hello.html")
+                    .withMimeType("text/html")
+                    .build();
+        }
+        context.restoreAuthSystemState();
+
+        checkFilePreview(item, true, 1);
+        // The content of an HTML file is never stored in the database
+        assertFalse(previewContentService.hasPreview(context, bitstream));
     }
 
     @Test
