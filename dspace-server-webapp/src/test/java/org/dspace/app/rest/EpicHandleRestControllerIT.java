@@ -213,15 +213,19 @@ public class EpicHandleRestControllerIT extends AbstractControllerIntegrationTes
     }
 
     @Test
-    public void testSearchHandlesWhenTheServiceDoesNotAnswer() throws Exception {
+    public void testWhenTheServiceDoesNotAnswer() throws Exception {
         // Nothing listens on this port. The search runs in other threads, so a static mock does not reach it.
         configurationService.setProperty("lr.pid.service.url", "http://127.0.0.1:1/");
         try {
             for (String count : List.of("true", "false")) {
                 getClient(adminToken).perform(get(PREFIX_URL + "?runCountSynchronously=" + count))
                         .andExpect(status().isBadGateway())
-                        .andExpect(status().reason(containsString("lr.pid.service.url")));
+                        .andExpect(status().reason("The ePIC PID service does not answer. Check lr.pid.service.url."));
             }
+            // the service can have created the handle before it stopped to answer
+            getClient(adminToken).perform(post(PREFIX_URL).param("url", "https://example.org"))
+                    .andExpect(status().isBadGateway())
+                    .andExpect(status().reason(containsString("before you create it again")));
         } finally {
             configurationService.setProperty("lr.pid.service.url", pidServiceUrl);
         }

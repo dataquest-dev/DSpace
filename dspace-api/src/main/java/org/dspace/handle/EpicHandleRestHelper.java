@@ -29,7 +29,7 @@ public class EpicHandleRestHelper {
 
     private static final Client client = ClientBuilder.newBuilder()
             .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
+            .readTimeout(45, TimeUnit.SECONDS)
             .build();
 
     private EpicHandleRestHelper() {

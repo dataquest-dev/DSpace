@@ -248,11 +248,14 @@ public class EpicHandleRestController extends DSpaceRestRepository<EpicHandleRes
      * The admin page shows the message, so it has to say what is wrong with the ePIC service.
      */
     @ExceptionHandler({WebApplicationException.class, ProcessingException.class})
-    protected void handlePidServiceException(HttpServletResponse response, RuntimeException ex) throws IOException {
+    protected void handlePidServiceException(HttpServletRequest request, HttpServletResponse response,
+                                             RuntimeException ex) throws IOException {
         String message;
         if (ex instanceof ProcessingException) {
-            message = "The ePIC PID service does not answer. Check lr.pid.service.url. "
-                    + "Look for the handle in the list before you create it again.";
+            message = "The ePIC PID service does not answer. Check lr.pid.service.url.";
+            if (RequestMethod.POST.name().equals(request.getMethod())) {
+                message += " Look for the handle in the list before you create it again.";
+            }
         } else if (((WebApplicationException) ex).getResponse().getStatus()
                 == Response.Status.UNAUTHORIZED.getStatusCode()) {
             message = "The ePIC PID service refused the login. Check lr.pid.service.user and lr.pid.service.pass.";
