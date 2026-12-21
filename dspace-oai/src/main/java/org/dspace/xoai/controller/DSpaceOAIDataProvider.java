@@ -161,7 +161,9 @@ public class DSpaceOAIDataProvider {
             OAIRequestParameters parameters = new OAIRequestParameters(buildParametersMap(request));
 
             boolean shouldServeAsHTML = false;
-            List<MediaType> acceptMediaTypes = MediaType.parseMediaTypes(request.getHeader("Accept"));
+            // q=0 marks a type the client does not accept
+            List<MediaType> acceptMediaTypes = MediaType.parseMediaTypes(request.getHeader("Accept")).stream()
+                    .filter(type -> type.getQualityValue() > 0).toList();
             if (htmlTransformerFactory != null) {
                 response.addHeader("Vary", "Accept");
                 for (MediaType acceptMediaType : acceptMediaTypes) {

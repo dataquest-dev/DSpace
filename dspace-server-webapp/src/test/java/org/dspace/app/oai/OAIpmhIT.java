@@ -206,6 +206,15 @@ public class OAIpmhIT extends AbstractControllerIntegrationTest {
     }
 
     @Test
+    public void clientThatRefusesXhtmlShouldGetXml() throws Exception {
+        getClient().perform(get(DEFAULT_CONTEXT).param("verb", "Identify")
+                                .header("Accept", "text/html,application/xhtml+xml;q=0"))
+                   .andExpect(status().isOk())
+                   .andExpect(content().contentType("text/xml;charset=UTF-8"))
+        ;
+    }
+
+    @Test
     public void browserShouldGetHtml() throws Exception {
         for (String accept : List.of("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                                      "text/html,application/xhtml+xml;q=1.0,application/xml;q=0.9")) {
