@@ -36,9 +36,11 @@ import java.util.stream.Collectors;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.mail.MessagingException;
+import jakarta.mail.SendFailedException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.ws.rs.NotFoundException;
 import org.apache.commons.collections4.CollectionUtils;
+import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.dspace.app.rest.exception.DSpaceBadRequestException;
 import org.dspace.app.rest.model.BitstreamRest;
@@ -475,6 +477,11 @@ public class ClarinUserMetadataRestController {
             } catch (MessagingException e) {
                 // The user already has the download link, the request must not fail
                 log.error("Cannot send the notification email to admin because: " + e.getMessage());
+                boolean refusedAddress = e instanceof SendFailedException
+                        && ArrayUtils.isNotEmpty(((SendFailedException) e).getInvalidAddresses());
+                if (!refusedAddress) {
+                    break;
+                }
             }
         }
     }

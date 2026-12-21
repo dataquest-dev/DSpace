@@ -21,7 +21,9 @@ import java.util.Locale;
 import java.util.UUID;
 
 import jakarta.mail.MessagingException;
+import jakarta.mail.Address;
 import jakarta.mail.SendFailedException;
+import jakarta.mail.internet.InternetAddress;
 import org.dspace.content.Collection;
 import org.dspace.content.Item;
 import org.dspace.core.Context;
@@ -76,11 +78,27 @@ public class XmlWorkflowServiceImplAlertTest {
         return ePerson;
     }
 
+    private static SendFailedException refusedAddress() throws Exception {
+        return new SendFailedException("Invalid Addresses", null, null, null,
+                new Address[] {new InternetAddress("test1@example.org")});
+    }
+
+    @Test
+    public void refusedSenderIsTriedOnlyOnce() throws Exception {
+        Email mail = mock(Email.class);
+        doThrow(new SendFailedException("Sender address rejected")).when(mail).send();
+        emailStatic.when(() -> Email.getEmail(TEMPLATE_FILE)).thenReturn(mail);
+
+        assertThrows(SendFailedException.class, () -> service.alertUsersOnTaskActivation(context, wfi,
+                "submit_task", List.of(ePerson("test1@example.org"), ePerson("admin@example.com")), "title"));
+        verify(mail).send();
+    }
+
     @Test
     public void rejectedAddressDoesNotBlockOtherRecipients() throws Exception {
         Email rejected = mock(Email.class);
         Email accepted = mock(Email.class);
-        doThrow(new SendFailedException("Invalid Addresses")).when(rejected).send();
+        doThrow(refusedAddress()).when(rejected).send();
         emailStatic.when(() -> Email.getEmail(TEMPLATE_FILE)).thenReturn(rejected, accepted);
 
         service.alertUsersOnTaskActivation(context, wfi, "submit_task",
@@ -101,7 +119,7 @@ public class XmlWorkflowServiceImplAlertTest {
         when(wfi.getSubmitter()).thenReturn(submitter);
         Email rejected = mock(Email.class);
         Email accepted = mock(Email.class);
-        doThrow(new SendFailedException("Invalid Addresses")).when(rejected).send();
+        doThrow(refusedAddress()).when(rejected).send();
         emailStatic.when(() -> Email.getEmail(TEMPLATE_FILE)).thenReturn(rejected, accepted);
 
         service.notifyOfCuration(context, wfi, List.of(ePerson("test1@example.org"), ePerson("admin@example.com")),
@@ -138,7 +156,7 @@ public class XmlWorkflowServiceImplAlertTest {
     @Test
     public void failureIsReportedWhenNoRecipientWasNotified() throws Exception {
         Email rejected = mock(Email.class);
-        doThrow(new SendFailedException("Invalid Addresses")).when(rejected).send();
+        doThrow(refusedAddress()).when(rejected).send();
         emailStatic.when(() -> Email.getEmail(TEMPLATE_FILE)).thenReturn(rejected);
 
         assertThrows(SendFailedException.class, () -> service.alertUsersOnTaskActivation(context, wfi,

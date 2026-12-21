@@ -24,6 +24,7 @@ import jakarta.mail.SendFailedException;
 import jakarta.mail.internet.AddressException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.apache.commons.collections4.CollectionUtils;
+import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang.StringUtils;
 import org.apache.logging.log4j.Logger;
 import org.dspace.authorize.AuthorizeException;
@@ -284,17 +285,34 @@ public class XmlWorkflowServiceImpl implements XmlWorkflowService {
                 try {
                     mail.send();
                     anySent = true;
-                } catch (SendFailedException | AddressException e) {
+                } catch (MessagingException e) {
+                    if (!isRefusedAddress(e)) {
+                        throw e;
+                    }
                     lastException = e;
                     log.warn(LogHelper.getHeader(c, "alert_users_on_task_activation",
-                            "cannot email eperson_id=" + anEpa.getID() + ", workflow_item_id=" + wfi.getID()), e);
+                            "the mail server refused the address of eperson_id=" + anEpa.getID()
+                                    + ", workflow_item_id=" + wfi.getID()));
                 }
             }
             // The caller hears about the failure only when nobody got the mail
             if (!anySent && lastException != null) {
                 throw lastException;
             }
+            if (!anySent && !epa.isEmpty()) {
+                log.warn(LogHelper.getHeader(c, "alert_users_on_task_activation",
+                        "nobody to email has an address, workflow_item_id=" + wfi.getID()));
+            }
         }
+    }
+
+    /**
+     * True when the mail server refused only the address of the recipient, so the mail to the others can still go.
+     */
+    private static boolean isRefusedAddress(MessagingException e) {
+        return e instanceof AddressException
+                || e instanceof SendFailedException
+                        && ArrayUtils.isNotEmpty(((SendFailedException) e).getInvalidAddresses());
     }
 
     protected void grantSubmitterReadPolicies(Context context, Item item) throws SQLException, AuthorizeException {
@@ -743,9 +761,13 @@ public class XmlWorkflowServiceImpl implements XmlWorkflowService {
                 email.addRecipient(epa.getEmail());
                 try {
                     email.send();
-                } catch (SendFailedException | AddressException e) {
+                } catch (MessagingException e) {
+                    if (!isRefusedAddress(e)) {
+                        throw e;
+                    }
                     log.warn(LogHelper.getHeader(c, "notifyOfCuration",
-                            "cannot email eperson_id=" + epa.getID() + ", workflow_item_id=" + wi.getID()), e);
+                            "the mail server refused the address of eperson_id=" + epa.getID()
+                                    + ", workflow_item_id=" + wi.getID()));
                 }
             }
         } catch (MessagingException e) {

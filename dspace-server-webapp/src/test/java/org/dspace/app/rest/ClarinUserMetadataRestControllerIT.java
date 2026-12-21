@@ -41,7 +41,9 @@ import java.util.Map;
 import java.util.UUID;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import jakarta.mail.MessagingException;
+import jakarta.mail.Address;
+import jakarta.mail.SendFailedException;
+import jakarta.mail.internet.InternetAddress;
 import org.apache.commons.io.IOUtils;
 import org.dspace.app.requestitem.RequestItem;
 import org.dspace.app.rest.model.ClarinUserMetadataRest;
@@ -724,7 +726,8 @@ public class ClarinUserMetadataRestControllerIT extends AbstractControllerIntegr
         Email userEmail = Mockito.spy(Email.class);
         doNothing().when(userEmail).send();
         Email adminEmail = Mockito.spy(Email.class);
-        doThrow(new MessagingException("Invalid Addresses")).when(adminEmail).send();
+        doThrow(new SendFailedException("Invalid Addresses", null, null, null,
+                new Address[] {new InternetAddress("refused@test.edu")})).when(adminEmail).send();
         Email otherAdminEmail = Mockito.spy(Email.class);
         doNothing().when(otherAdminEmail).send();
         configurationService.setProperty("download.email.cc", "refused@test.edu");
