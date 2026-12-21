@@ -128,9 +128,7 @@ public class MetadataBitstreamRestRepository extends DSpaceRestRepository<Metada
         List<Bundle> bundles = findEnabledBundles(fileGrpTypes, item);
         if (!authorizeService.isAdmin(context, item)) {
             // Files of older items can still have their own READ policies in these bundles
-            List<String> restricted = Arrays.asList(configurationService.getArrayProperty(
-                    "core.authorization.restricted-bundle", Constants.DEFAULT_RESTRICTED_BUNDLES));
-            bundles.removeIf(bundle -> restricted.contains(bundle.getName()));
+            bundles.removeIf(bundle -> restrictedBundles().contains(bundle.getName()));
         }
         List<Bitstream> bitstreams = new ArrayList<>();
         for (Bundle bundle : bundles) {
@@ -207,15 +205,22 @@ public class MetadataBitstreamRestRepository extends DSpaceRestRepository<Metada
             throws Exception {
         Context context = obtainContext();
         Bitstream bitstream = bitstreamService.find(context, uuid);
-        if (Objects.isNull(bitstream) || !isHtml(context, bitstream)
+        if (Objects.isNull(bitstream) || bitstream.isDeleted() || !isHtml(context, bitstream)
                 || !(bitstreamService.getParentObject(context, bitstream) instanceof Item item)
                 || !authorizeService.authorizeActionBoolean(context, item, Constants.READ)
+                || (!authorizeService.isAdmin(context, item) && bitstream.getBundles().stream()
+                        .anyMatch(bundle -> restrictedBundles().contains(bundle.getName())))
                 || !previewContentService.canPreview(context, bitstream, true)) {
             return null;
         }
         String contextPath = getRequestService().getCurrentRequest().getHttpServletRequest().getContextPath();
         return toRest(context, item, bitstream, previewContentService.getFilePreviewContent(context, bitstream), true,
                 contextPath);
+    }
+
+    private List<String> restrictedBundles() {
+        return Arrays.asList(configurationService.getArrayProperty(
+                "core.authorization.restricted-bundle", Constants.DEFAULT_RESTRICTED_BUNDLES));
     }
 
     private boolean isHtml(Context context, Bitstream bitstream) throws SQLException {

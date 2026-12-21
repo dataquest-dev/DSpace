@@ -45,6 +45,7 @@ import org.dspace.content.Item;
 import org.dspace.content.clarin.ClarinLicense;
 import org.dspace.content.clarin.ClarinLicenseLabel;
 import org.dspace.content.factory.ClarinServiceFactory;
+import org.dspace.content.service.BitstreamService;
 import org.dspace.content.service.BundleService;
 import org.dspace.content.service.PreviewContentService;
 import org.dspace.content.service.clarin.ClarinLicenseLabelService;
@@ -79,6 +80,9 @@ public class MetadataBitstreamRestRepositoryIT extends AbstractControllerIntegra
 
     @Autowired
     AuthorizeService authorizeService;
+
+    @Autowired
+    BitstreamService bitstreamService;
 
     @Autowired
     BundleService bundleService;
@@ -546,6 +550,33 @@ public class MetadataBitstreamRestRepositoryIT extends AbstractControllerIntegra
         checkHtmlPreview(getClient(), bitstream);
         // a file of another type
         checkNoHtmlPreview(getClient(), bts);
+
+        // a public file in a restricted bundle, which only an administrator sees
+        context.turnOffAuthorisationSystem();
+        Bitstream text;
+        try (InputStream is = getClass().getResourceAsStream("assetstore/hello.html")) {
+            text = BitstreamBuilder.createBitstream(context, publicItem, is, "TEXT")
+                    .withName("text.html")
+                    .withMimeType("text/html")
+                    .build();
+        }
+        Group anonymous = groupService.findByName(context, Group.ANONYMOUS);
+        authorizeService.addPolicy(context, text, Constants.READ, anonymous);
+        authorizeService.addPolicy(context, text.getBundles().get(0), Constants.READ, anonymous);
+        context.restoreAuthSystemState();
+        checkNoHtmlPreview(getClient(), text);
+        checkHtmlPreview(getClient(getAuthToken(admin.getEmail(), password)), text);
+
+        // a deleted file
+        context.turnOffAuthorisationSystem();
+        bitstream.setDeleted(true);
+        bitstreamService.update(context, bitstream);
+        context.restoreAuthSystemState();
+        checkNoHtmlPreview(getClient(), bitstream);
+        context.turnOffAuthorisationSystem();
+        bitstream.setDeleted(false);
+        bitstreamService.update(context, bitstream);
+        context.restoreAuthSystemState();
 
         // a public file in an item that the user cannot read
         context.turnOffAuthorisationSystem();
