@@ -67,6 +67,7 @@ public class MetadataBitstreamRestRepositoryIT extends AbstractControllerIntegra
     private static final String METADATABITSTREAM_ENDPOINT = "/api/core/metadatabitstreams/";
     private static final String METADATABITSTREAM_SEARCH_BY_HANDLE_ENDPOINT =
             METADATABITSTREAM_ENDPOINT + "search/byHandle";
+    private static final String HTML_PREVIEW_ENDPOINT = METADATABITSTREAM_ENDPOINT + "search/htmlPreview";
     private static final String FILE_GRP_TYPE = "ORIGINAL,TEXT,THUMBNAIL";
     private static final String AUTHOR = "Test author name";
 
@@ -254,6 +255,7 @@ public class MetadataBitstreamRestRepositoryIT extends AbstractControllerIntegra
                 .andExpect(jsonPath("$._embedded.metadatabitstreams[0].fileInfo", hasSize(0)))
                 .andExpect(jsonPath("$._embedded.metadatabitstreams[*].checksum")
                         .value(Matchers.containsInAnyOrder(Matchers.containsString(bitstream.getChecksum()))));
+        checkNoHtmlPreview(getClient(), bitstream);
         ItemBuilder.deleteItem(item.getID());
         CollectionBuilder.deleteCollection(col.getID());
         configurationService.setProperty("file.preview.enabled", canPreview);
@@ -469,8 +471,9 @@ public class MetadataBitstreamRestRepositoryIT extends AbstractControllerIntegra
         try {
             // create bitstream with ADMIN reader group,
             // so the non admin user cannot read the bitstream and preview content is not available for non admin user
+            Bitstream bitstream;
             try (InputStream is = getClass().getResourceAsStream("assetstore/hello.html")) {
-                BitstreamBuilder.
+                bitstream = BitstreamBuilder.
                         createBitstream(context, item, is)
                         .withName("hello.html")
                         .withDescription("HTML file")
@@ -481,12 +484,15 @@ public class MetadataBitstreamRestRepositoryIT extends AbstractControllerIntegra
             context.restoreAuthSystemState();
 
             // Admin user can preview the html file because the bitstream has the ADMIN read permission,
-            // and also the fileInfo should be generated for admin user.
-            checkFilePreviewAsAdmin(item, true, 1);
+            // the content is loaded separately.
+            checkFilePreviewAsAdmin(item, true, 0);
+            checkHtmlPreview(getClient(getAuthToken(admin.getEmail(), password)), bitstream);
 
             // Non admin user cannot preview the html file because the bitstream has only ADMIN read permission,
             // and also the fileInfo should be empty in this case.
             checkFilePreview(item, false, 0);
+            checkNoHtmlPreview(getClient(getAuthToken(ePerson.getEmail(), PASSWORD)), bitstream);
+            checkNoHtmlPreview(getClient(), bitstream);
         } finally {
             ItemBuilder.deleteItem(item.getID());
             CollectionBuilder.deleteCollection(col.getID());
@@ -502,8 +508,9 @@ public class MetadataBitstreamRestRepositoryIT extends AbstractControllerIntegra
         try {
             // create bitstream with ADMIN reader group,
             // so the non admin user cannot read the bitstream and preview content is not available for non admin user
+            Bitstream bitstream;
             try (InputStream is = getClass().getResourceAsStream("assetstore/hello.html")) {
-                BitstreamBuilder.
+                bitstream = BitstreamBuilder.
                         createBitstream(context, item, is)
                         .withName("hello.html")
                         .withDescription("HTML file")
@@ -512,7 +519,10 @@ public class MetadataBitstreamRestRepositoryIT extends AbstractControllerIntegra
             }
             context.restoreAuthSystemState();
             // user can preview the html file because the bitstream has read permission
-            checkFilePreview(item, true, 1);
+            // the content is not in the list of files, it is loaded separately and never stored in the database
+            checkFilePreview(item, true, 0);
+            checkHtmlPreview(getClient(), bitstream);
+            assertFalse(previewContentService.hasPreview(context, bitstream));
         } finally {
             ItemBuilder.deleteItem(item.getID());
             CollectionBuilder.deleteCollection(col.getID());
@@ -520,24 +530,22 @@ public class MetadataBitstreamRestRepositoryIT extends AbstractControllerIntegra
     }
 
     @Test
-    public void previewForHtmlFileWhenPreviewIsNotCreatedOnItemPageLoad() throws Exception {
+    public void htmlPreviewDoesNotDependOnItemPageLoadProperty() throws Exception {
         configurationService.setProperty("create.file-preview.on-item-page-load", false);
 
         context.turnOffAuthorisationSystem();
-        Collection col = CollectionBuilder.createCollection(context, parentCommunity).withName("Collection2").build();
-        Item item = ItemBuilder.createItem(context, col).withAuthor(AUTHOR).build();
         Bitstream bitstream;
         try (InputStream is = getClass().getResourceAsStream("assetstore/hello.html")) {
-            bitstream = BitstreamBuilder.createBitstream(context, item, is)
+            bitstream = BitstreamBuilder.createBitstream(context, publicItem, is)
                     .withName("hello.html")
                     .withMimeType("text/html")
                     .build();
         }
         context.restoreAuthSystemState();
 
-        checkFilePreview(item, true, 1);
-        // The content of an HTML file is never stored in the database
-        assertFalse(previewContentService.hasPreview(context, bitstream));
+        checkHtmlPreview(getClient(), bitstream);
+        // a file of another type
+        checkNoHtmlPreview(getClient(), bts);
     }
 
     @Test
@@ -598,6 +606,7 @@ public class MetadataBitstreamRestRepositoryIT extends AbstractControllerIntegra
             context.restoreAuthSystemState();
             // Non admin user cannot preview the html file when the license agreement is needed.
             checkFilePreview(item, false, 0);
+            checkNoHtmlPreview(getClient(getAuthToken(ePerson.getEmail(), PASSWORD)), bitstream);
         } finally {
             ItemBuilder.deleteItem(item.getID());
             CollectionBuilder.deleteCollection(col.getID());
@@ -691,5 +700,18 @@ public class MetadataBitstreamRestRepositoryIT extends AbstractControllerIntegra
                 .andExpect(jsonPath("$._embedded.metadatabitstreams[0].canPreview").value(filePreviewExpected))
                 .andExpect(jsonPath("$._embedded.metadatabitstreams[0].fileInfo").isArray())
                 .andExpect(jsonPath("$._embedded.metadatabitstreams[0].fileInfo", hasSize(expectedFileInfoSize)));
+    }
+
+    private void checkHtmlPreview(MockMvc client, Bitstream bitstream) throws Exception {
+        client.perform(get(HTML_PREVIEW_ENDPOINT).param("uuid", bitstream.getID().toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(bitstream.getID().toString()))
+                .andExpect(jsonPath("$.canPreview").value(true))
+                .andExpect(jsonPath("$.fileInfo[0].content", Matchers.not(Matchers.emptyString())));
+    }
+
+    private void checkNoHtmlPreview(MockMvc client, Bitstream bitstream) throws Exception {
+        client.perform(get(HTML_PREVIEW_ENDPOINT).param("uuid", bitstream.getID().toString()))
+                .andExpect(status().isNoContent());
     }
 }
