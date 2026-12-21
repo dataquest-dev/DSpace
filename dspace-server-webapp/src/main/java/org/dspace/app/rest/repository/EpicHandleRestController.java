@@ -251,7 +251,8 @@ public class EpicHandleRestController extends DSpaceRestRepository<EpicHandleRes
     protected void handlePidServiceException(HttpServletResponse response, RuntimeException ex) throws IOException {
         String message;
         if (ex instanceof ProcessingException) {
-            message = "The ePIC PID service does not answer. Check lr.pid.service.url or try again later.";
+            message = "The ePIC PID service does not answer. Check lr.pid.service.url. "
+                    + "Look for the handle in the list before you create it again.";
         } else if (((WebApplicationException) ex).getResponse().getStatus()
                 == Response.Status.UNAUTHORIZED.getStatusCode()) {
             message = "The ePIC PID service refused the login. Check lr.pid.service.user and lr.pid.service.pass.";
