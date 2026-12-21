@@ -23,6 +23,7 @@ import org.dspace.builder.CommunityBuilder;
 import org.dspace.builder.ItemBuilder;
 import org.dspace.content.Collection;
 import org.dspace.content.Item;
+import org.dspace.content.service.ItemService;
 import org.dspace.core.Context;
 import org.dspace.solr.MockSolrServer;
 import org.dspace.xoai.app.XOAI;
@@ -47,6 +48,9 @@ public class OAIPMHReadableItemsIT extends AbstractControllerIntegrationTest {
     // Turns the stored OAI answers off
     @MockBean
     private XOAICacheService xoaiCacheService;
+
+    @Autowired
+    private ItemService itemService;
 
     @Autowired
     private ItemRepositoryResolver itemRepositoryResolver;
@@ -107,13 +111,16 @@ public class OAIPMHReadableItemsIT extends AbstractControllerIntegrationTest {
         assertThat(records, allOf(containsString("Public item"), not(containsString("Restricted item"))));
     }
 
-    private Item createItem(String title) {
-        return ItemBuilder.createItem(context, collection)
+    private Item createItem(String title) throws Exception {
+        Item item = ItemBuilder.createItem(context, collection)
                 .withTitle(title)
                 .withAuthor("Doe, Jane")
                 .withType("info:eu-repo/semantics/article")
-                .withMetadata("dc", "relation", null, "info:eu-repo/grantAgreement/EC/H2020/101000123")
                 .build();
+        // The field has an authority in the test configuration, so give the value without one
+        itemService.addMetadata(context, item, "dc", "relation", null, null,
+                "info:eu-repo/grantAgreement/EC/H2020/101000123", null, -1);
+        return item;
     }
 
     private void useSolr(SolrClient client) {
