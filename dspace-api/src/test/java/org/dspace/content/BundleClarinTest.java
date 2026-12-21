@@ -398,6 +398,38 @@ public class BundleClarinTest extends AbstractDSpaceObjectTest {
     }
 
     /**
+     * The new version has the license also when the license has no label.
+     */
+    @Test
+    public void newVersionOfItemWithLicenseWithoutLabel() throws SQLException, AuthorizeException, IOException {
+        context.turnOffAuthorisationSystem();
+        clarinLicenseService.addLicenseMetadataToItem(context, clarinLicense, item);
+        this.addFileToBitstream();
+        clarinLicense.setLicenseLabels(new HashSet<>());
+        this.renameLicense("SECOND NAME");
+
+        Item newVersion = VersionServiceFactory.getInstance().getVersionService()
+                .createNewVersion(context, item).getItem();
+        this.assertFilesHaveLicense(newVersion, 1, "SECOND NAME");
+        context.restoreAuthSystemState();
+    }
+
+    /**
+     * No license is chosen when the item has no license name and its links are of two licenses.
+     */
+    @Test
+    public void addBitstreamToItemWithLinksOfTwoLicenses() throws SQLException, AuthorizeException, IOException {
+        context.turnOffAuthorisationSystem();
+        for (ClarinLicense license : List.of(clarinLicense, secondClarinLicense)) {
+            itemService.addMetadata(context, item, "dc", "rights", "uri", Item.ANY, license.getDefinition());
+        }
+
+        Bitstream file = this.addFileToBitstream();
+        assertTrue(clarinLicenseResourceMappingService.findByBitstreamUUID(context, file.getID()).isEmpty());
+        context.restoreAuthSystemState();
+    }
+
+    /**
      * The clarin license metadata should be removed from the item.
      */
     @Test

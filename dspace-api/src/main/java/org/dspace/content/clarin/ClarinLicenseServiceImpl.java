@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.apache.commons.collections4.CollectionUtils;
 import org.dspace.authorize.AuthorizeException;
@@ -130,8 +131,9 @@ public class ClarinLicenseServiceImpl implements ClarinLicenseService {
             }
         }
         if (licenses.isEmpty() && !dcRightsUri.isEmpty()) {
+            Set<String> links = dcRightsUri.stream().map(MetadataValue::getValue).collect(Collectors.toSet());
             for (ClarinLicense clarinLicense : clarinLicenseDAO.findAll(context, ClarinLicense.class)) {
-                if (Objects.equals(clarinLicense.getDefinition(), dcRightsUri.get(0).getValue())) {
+                if (links.contains(clarinLicense.getDefinition())) {
                     licenses.put(clarinLicense.getID(), clarinLicense);
                 }
             }
@@ -157,8 +159,10 @@ public class ClarinLicenseServiceImpl implements ClarinLicenseService {
                 clarinLicense.getDefinition());
         itemService.addMetadata(context, item, "dc", "rights", null, Item.ANY,
                 clarinLicense.getName());
-        itemService.addMetadata(context, item, "dc", "rights", "label", Item.ANY,
-                clarinLicense.getNonExtendedClarinLicenseLabel().getLabel());
+        if (Objects.nonNull(clarinLicense.getNonExtendedClarinLicenseLabel())) {
+            itemService.addMetadata(context, item, "dc", "rights", "label", Item.ANY,
+                    clarinLicense.getNonExtendedClarinLicenseLabel().getLabel());
+        }
     }
 
     @Override
