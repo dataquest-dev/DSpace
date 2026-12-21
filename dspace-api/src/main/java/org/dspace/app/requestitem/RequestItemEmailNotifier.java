@@ -209,6 +209,15 @@ public class RequestItemEmailNotifier {
         List<InputStream> bitstreamInputStreams = new ArrayList<>();
         try {
             if (ri.isAccept_request()) {
+                Bitstream requested = ri.getBitstream();
+                // Defence in depth: never send a bitstream that does not belong to the requested item, nor an
+                // internal format, neither as a link nor as an attachment.
+                if (!ri.isAllfiles() && (requested == null || requested.getFormat(context).isInternal()
+                        || !belongsToItem(requested, ri.getItem()))) {
+                    LOG.warn(LogHelper.getHeader(context, "refused_send_requestItem", "request_id={},bitstream_id={}"),
+                            ri.getID(), requested == null ? "null" : requested.getID());
+                    throw new IOException("Refused to send the requested bitstream");
+                }
                 if (ri.getAccess_token() != null) {
                     // {6} secure access link
                     email.addArgument(configurationService.getProperty("dspace.ui.url")
@@ -244,33 +253,18 @@ public class RequestItemEmailNotifier {
                             }
                         }
                     } else {
-                        Bitstream bitstream = ri.getBitstream();
-                        // Defence in depth: never attach a bitstream that does not belong to
-                        // the requested item, nor an internal format. A malicious request that
-                        // names a foreign bitstream must not leak the file on approval.
-                        if (bitstream != null
-                                && !bitstream.getFormat(context).isInternal()
-                                && belongsToItem(bitstream, ri.getItem())) {
-                            //#8636 Anyone receiving the email can respond to the request
-                            // without authenticating into DSpace
-                            context.turnOffAuthorisationSystem();
-                            try {
-                                InputStream is = bitstreamService.retrieve(context, bitstream);
-                                email.addAttachment(
-                                        is,
-                                        bitstream.getName(),
-                                        bitstream.getFormat(context).getMIMEType());
-                                bitstreamInputStreams.add(is);
-                            } finally {
-                                context.restoreAuthSystemState();
-                            }
-                        } else {
-                            LOG.warn(LogHelper.getHeader(context,
-                                    "refused_attach_requestItem",
-                                    "request_id={},bitstream_id={}"),
-                                    ri.getID(),
-                                    bitstream == null ? "null" : bitstream.getID());
-                            throw new IOException("Refused to attach the requested bitstream");
+                        //#8636 Anyone receiving the email can respond to the request
+                        // without authenticating into DSpace
+                        context.turnOffAuthorisationSystem();
+                        try {
+                            InputStream is = bitstreamService.retrieve(context, requested);
+                            email.addAttachment(
+                                    is,
+                                    requested.getName(),
+                                    requested.getFormat(context).getMIMEType());
+                            bitstreamInputStreams.add(is);
+                        } finally {
+                            context.restoreAuthSystemState();
                         }
                     }
                 }

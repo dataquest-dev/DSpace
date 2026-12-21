@@ -140,15 +140,22 @@ public class RequestItemServiceImpl implements RequestItemService {
     }
 
     /**
-     * Whether the requested files are sent as a link: always when one of them has a CLARIN license, because the
-     * license is agreed to on the download page, otherwise when one of them reaches the configured size.
+     * Whether the requested files are sent as a link: when one of them reaches the configured size, and always
+     * when one of them has a CLARIN license, because the license is agreed to on the download page.
      */
     private boolean isSentAsLink(Context context, RequestItem requestItem) throws SQLException {
+        if (reachesLinkFileSize(requestItem)) {
+            return true;
+        }
         for (Bitstream bitstream : getRequestedBitstreams(requestItem, "ORIGINAL")) {
             if (authorizationBitstreamUtils.hasClarinLicense(context, bitstream)) {
                 return true;
             }
         }
+        return false;
+    }
+
+    private boolean reachesLinkFileSize(RequestItem requestItem) {
         if (!configurationService.getBooleanProperty("request.item.grant.link", false)) {
             return false;
         }

@@ -57,6 +57,7 @@ import org.dspace.content.clarin.ClarinLicense;
 import org.dspace.content.clarin.ClarinLicenseLabel;
 import org.dspace.content.clarin.ClarinLicenseResourceMapping;
 import org.dspace.content.clarin.ClarinLicenseResourceUserAllowance;
+import org.dspace.content.service.BitstreamFormatService;
 import org.dspace.content.service.clarin.ClarinLicenseLabelService;
 import org.dspace.content.service.clarin.ClarinLicenseResourceMappingService;
 import org.dspace.content.service.clarin.ClarinLicenseService;
@@ -98,6 +99,8 @@ public class ClarinBitstreamAccessTokenGateIT extends AbstractControllerIntegrat
     private ConfigurationService configurationService;
     @Autowired
     private RequestItemService requestItemService;
+    @Autowired
+    private BitstreamFormatService bitstreamFormatService;
 
     private Collection collection;
     private Group readerGroup;
@@ -212,6 +215,27 @@ public class ClarinBitstreamAccessTokenGateIT extends AbstractControllerIntegrat
         assertNotNull(grantRequestWithoutAccessToken(licensedBitstream, false).getAccess_token());
         assertNotNull(grantRequestWithoutAccessToken(null, true).getAccess_token());
         assertNull(grantRequestWithoutAccessToken(openBitstream, false).getAccess_token());
+    }
+
+    /**
+     * A token for all files opens the files of the item, but not the deposit licence, which has an internal format.
+     */
+    @Test
+    public void allFilesAccessTokenDoesNotOpenTheDepositLicence() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Bitstream depositLicence = createRestrictedBitstream(item, "license.txt", "deposit licence");
+        depositLicence.setFormat(context, bitstreamFormatService.findByShortDescription(context, "License"));
+        context.restoreAuthSystemState();
+        RequestItem request = acceptedAllFilesRequestFor(item, ALL_FILES_TOKEN);
+
+        getClient().perform(get(String.format(CONTENT_URL, openBitstream.getID()))
+                        .param("accessToken", ALL_FILES_TOKEN))
+                .andExpect(status().isOk());
+        getClient().perform(get(String.format(CONTENT_URL, depositLicence.getID()))
+                        .param("accessToken", ALL_FILES_TOKEN))
+                .andExpect(status().isUnauthorized());
+
+        RequestItemBuilder.deleteRequestItem(request.getToken());
     }
 
     /**
