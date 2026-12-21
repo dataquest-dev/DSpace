@@ -401,12 +401,13 @@ public class BitstreamRestController {
      * @param request  The request object
      * @return The wrapped resource containing the bitstream which in turn contains the bitstream format
      * @throws SQLException       If something goes wrong in the database
+     * @throws AuthorizeException If the user is not allowed to change the bitstream
      */
     @RequestMapping(method = PUT, consumes = {"text/uri-list"}, value = "format")
     @PreAuthorize("hasPermission(#uuid, 'BITSTREAM','WRITE')")
     @PostAuthorize("returnObject != null")
     public BitstreamResource updateBitstreamFormat(@PathVariable UUID uuid,
-                                                   HttpServletRequest request) throws SQLException {
+                                                   HttpServletRequest request) throws SQLException, AuthorizeException {
 
         Context context = obtainContext(request);
 
