@@ -80,7 +80,7 @@ $line#if($foreach.hasNext)<br>#end
 #else
 <ul style="margin:0; padding-left:20px; line-height:1.6;">
 #foreach($d in $m.diffEntries)
-<li><strong>$d.operation</strong> <code style="$codeStyle">$d.path</code>#if($d.detail.length() > 0): $d.detail#end</li>
+<li><strong>$d.operation</strong> <code style="$codeStyle">$d.path</code>#if($d.detail.length() > 0): <span style="white-space:pre-wrap;">$d.detail</span>#end</li>
 #end
 </ul>
 #end

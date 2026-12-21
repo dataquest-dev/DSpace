@@ -29,6 +29,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.flipkart.zjsonpatch.JsonDiff;
+import com.flipkart.zjsonpatch.JsonPatch;
 import jakarta.mail.MessagingException;
 import org.apache.commons.cli.ParseException;
 import org.apache.logging.log4j.LogManager;
@@ -807,14 +808,15 @@ public class ReportDiff extends DSpaceRunnable<ReportDiffScriptConfiguration> {
 
     /**
      * Build the list of JSON Patch differences as structured, HTML-escaped {@link DiffEntry}
-     * objects for the HTML email template. Mirrors the text rendering of {@link #generateDiff}.
+     * objects for the HTML email template. Mirrors the text rendering of {@link #generateDiff}, but reads a
+     * replaced or removed value from the report as it is after the previous operations.
      *
      * @param oldJson the old (source) report JSON
      * @param newJson the new (target) report JSON
      * @return the ordered list of diff entries (empty when the reports are identical)
      * @throws IOException if JSON parsing fails
      */
-    private static List<DiffEntry> buildDiffEntries(String oldJson, String newJson) throws IOException {
+    static List<DiffEntry> buildDiffEntries(String oldJson, String newJson) throws IOException {
         JsonNode oldNode = mapper.readTree(oldJson);
         JsonNode newNode = mapper.readTree(newJson);
         JsonNode patch = JsonDiff.asJson(oldNode, newNode);
@@ -825,6 +827,7 @@ public class ReportDiff extends DSpaceRunnable<ReportDiffScriptConfiguration> {
         }
 
         Map<Integer, String> checkNames = buildCheckNameMap(oldNode);
+        JsonNode current = oldNode;
         for (JsonNode op : patch) {
             String operation = op.path("op").asText();
             String path = op.path("path").asText();
@@ -832,14 +835,14 @@ public class ReportDiff extends DSpaceRunnable<ReportDiffScriptConfiguration> {
             String detail;
             switch (operation) {
                 case "replace":
-                    detail = escapeHtml(nodeToEscapedString(oldNode.at(path))) + " → "
+                    detail = escapeHtml(nodeToEscapedString(current.at(path))) + " → "
                             + escapeHtml(nodeToEscapedString(op.path("value")));
                     break;
                 case "add":
                     detail = "→ " + escapeHtml(nodeToEscapedString(op.path("value")));
                     break;
                 case "remove":
-                    detail = escapeHtml(nodeToEscapedString(oldNode.at(path))) + " → (removed)";
+                    detail = escapeHtml(nodeToEscapedString(current.at(path))) + " → (removed)";
                     break;
                 case "move":
                 case "copy":
@@ -852,6 +855,7 @@ public class ReportDiff extends DSpaceRunnable<ReportDiffScriptConfiguration> {
                     detail = "";
             }
             entries.add(new DiffEntry(operation.toUpperCase(Locale.ROOT), escapeHtml(displayPath), detail));
+            current = JsonPatch.apply(mapper.createArrayNode().add(op), current);
         }
         return entries;
     }
