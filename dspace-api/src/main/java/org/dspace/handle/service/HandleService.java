@@ -183,7 +183,7 @@ public interface HandleService {
 
     /**
      * CLARIN: Send the current URL and metadata of an Item, such as its title, to the external PID service.
-     * Does nothing when the handle of the object is not from such a service.
+     * Does nothing when the handle is not from such a service or the Item is not public.
      *
      * @param context DSpace context
      * @param dso     the object with the handle
