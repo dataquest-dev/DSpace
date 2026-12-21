@@ -44,6 +44,7 @@ import org.dspace.content.service.BitstreamService;
 import org.dspace.services.ConfigurationService;
 import org.dspace.storage.bitstore.S3BitStoreService;
 import org.dspace.storage.bitstore.S3DirectDownloadServiceImpl;
+import org.dspace.storage.bitstore.SyncBitstreamStorageServiceImpl;
 import org.dspace.storage.bitstore.factory.StorageServiceFactory;
 import org.dspace.storage.bitstore.service.BitstreamStorageService;
 import org.dspace.storage.bitstore.service.S3DirectDownloadService;
@@ -240,6 +241,19 @@ public class BitstreamS3DirectDownloadIT extends AbstractControllerIntegrationTe
     }
 
     @Test
+    public void streamsFileFromTheLocalAssetstore() throws Exception {
+        Bitstream bitstream = originalBundleBitstream();
+        setStoreNumber(bitstream, 0);
+
+        getClient().perform(get("/api/core/bitstreams/" + bitstream.getID() + "/content"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(FILE_CONTENT));
+        getClient().perform(get("/api/core/bitstreams/handle/" + item.getHandle() + "/" + FILE_NAME))
+                .andExpect(status().isOk())
+                .andExpect(content().string(FILE_CONTENT));
+    }
+
+    @Test
     public void streamsBitstreamOutsideTheOriginalBundle() throws Exception {
         context.turnOffAuthorisationSystem();
         Bitstream bitstream;
@@ -248,6 +262,7 @@ public class BitstreamS3DirectDownloadIT extends AbstractControllerIntegrationTe
                     .withName("process_output.txt")
                     .build();
         }
+        setStoreNumber(bitstream, SyncBitstreamStorageServiceImpl.SYNCHRONIZED_STORES_NUMBER);
         context.restoreAuthSystemState();
 
         getClient(getAuthToken(admin.getEmail(), password))
@@ -274,7 +289,17 @@ public class BitstreamS3DirectDownloadIT extends AbstractControllerIntegrationTe
                     .withMimeType("text/plain")
                     .build();
         }
+        // in both stores: S3 can serve it, and the test can still read it from the local one
+        setStoreNumber(bitstream, SyncBitstreamStorageServiceImpl.SYNCHRONIZED_STORES_NUMBER);
         context.restoreAuthSystemState();
         return bitstream;
+    }
+
+    private void setStoreNumber(Bitstream bitstream, int storeNumber) throws Exception {
+        context.turnOffAuthorisationSystem();
+        bitstream.setStoreNumber(storeNumber);
+        bitstreamService.update(context, bitstream);
+        context.commit();
+        context.restoreAuthSystemState();
     }
 }

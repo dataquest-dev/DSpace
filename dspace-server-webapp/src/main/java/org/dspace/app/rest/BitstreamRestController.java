@@ -192,7 +192,7 @@ public class BitstreamRestController {
 
             // Only ORIGINAL bundle files are redirected; a redirect breaks bundles the UI reads back itself.
             // Resolved here because reading the bundles needs the context, closed further down.
-            boolean redirectToS3 = s3DirectDownloadEnabled() && bit.getBundles().stream()
+            boolean redirectToS3 = isS3DirectDownload(bit) && bit.getBundles().stream()
                     .anyMatch(bundle -> CONTENT_BUNDLE_NAME.equals(bundle.getName()));
 
 
@@ -270,8 +270,10 @@ public class BitstreamRestController {
         return null;
     }
 
-    private boolean s3DirectDownloadEnabled() {
-        return configurationService.getBooleanProperty("s3.download.direct.enabled")
+    private boolean isS3DirectDownload(Bitstream bitstream) {
+        // store 0 is the local assetstore, S3 does not have its files
+        return bitstream.getStoreNumber() != 0
+                && configurationService.getBooleanProperty("s3.download.direct.enabled")
                 && configurationService.getBooleanProperty("assetstore.s3.enabled");
     }
 

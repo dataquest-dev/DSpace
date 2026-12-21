@@ -207,7 +207,7 @@ public class BitstreamByHandleRestController {
                     buildContentDisposition(name));
 
             // findBitstreamByName searches ORIGINAL bundles only, so every hit here is safe to redirect.
-            if (s3DirectDownloadEnabled()) {
+            if (isS3DirectDownload(bitstream)) {
                 context.complete();
                 redirectToS3DownloadUrl(name, bitstream.getInternalId(), mimeType, response);
                 return;
@@ -253,8 +253,10 @@ public class BitstreamByHandleRestController {
     }
 
 
-    private boolean s3DirectDownloadEnabled() {
-        return configurationService.getBooleanProperty("s3.download.direct.enabled")
+    private boolean isS3DirectDownload(Bitstream bitstream) {
+        // store 0 is the local assetstore, S3 does not have its files
+        return bitstream.getStoreNumber() != 0
+                && configurationService.getBooleanProperty("s3.download.direct.enabled")
                 && configurationService.getBooleanProperty("assetstore.s3.enabled");
     }
 
