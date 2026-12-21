@@ -151,6 +151,9 @@ public class AuthorizationRestControllerIT extends AbstractControllerIntegration
     // DownloadTokenExpiredException, 401
     @Test
     public void shouldNotAuthorizeUserByWrongToken() throws Exception {
+        // Prepare environment
+        attachLicenseToBitstream();
+
         // The user is not submitter.
         String authTokenUser = getAuthToken(ePerson2.getEmail(), eperson2Password);
 
