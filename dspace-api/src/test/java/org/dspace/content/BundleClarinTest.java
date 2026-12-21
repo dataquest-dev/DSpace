@@ -15,6 +15,7 @@ import static org.hamcrest.CoreMatchers.notNullValue;
 import static org.hamcrest.CoreMatchers.nullValue;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -34,11 +35,18 @@ import org.dspace.authorize.service.AuthorizeService;
 import org.dspace.content.clarin.ClarinLicense;
 import org.dspace.content.clarin.ClarinLicenseLabel;
 import org.dspace.content.clarin.ClarinLicenseResourceMapping;
+import org.dspace.content.clarin.ClarinLicenseResourceUserAllowance;
+import org.dspace.content.clarin.ClarinUserMetadata;
+import org.dspace.content.clarin.ClarinUserRegistration;
 import org.dspace.content.factory.ClarinServiceFactory;
 import org.dspace.content.service.clarin.ClarinLicenseLabelService;
 import org.dspace.content.service.clarin.ClarinLicenseResourceMappingService;
+import org.dspace.content.service.clarin.ClarinLicenseResourceUserAllowanceService;
 import org.dspace.content.service.clarin.ClarinLicenseService;
+import org.dspace.content.service.clarin.ClarinUserMetadataService;
+import org.dspace.content.service.clarin.ClarinUserRegistrationService;
 import org.dspace.core.Constants;
+import org.dspace.versioning.factory.VersionServiceFactory;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -77,6 +85,12 @@ public class BundleClarinTest extends AbstractDSpaceObjectTest {
     private ClarinLicenseService clarinLicenseService = ClarinServiceFactory.getInstance().getClarinLicenseService();
     private ClarinLicenseResourceMappingService clarinLicenseResourceMappingService = ClarinServiceFactory
             .getInstance().getClarinLicenseResourceMappingService();
+    private ClarinLicenseResourceUserAllowanceService clarinLicenseResourceUserAllowanceService = ClarinServiceFactory
+            .getInstance().getClarinLicenseResourceUserAllowance();
+    private ClarinUserRegistrationService clarinUserRegistrationService = ClarinServiceFactory
+            .getInstance().getClarinUserRegistration();
+    private ClarinUserMetadataService clarinUserMetadataService = ClarinServiceFactory
+            .getInstance().getClarinUserMetadata();
 
     /**
      * Spy of AuthorizeService to use for tests
@@ -270,6 +284,57 @@ public class BundleClarinTest extends AbstractDSpaceObjectTest {
     }
 
     /**
+     * A file added to the item gets the license, and the users who agreed to the license of another file of the item
+     * do not have to agree again.
+     */
+    @Test
+    public void addBitstreamKeepsLicenseAgreements() throws SQLException, AuthorizeException, IOException {
+        context.turnOffAuthorisationSystem();
+        clarinLicense.setConfirmation(Confirmation.ASK_ONLY_ONCE);
+        clarinLicenseService.addLicenseMetadataToItem(context, clarinLicense, item);
+        Bitstream first = this.addFileToBitstream();
+        this.agreeWithLicense(first);
+        assertTrue(clarinLicenseResourceUserAllowanceService
+                .isUserAllowedToAccessTheResource(context, eperson.getID(), first.getID()));
+
+        Bitstream second = this.addFileToBitstream();
+
+        List<ClarinLicenseResourceUserAllowance> agreements = clarinLicenseResourceUserAllowanceService
+                .findByEPersonIdAndBitstreamId(context, eperson.getID(), first.getID());
+        assertEquals(1, agreements.size());
+        assertEquals(1, clarinUserMetadataService.findAll(context).size());
+        assertTrue(clarinLicenseResourceUserAllowanceService
+                .isUserAllowedToAccessTheResource(context, eperson.getID(), first.getID()));
+        // the new file has the same license, nobody has agreed to it yet
+        assertEquals(clarinLicense.getID(), clarinLicenseResourceMappingService
+                .findByBitstreamUUID(context, second.getID()).get(0).getLicense().getID());
+        assertFalse(clarinLicenseResourceUserAllowanceService
+                .isUserAllowedToAccessTheResource(context, eperson.getID(), second.getID()));
+        context.restoreAuthSystemState();
+    }
+
+    /**
+     * The files of the item, also those of its new version, have the same license after the license was renamed and
+     * the item gets the current name.
+     */
+    @Test
+    public void addBitstreamAfterLicenseWasRenamed() throws SQLException, AuthorizeException, IOException {
+        context.turnOffAuthorisationSystem();
+        clarinLicenseService.addLicenseMetadataToItem(context, clarinLicense, item);
+        this.addFileToBitstream();
+
+        this.renameLicense("SECOND NAME");
+        this.addFileToBitstream();
+        this.assertFilesHaveLicense(item, 2, "SECOND NAME");
+
+        this.renameLicense("THIRD NAME");
+        Item newVersion = VersionServiceFactory.getInstance().getVersionService()
+                .createNewVersion(context, item).getItem();
+        this.assertFilesHaveLicense(newVersion, 2, "THIRD NAME");
+        context.restoreAuthSystemState();
+    }
+
+    /**
      * The clarin license metadata should be removed from the item.
      */
     @Test
@@ -285,6 +350,41 @@ public class BundleClarinTest extends AbstractDSpaceObjectTest {
         clarinLicenseService.clearLicenseMetadataFromItem(context, item);
         String licenseNameNull = itemService.getMetadataFirstValue(item, "dc", "rights", null, Item.ANY);
         assertNull(licenseNameNull);
+    }
+
+    private void renameLicense(String name) throws SQLException, AuthorizeException {
+        clarinLicense.setName(name);
+        clarinLicenseService.update(context, clarinLicense);
+    }
+
+    private void assertFilesHaveLicense(Item item, int files, String name) throws SQLException {
+        List<Bitstream> bitstreams = item.getBundles(CONTENT_BUNDLE_NAME).get(0).getBitstreams();
+        assertEquals(files, bitstreams.size());
+        for (Bitstream bitstream : bitstreams) {
+            List<ClarinLicenseResourceMapping> mappings = clarinLicenseResourceMappingService
+                    .findByBitstreamUUID(context, bitstream.getID());
+            assertEquals(1, mappings.size());
+            assertEquals(clarinLicense.getID(), mappings.get(0).getLicense().getID());
+        }
+        assertEquals(name, itemService.getMetadataFirstValue(item, "dc", "rights", null, Item.ANY));
+    }
+
+    private void agreeWithLicense(Bitstream bitstream) throws SQLException, AuthorizeException {
+        ClarinUserRegistration userRegistration = clarinUserRegistrationService.create(context);
+        userRegistration.setPersonID(eperson.getID());
+        clarinUserRegistrationService.update(context, userRegistration);
+
+        ClarinLicenseResourceUserAllowance agreement = clarinLicenseResourceUserAllowanceService.create(context);
+        agreement.setLicenseResourceMapping(clarinLicenseResourceMappingService
+                .findByBitstreamUUID(context, bitstream.getID()).get(0));
+        agreement.setUserRegistration(userRegistration);
+        clarinLicenseResourceUserAllowanceService.update(context, agreement);
+
+        ClarinUserMetadata userMetadata = clarinUserMetadataService.create(context);
+        userMetadata.setMetadataKey("NAME");
+        userMetadata.setMetadataValue("Test User");
+        userMetadata.setTransaction(agreement);
+        clarinUserMetadataService.update(context, userMetadata);
     }
 
     private Bitstream addFileToBitstream() throws SQLException, AuthorizeException, IOException {

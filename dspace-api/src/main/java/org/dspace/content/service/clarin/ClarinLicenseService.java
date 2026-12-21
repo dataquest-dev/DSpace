@@ -87,6 +87,17 @@ public interface ClarinLicenseService {
      */
     List<ClarinLicense> findByLabel(Context context, String label) throws SQLException;
 
+    /**
+     * Find the Clarin License which is named in the metadata of the item. When no license has that name, e.g. because
+     * it was renamed, find the only license of the item's files.
+     *
+     * @param context DSpace context object
+     * @param item the item
+     * @return the license or null
+     * @throws SQLException if database error
+     */
+    ClarinLicense findByItem(Context context, Item item) throws SQLException;
+
     void addLicenseMetadataToItem(Context context, ClarinLicense clarinLicense, Item item) throws SQLException;
 
     void clearLicenseMetadataFromItem(Context context, Item item) throws SQLException;
