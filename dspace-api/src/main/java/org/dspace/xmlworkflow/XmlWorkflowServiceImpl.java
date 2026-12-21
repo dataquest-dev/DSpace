@@ -20,6 +20,8 @@ import java.util.MissingResourceException;
 import java.util.UUID;
 
 import jakarta.mail.MessagingException;
+import jakarta.mail.SendFailedException;
+import jakarta.mail.internet.AddressException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang.StringUtils;
@@ -271,6 +273,9 @@ public class XmlWorkflowServiceImpl implements XmlWorkflowService {
                 if (email != null && email.contains(";")) {
                     email = email.split(";")[0].trim();
                 }
+                if (StringUtils.isBlank(email)) {
+                    continue;
+                }
                 Email mail = Email.getEmail(I18nUtil.getEmailFilename(c.getCurrentLocale(), emailTemplate));
                 for (String argument : arguments) {
                     mail.addArgument(argument);
@@ -279,7 +284,7 @@ public class XmlWorkflowServiceImpl implements XmlWorkflowService {
                 try {
                     mail.send();
                     anySent = true;
-                } catch (MessagingException e) {
+                } catch (SendFailedException | AddressException e) {
                     lastException = e;
                     log.warn(LogHelper.getHeader(c, "alert_users_on_task_activation",
                             "cannot email eperson_id=" + anEpa.getID() + ", workflow_item_id=" + wfi.getID()), e);
@@ -713,31 +718,40 @@ public class XmlWorkflowServiceImpl implements XmlWorkflowService {
     public void notifyOfCuration(Context c, XmlWorkflowItem wi,
             List<EPerson> ePeople, String taskName, String action, String message)
             throws SQLException, IOException {
-        // Get the item title
-        String title = getItemTitle(wi);
+        try {
+            // Get the item title
+            String title = getItemTitle(wi);
 
-        // Get the submitter's name
-        String submitter = getSubmitterName(wi);
+            // Get the submitter's name
+            String submitter = getSubmitterName(wi);
 
-        // Get the collection
-        Collection coll = wi.getCollection();
+            // Get the collection
+            Collection coll = wi.getCollection();
 
-        for (EPerson epa : ePeople) {
-            Locale supportedLocale = I18nUtil.getEPersonLocale(epa);
-            Email email = Email.getEmail(I18nUtil.getEmailFilename(supportedLocale, "flowtask_notify"));
-            email.addArgument(title);
-            email.addArgument(coll.getName());
-            email.addArgument(submitter);
-            email.addArgument(taskName);
-            email.addArgument(message);
-            email.addArgument(action);
-            email.addRecipient(epa.getEmail());
-            try {
-                email.send();
-            } catch (MessagingException e) {
-                log.warn(LogHelper.getHeader(c, "notifyOfCuration",
-                        "cannot email eperson_id=" + epa.getID() + ", workflow_item_id=" + wi.getID()), e);
+            for (EPerson epa : ePeople) {
+                if (StringUtils.isBlank(epa.getEmail())) {
+                    continue;
+                }
+                Locale supportedLocale = I18nUtil.getEPersonLocale(epa);
+                Email email = Email.getEmail(I18nUtil.getEmailFilename(supportedLocale, "flowtask_notify"));
+                email.addArgument(title);
+                email.addArgument(coll.getName());
+                email.addArgument(submitter);
+                email.addArgument(taskName);
+                email.addArgument(message);
+                email.addArgument(action);
+                email.addRecipient(epa.getEmail());
+                try {
+                    email.send();
+                } catch (SendFailedException | AddressException e) {
+                    log.warn(LogHelper.getHeader(c, "notifyOfCuration",
+                            "cannot email eperson_id=" + epa.getID() + ", workflow_item_id=" + wi.getID()), e);
+                }
             }
+        } catch (MessagingException e) {
+            log.warn(LogHelper.getHeader(c, "notifyOfCuration",
+                    "cannot email users of workflow_item_id " + wi.getID()
+                            + ":  " + e.getMessage()), e);
         }
     }
 

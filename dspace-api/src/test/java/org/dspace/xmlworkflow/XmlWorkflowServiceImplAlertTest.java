@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import jakarta.mail.MessagingException;
 import jakarta.mail.SendFailedException;
 import org.dspace.content.Collection;
 import org.dspace.content.Item;
@@ -109,6 +110,29 @@ public class XmlWorkflowServiceImplAlertTest {
         verify(rejected).send();
         verify(accepted).addRecipient("admin@example.com");
         verify(accepted).send();
+    }
+
+    @Test
+    public void ePersonWithoutAnAddressIsSkipped() throws Exception {
+        Email mail = mock(Email.class);
+        emailStatic.when(() -> Email.getEmail(TEMPLATE_FILE)).thenReturn(mail);
+
+        service.alertUsersOnTaskActivation(context, wfi, "submit_task",
+                List.of(ePerson(null), ePerson("admin@example.com")), "title");
+
+        verify(mail).addRecipient("admin@example.com");
+        verify(mail).send();
+    }
+
+    @Test
+    public void unavailableMailServerIsTriedOnlyOnce() throws Exception {
+        Email mail = mock(Email.class);
+        doThrow(new MessagingException("Could not connect to SMTP host")).when(mail).send();
+        emailStatic.when(() -> Email.getEmail(TEMPLATE_FILE)).thenReturn(mail);
+
+        assertThrows(MessagingException.class, () -> service.alertUsersOnTaskActivation(context, wfi,
+                "submit_task", List.of(ePerson("test1@example.org"), ePerson("admin@example.com")), "title"));
+        verify(mail).send();
     }
 
     @Test
