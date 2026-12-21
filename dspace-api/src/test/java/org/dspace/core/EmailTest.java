@@ -88,6 +88,17 @@ public class EmailTest
     }
 
     @Test
+    public void testHtmlBodyWithoutCharsetIsUtf8()
+            throws MessagingException, IOException {
+        Email email = new Email();
+        email.setContent("charset test", "<p>a → b</p>");
+        email.setHtml(null);
+        email.build();
+
+        assertThat(email.message.getDataHandler().getContentType(), is("text/html; charset=UTF-8"));
+    }
+
+    @Test
     public void testResetClearsHtml()
             throws MessagingException, IOException {
         Email email = new Email();

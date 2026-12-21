@@ -27,7 +27,9 @@ import org.dspace.content.ReportResult;
 import org.dspace.content.factory.ContentServiceFactory;
 import org.dspace.content.service.ReportResultService;
 import org.dspace.services.ConfigurationService;
+import org.dspace.services.email.EmailServiceImpl;
 import org.dspace.services.factory.DSpaceServicesFactory;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
@@ -59,6 +61,11 @@ public class ReportDiffEmailIT extends AbstractIntegrationTestWithDatabase {
         createReport(1024, "old <b>");
         createReport(4096, "new");
         context.restoreAuthSystemState();
+    }
+
+    @After
+    public void restoreMailTransport() {
+        ((EmailServiceImpl) DSpaceServicesFactory.getInstance().getEmailService()).reset();
     }
 
     private void createReport(int size, String note) throws Exception {

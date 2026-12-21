@@ -522,18 +522,15 @@ public class Email {
      * plain-text alternative was supplied via {@link #setHtml(String)}.
      */
     private void setHtmlBody(Part part, String htmlBody) throws MessagingException {
-        String htmlContentType = "text/html" + (charset != null ? "; charset=" + charset : "");
+        String htmlCharset = charset != null ? charset : "UTF-8";
+        String htmlContentType = "text/html; charset=" + htmlCharset;
         if (alternativePlainText == null) {
             part.setContent(htmlBody, htmlContentType);
             return;
         }
         Multipart alternative = new MimeMultipart("alternative");
         MimeBodyPart textPart = new MimeBodyPart();
-        if (charset != null) {
-            textPart.setText(alternativePlainText, charset);
-        } else {
-            textPart.setText(alternativePlainText);
-        }
+        textPart.setText(alternativePlainText, htmlCharset);
         alternative.addBodyPart(textPart);
         BodyPart htmlPart = new MimeBodyPart();
         htmlPart.setContent(htmlBody, htmlContentType);
