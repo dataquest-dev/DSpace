@@ -567,22 +567,19 @@ public class MetadataBitstreamRestRepositoryIT extends AbstractControllerIntegra
         checkNoHtmlPreview(getClient(), text);
         checkHtmlPreview(getClient(getAuthToken(admin.getEmail(), password)), text);
 
-        // a deleted file
-        context.turnOffAuthorisationSystem();
-        bitstream.setDeleted(true);
-        bitstreamService.update(context, bitstream);
-        context.restoreAuthSystemState();
-        checkNoHtmlPreview(getClient(), bitstream);
-        context.turnOffAuthorisationSystem();
-        bitstream.setDeleted(false);
-        bitstreamService.update(context, bitstream);
-        context.restoreAuthSystemState();
-
         // a public file in an item that the user cannot read
         context.turnOffAuthorisationSystem();
-        authorizeService.removeAllPolicies(context, publicItem);
+        authorizeService.removeAllPolicies(context, context.reloadEntity(publicItem));
         context.restoreAuthSystemState();
         checkNoHtmlPreview(getClient(), bitstream);
+
+        // a deleted file, read again because the requests above closed its session
+        context.turnOffAuthorisationSystem();
+        Bitstream deleted = context.reloadEntity(bitstream);
+        deleted.setDeleted(true);
+        bitstreamService.update(context, deleted);
+        context.restoreAuthSystemState();
+        checkNoHtmlPreview(getClient(getAuthToken(admin.getEmail(), password)), deleted);
     }
 
     @Test
