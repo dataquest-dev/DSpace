@@ -10,9 +10,14 @@ package org.dspace.content;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -36,6 +41,7 @@ import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
 import org.apache.commons.compress.archivers.tar.TarConstants;
 import org.apache.commons.compress.compressors.xz.XZCompressorOutputStream;
 import org.apache.commons.lang3.StringUtils;
+import org.dspace.content.service.BitstreamService;
 import org.dspace.core.Context;
 import org.dspace.util.FileInfo;
 import org.junit.Before;
@@ -79,6 +85,17 @@ public class PreviewContentServiceImplTest {
     @Test
     public void longHtmlIsCut() throws Exception {
         assertEquals(1_000_000, previewText("text/html", StringUtils.repeat('a', 3 * MB)).trim().length());
+    }
+
+    @Test
+    public void htmlIsReadWithoutACopyOfTheFile() throws Exception {
+        Bitstream bitstream = bitstream("text/html", "page.html");
+        service.bitstreamService = mock(BitstreamService.class);
+        when(service.bitstreamService.retrieve(context, bitstream))
+                .thenReturn(new ByteArrayInputStream("<p>text</p>".getBytes(StandardCharsets.UTF_8)));
+
+        assertEquals("<p>text</p>\n", service.getFilePreviewContent(context, bitstream).get(0).content);
+        verify(service.bitstreamService, never()).retrieveFile(any(), any(), anyBoolean());
     }
 
     @Test
@@ -353,11 +370,15 @@ public class PreviewContentServiceImplTest {
     }
 
     private List<FileInfo> preview(String mimeType, String name, File file) throws Exception {
+        return service.processFileToFilePreview(context, bitstream(mimeType, name), file);
+    }
+
+    private Bitstream bitstream(String mimeType, String name) throws Exception {
         BitstreamFormat format = mock(BitstreamFormat.class);
         when(format.getMIMEType()).thenReturn(mimeType);
         Bitstream bitstream = mock(Bitstream.class);
         when(bitstream.getFormat(context)).thenReturn(format);
         when(bitstream.getName()).thenReturn(name);
-        return service.processFileToFilePreview(context, bitstream, file);
+        return bitstream;
     }
 }
