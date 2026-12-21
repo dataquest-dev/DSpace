@@ -20,6 +20,7 @@ import org.dspace.authorize.AuthorizationBitstreamUtils;
 import org.dspace.authorize.AuthorizeException;
 import org.dspace.content.Bitstream;
 import org.dspace.content.service.BitstreamService;
+import org.dspace.core.Constants;
 import org.dspace.core.Context;
 import org.dspace.services.ConfigurationService;
 import org.dspace.services.RequestService;
@@ -118,7 +119,8 @@ public class ClarinBitstreamAccessTokenSecurityBean {
     /**
      * The request-a-copy part of {@link #authorizeAccessToken}, without the CLARIN licence: the request is
      * accepted, the token matches and has not expired, the request covers this bitstream, and the bitstream
-     * belongs to the item of the request and has no internal format.
+     * belongs to the item of the request and has no internal format. A token for all files opens only the files of
+     * the ORIGINAL bundle, the same files that are sent as attachments.
      *
      * @param context DSpace context
      * @param bitstream bitstream the token is used for
@@ -135,6 +137,12 @@ public class ClarinBitstreamAccessTokenSecurityBean {
                 .anyMatch(bundle -> bundle.getItems().contains(requestItem.getItem()));
         if (!inRequestedItem) {
             throw new AuthorizeException("The access token belongs to another item than bitstream "
+                    + bitstream.getID());
+        }
+        boolean inOriginalBundle = bitstream.getBundles().stream()
+                .anyMatch(bundle -> Constants.CONTENT_BUNDLE_NAME.equals(bundle.getName()));
+        if (requestItem.isAllfiles() && !inOriginalBundle) {
+            throw new AuthorizeException("The access token for all files does not open bitstream "
                     + bitstream.getID());
         }
         if (bitstream.getFormat(context).isInternal()) {

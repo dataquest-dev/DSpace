@@ -705,6 +705,30 @@ public class ClarinBitstreamAccessTokenGateIT extends AbstractControllerIntegrat
     }
 
     /**
+     * A token for all files opens the files of the ORIGINAL bundle, the files that an attachment has.
+     */
+    @Test
+    public void allFilesAccessTokenOpensOnlyTheOriginalBundle() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Bitstream preservedFile;
+        try (InputStream is = new ByteArrayInputStream("preserved".getBytes(StandardCharsets.UTF_8))) {
+            preservedFile = BitstreamBuilder.createBitstream(context, item, is, "PRESERVATION")
+                    .withName("preserved.txt").withMimeType("text/plain").withReaderGroup(readerGroup).build();
+        }
+        context.restoreAuthSystemState();
+        RequestItem request = acceptedAllFilesRequestFor(item, ALL_FILES_TOKEN);
+
+        getClient().perform(get(String.format(CONTENT_URL, openBitstream.getID()))
+                        .param("accessToken", ALL_FILES_TOKEN))
+                .andExpect(status().isOk());
+        getClient().perform(get(String.format(CONTENT_URL, preservedFile.getID()))
+                        .param("accessToken", ALL_FILES_TOKEN))
+                .andExpect(status().isUnauthorized());
+
+        RequestItemBuilder.deleteRequestItem(request.getToken());
+    }
+
+    /**
      * Approves a request that has no access token, as the approver does on the grant page.
      */
     private RequestItem grantRequestWithoutAccessToken(Bitstream bitstream, boolean allFiles) throws Exception {
