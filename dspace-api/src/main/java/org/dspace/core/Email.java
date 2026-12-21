@@ -166,6 +166,12 @@ public class Email {
      */
     private String charset;
 
+    /** Whether the body should be sent as HTML (text/html) rather than plain text. */
+    private boolean sendAsHtml = false;
+
+    /** Plain-text alternative paired with the HTML body as multipart/alternative; may be null. */
+    private String alternativePlainText = null;
+
     /** The message being assembled. */
     MimeMessage message;
 
@@ -319,6 +325,17 @@ public class Email {
     }
 
     /**
+     * Send the body as HTML. If a plain-text alternative is given, the message is sent as
+     * multipart/alternative so non-HTML clients can fall back to it.
+     *
+     * @param plainTextAlternative plain-text version of the body, or {@code null} for HTML only.
+     */
+    public void setHtml(String plainTextAlternative) {
+        this.sendAsHtml = true;
+        this.alternativePlainText = plainTextAlternative;
+    }
+
+    /**
      * "Reset" the message. Clears the arguments, attachments and recipients,
      * but leaves the subject and content intact.
      */
@@ -447,7 +464,9 @@ public class Email {
 
         // Attach the body.
         if (attachments.isEmpty() && moreAttachments.isEmpty()) { // Flat body.
-            if (charset != null) {
+            if (sendAsHtml) {
+                setHtmlBody(message, body);
+            } else if (charset != null) {
                 message.setText(body, charset);
             } else {
                 message.setText(body);
@@ -489,6 +508,30 @@ public class Email {
             replyToAddr[0] = new InternetAddress(replyTo);
             message.setReplyTo(replyToAddr);
         }
+    }
+
+    /**
+     * Set the message body as HTML, using multipart/alternative when a plain-text alternative
+     * was supplied via {@link #setHtml(String)}.
+     */
+    private void setHtmlBody(MimeMessage message, String htmlBody) throws MessagingException {
+        String htmlContentType = "text/html" + (charset != null ? "; charset=" + charset : "");
+        if (alternativePlainText == null) {
+            message.setContent(htmlBody, htmlContentType);
+            return;
+        }
+        Multipart alternative = new MimeMultipart("alternative");
+        MimeBodyPart textPart = new MimeBodyPart();
+        if (charset != null) {
+            textPart.setText(alternativePlainText, charset);
+        } else {
+            textPart.setText(alternativePlainText);
+        }
+        alternative.addBodyPart(textPart);
+        BodyPart htmlPart = new MimeBodyPart();
+        htmlPart.setContent(htmlBody, htmlContentType);
+        alternative.addBodyPart(htmlPart);
+        message.setContent(alternative);
     }
 
     /**
