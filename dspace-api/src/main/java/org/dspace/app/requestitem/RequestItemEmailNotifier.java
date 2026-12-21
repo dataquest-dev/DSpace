@@ -20,6 +20,7 @@ import jakarta.annotation.ManagedBean;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import jakarta.mail.MessagingException;
+import org.apache.commons.text.StringEscapeUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.dspace.app.requestitem.service.RequestItemService;
@@ -93,7 +94,7 @@ public class RequestItemEmailNotifier {
         }
         email.setReplyTo(ri.getReqEmail()); // Requester's address
 
-        email.addArgument(ri.getReqName()); // {0} Requester's name
+        email.addArgument(plainText(ri.getReqName())); // {0} Requester's name
 
         email.addArgument(ri.getReqEmail()); // {1} Requester's address
 
@@ -104,7 +105,7 @@ public class RequestItemEmailNotifier {
 
         email.addArgument(ri.getItem().getName()); // {4} requested item's title
 
-        email.addArgument(ri.getReqMessage()); // {5} message from requester
+        email.addArgument(plainText(ri.getReqMessage())); // {5} message from requester
 
         email.addArgument(responseLink); // {6} Link back to DSpace for action
 
@@ -196,7 +197,7 @@ public class RequestItemEmailNotifier {
         }
 
         // Build an email back to the requester.
-        email.addArgument(ri.getReqName()); // {0} requestor's name
+        email.addArgument(plainText(ri.getReqName())); // {0} requestor's name
         email.addArgument(handleService.getCanonicalForm(ri.getItem().getHandle())); // {1} URL of the requested Item
         email.addArgument(ri.getItem().getName()); // {2} title of the requested Item
         email.addArgument(grantorName);     // {3} name of the grantor
@@ -294,6 +295,16 @@ public class RequestItemEmailNotifier {
         }
         LOG.info(LogHelper.getHeader(context,
                 "sent_attach_requestItem", "request_id={}"), ri.getID());
+    }
+
+    /**
+     * The name and the message of the requester are stored HTML-escaped, the mails are plain text.
+     *
+     * @param escaped the stored value.
+     * @return the text as the requester wrote it.
+     */
+    private String plainText(String escaped) {
+        return StringEscapeUtils.unescapeHtml4(escaped);
     }
 
     /**

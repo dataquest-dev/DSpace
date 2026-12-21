@@ -10,10 +10,12 @@ package org.dspace.app.rest;
 import static org.hamcrest.Matchers.startsWith;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -31,6 +33,7 @@ import java.util.Set;
 
 import org.apache.commons.io.IOUtils;
 import org.dspace.app.requestitem.RequestItem;
+import org.dspace.app.requestitem.service.RequestItemService;
 import org.dspace.app.rest.test.AbstractControllerIntegrationTest;
 import org.dspace.app.rest.utils.BitstreamResource;
 import org.dspace.app.rest.utils.BitstreamResourceAccessByToken;
@@ -63,6 +66,7 @@ import org.dspace.services.ConfigurationService;
 import org.junit.Before;
 import org.junit.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 
 /**
  * Request-a-copy access tokens on {@code GET /api/core/bitstreams/{uuid}/content}.
@@ -92,6 +96,8 @@ public class ClarinBitstreamAccessTokenGateIT extends AbstractControllerIntegrat
     private ClarinLicenseResourceMappingService clarinLicenseResourceMappingService;
     @Autowired
     private ConfigurationService configurationService;
+    @Autowired
+    private RequestItemService requestItemService;
 
     private Collection collection;
     private Group readerGroup;
@@ -193,6 +199,19 @@ public class ClarinBitstreamAccessTokenGateIT extends AbstractControllerIntegrat
                 .andExpect(status().isForbidden());
 
         RequestItemBuilder.deleteRequestItem(request.getToken());
+    }
+
+    /**
+     * A copy of a bitstream with a CLARIN licence is sent as a link, also when the settings ask for attachments
+     * and when the request was made without an access token. A bitstream without a licence follows the settings.
+     */
+    @Test
+    public void grantedCopyOfALicensedBitstreamIsSentAsALink() throws Exception {
+        configurationService.setProperty("request.item.grant.link", false);
+
+        assertNotNull(grantRequestWithoutAccessToken(licensedBitstream, false).getAccess_token());
+        assertNotNull(grantRequestWithoutAccessToken(null, true).getAccess_token());
+        assertNull(grantRequestWithoutAccessToken(openBitstream, false).getAccess_token());
     }
 
     /**
@@ -659,6 +678,24 @@ public class ClarinBitstreamAccessTokenGateIT extends AbstractControllerIntegrat
                     .withReaderGroup(readerGroup)
                     .build();
         }
+    }
+
+    /**
+     * Approves a request that has no access token, as the approver does on the grant page.
+     */
+    private RequestItem grantRequestWithoutAccessToken(Bitstream bitstream, boolean allFiles) throws Exception {
+        RequestItem request = RequestItemBuilder.createRequestItem(context, item, bitstream)
+                .withAllFiles(allFiles)
+                .build();
+        request.setAccess_token(null);
+        requestItemService.update(context, request);
+        context.commit();
+
+        getClient().perform(put("/api/tools/itemrequests/" + request.getToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"acceptRequest\": true, \"subject\": \"Granted\", \"suggestOpenAccess\": false}"))
+                .andExpect(status().isOk());
+        return context.reloadEntity(request);
     }
 
     /**
