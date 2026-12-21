@@ -297,6 +297,11 @@ public class AuthorizationBitstreamUtils {
             return false;
         }
 
+        // A file without a license needs no token. The token of a ZIP is stored only for the licensed files.
+        if (CollectionUtils.isEmpty(clarinLicenseResourceMappingService.findByBitstreamUUID(context, bitstreamID))) {
+            return false;
+        }
+
         boolean tokenFound = clarinLicenseResourceUserAllowanceService.verifyToken(context, bitstreamID, dtoken);
         // Check token
         if (tokenFound) { // database token match with url token

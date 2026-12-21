@@ -159,8 +159,13 @@ public class ClarinUserMetadataRestController {
             for (Bitstream bitstream : original.getBitstreams()) {
                 this.authorizeBitstreamRead(context, bitstream);
                 // Get mapping between clarin license and the bitstream
-                ClarinLicenseResourceMapping clarinLicenseResourceMapping =
-                        this.getLicenseResourceMapping(context, bitstream.getID());
+                List<ClarinLicenseResourceMapping> mappings =
+                        clarinLicenseResourceMappingService.findByBitstreamUUID(context, bitstream.getID());
+                if (CollectionUtils.isEmpty(mappings)) {
+                    // A file without a license needs no agreement
+                    continue;
+                }
+                ClarinLicenseResourceMapping clarinLicenseResourceMapping = mappings.get(0);
                 ClarinLicense bitstreamLicense = this.getClarinLicense(clarinLicenseResourceMapping);
                 if (Objects.isNull(currentUser) &&
                         (bitstreamLicense.getConfirmation() != Confirmation.ALLOW_ANONYMOUS)) {

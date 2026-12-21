@@ -1164,6 +1164,31 @@ public class ClarinUserMetadataRestControllerIT extends AbstractControllerIntegr
     }
 
     @Test
+    public void zipWithAFileWithoutLicenceIsDownloadedWithTheToken() throws Exception {
+        Item item = createArchivedItemWithLicensedFiles(Confirmation.ALLOW_ANONYMOUS);
+        context.turnOffAuthorisationSystem();
+        BitstreamBuilder.createBitstream(context, item, IOUtils.toInputStream("content", StandardCharsets.UTF_8))
+                .withName("without-licence.txt")
+                .build();
+        context.restoreAuthSystemState();
+        String zip = "/api/core/items/" + item.getID() + "/allzip";
+
+        getClient().perform(get(zip).param("handleId", item.getHandle()))
+                .andExpect(status().isUnauthorized());
+
+        String token = getClient().perform(post("/api/core/clarinusermetadata/manage/zip?itemUUID=" + item.getID())
+                        .content(userMetadataBody())
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        getClient().perform(get(zip).param("handleId", item.getHandle()).param("dtoken", token))
+                .andExpect(status().isOk());
+        getClient().perform(get(zip).param("handleId", item.getHandle()).param("dtoken", "wrong"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
     public void manageZipAnonymousWithSendTokenLicenseSendsEmail() throws Exception {
         Item item = createArchivedItemWithLicensedFiles("SEND_TOKEN,EXTRA_EMAIL",
                 Confirmation.ALLOW_ANONYMOUS, Confirmation.ALLOW_ANONYMOUS);
