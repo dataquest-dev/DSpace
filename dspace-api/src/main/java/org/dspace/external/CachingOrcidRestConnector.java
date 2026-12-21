@@ -199,9 +199,12 @@ public class CachingOrcidRestConnector {
             }
         } catch (UnexpectedStatusException e) {
             throw e;
-        } catch (IOException | InterruptedException e) {
+        } catch (IOException e) {
             log.error("Error in rest connector for path: " + fullPath, e);
-            throw new IOException(e);
+            throw e;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RuntimeException(e);
         }
     }
 
