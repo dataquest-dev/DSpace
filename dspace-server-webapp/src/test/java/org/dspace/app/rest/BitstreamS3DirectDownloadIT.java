@@ -315,8 +315,9 @@ public class BitstreamS3DirectDownloadIT extends AbstractControllerIntegrationTe
 
     private void setStoreNumber(Bitstream bitstream, int storeNumber) throws Exception {
         context.turnOffAuthorisationSystem();
-        bitstream.setStoreNumber(storeNumber);
-        bitstreamService.update(context, bitstream);
+        Bitstream current = context.reloadEntity(bitstream);
+        current.setStoreNumber(storeNumber);
+        bitstreamService.update(context, current);
         context.commit();
         context.restoreAuthSystemState();
     }
