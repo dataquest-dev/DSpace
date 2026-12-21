@@ -12,6 +12,7 @@ import static org.dspace.content.InstallItemServiceImpl.SET_OWNING_COLLECTION_EV
 import java.io.IOException;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
@@ -493,11 +494,20 @@ public class HandleServiceImpl implements HandleService {
         // By the prefix, not by the community: the submission could have been moved after it got the handle
         boolean isEpicHandle = MapUtils.emptyIfNull(PIDConfiguration.getInstance().getPIDCommunityConfigurations())
                 .values().stream()
-                .anyMatch(conf -> conf.isEpic() && handle.startsWith(conf.getPrefix() + "/"
-                        + (StringUtils.isEmpty(conf.getSubprefix()) ? "" : conf.getSubprefix() + "-")));
+                .filter(conf -> handle.startsWith(getHandleStart(conf)))
+                .max(Comparator.comparingInt(conf -> getHandleStart(conf).length()))
+                .map(PIDCommunityConfiguration::isEpic)
+                .orElse(false);
         if (isEpicHandle) {
             DSpaceApi.handle_HandleManager_registerFinalHandleURL(log, handle, dso);
         }
+    }
+
+    /**
+     * What a handle of this community starts with, for example 11148/ or 11148/1-
+     */
+    private String getHandleStart(PIDCommunityConfiguration conf) {
+        return conf.getPrefix() + "/" + (StringUtils.isEmpty(conf.getSubprefix()) ? "" : conf.getSubprefix() + "-");
     }
 
     private boolean hasAnonymousRead(Context context, DSpaceObject dso) throws SQLException {
