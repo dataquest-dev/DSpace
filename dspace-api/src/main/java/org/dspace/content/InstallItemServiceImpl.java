@@ -104,7 +104,7 @@ public class InstallItemServiceImpl implements InstallItemService {
         Item item = is.getItem();
         Collection collection = is.getCollection();
         // CLARIN: a handle from the submission can be older than the title, see identifiers.submission.register.
-        // A researcher profile gets its final rights only after this method, so nothing is sent for it.
+        // Not for a researcher profile, it is not finished here.
         boolean updateHandleMetadata = suppliedHandle == null && item.getHandle() != null
             && itemService.getMetadataFirstValue(item, "dspace", "object", "owner", Item.ANY) == null;
         // Get map of filters to use for identifier types.
