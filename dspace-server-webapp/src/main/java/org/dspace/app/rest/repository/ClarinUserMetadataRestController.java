@@ -37,10 +37,10 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.mail.MessagingException;
 import jakarta.mail.SendFailedException;
+import jakarta.mail.internet.AddressException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.ws.rs.NotFoundException;
 import org.apache.commons.collections4.CollectionUtils;
-import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.dspace.app.rest.exception.DSpaceBadRequestException;
 import org.dspace.app.rest.model.BitstreamRest;
@@ -73,6 +73,7 @@ import org.dspace.core.Email;
 import org.dspace.core.I18nUtil;
 import org.dspace.eperson.EPerson;
 import org.dspace.services.ConfigurationService;
+import org.eclipse.angus.mail.smtp.SMTPSendFailedException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -477,8 +478,9 @@ public class ClarinUserMetadataRestController {
             } catch (MessagingException e) {
                 // The user already has the download link, the request must not fail
                 log.error("Cannot send the notification email to admin because: " + e.getMessage());
-                boolean refusedAddress = e instanceof SendFailedException
-                        && ArrayUtils.isNotEmpty(((SendFailedException) e).getInvalidAddresses());
+                boolean refusedAddress = e instanceof AddressException
+                        ? cc.equals(((AddressException) e).getRef())
+                        : e instanceof SendFailedException && !(e instanceof SMTPSendFailedException);
                 if (!refusedAddress) {
                     break;
                 }

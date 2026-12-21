@@ -20,9 +20,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
-import jakarta.mail.MessagingException;
 import jakarta.mail.Address;
+import jakarta.mail.MessagingException;
 import jakarta.mail.SendFailedException;
+import jakarta.mail.internet.AddressException;
 import jakarta.mail.internet.InternetAddress;
 import org.dspace.content.Collection;
 import org.dspace.content.Item;
@@ -31,6 +32,7 @@ import org.dspace.core.Email;
 import org.dspace.core.I18nUtil;
 import org.dspace.eperson.EPerson;
 import org.dspace.xmlworkflow.storedcomponents.XmlWorkflowItem;
+import org.eclipse.angus.mail.smtp.SMTPSendFailedException;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -86,10 +88,22 @@ public class XmlWorkflowServiceImplAlertTest {
     @Test
     public void refusedSenderIsTriedOnlyOnce() throws Exception {
         Email mail = mock(Email.class);
-        doThrow(new SendFailedException("Sender address rejected")).when(mail).send();
+        doThrow(new SMTPSendFailedException("MAIL", 553, "553 sender rejected", null, null, null, null))
+                .when(mail).send();
         emailStatic.when(() -> Email.getEmail(TEMPLATE_FILE)).thenReturn(mail);
 
         assertThrows(SendFailedException.class, () -> service.alertUsersOnTaskActivation(context, wfi,
+                "submit_task", List.of(ePerson("test1@example.org"), ePerson("admin@example.com")), "title"));
+        verify(mail).send();
+    }
+
+    @Test
+    public void invalidSenderAddressIsTriedOnlyOnce() throws Exception {
+        Email mail = mock(Email.class);
+        doThrow(new AddressException("Illegal address", "bad@@sender")).when(mail).send();
+        emailStatic.when(() -> Email.getEmail(TEMPLATE_FILE)).thenReturn(mail);
+
+        assertThrows(AddressException.class, () -> service.alertUsersOnTaskActivation(context, wfi,
                 "submit_task", List.of(ePerson("test1@example.org"), ePerson("admin@example.com")), "title"));
         verify(mail).send();
     }

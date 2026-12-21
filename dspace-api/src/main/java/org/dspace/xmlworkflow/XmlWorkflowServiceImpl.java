@@ -24,7 +24,6 @@ import jakarta.mail.SendFailedException;
 import jakarta.mail.internet.AddressException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.apache.commons.collections4.CollectionUtils;
-import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang.StringUtils;
 import org.apache.logging.log4j.Logger;
 import org.dspace.authorize.AuthorizeException;
@@ -75,6 +74,7 @@ import org.dspace.xmlworkflow.storedcomponents.service.CollectionRoleService;
 import org.dspace.xmlworkflow.storedcomponents.service.PoolTaskService;
 import org.dspace.xmlworkflow.storedcomponents.service.WorkflowItemRoleService;
 import org.dspace.xmlworkflow.storedcomponents.service.XmlWorkflowItemService;
+import org.eclipse.angus.mail.smtp.SMTPSendFailedException;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
@@ -286,7 +286,7 @@ public class XmlWorkflowServiceImpl implements XmlWorkflowService {
                     mail.send();
                     anySent = true;
                 } catch (MessagingException e) {
-                    if (!isRefusedAddress(e)) {
+                    if (!isRefusedAddress(e, email)) {
                         throw e;
                     }
                     lastException = e;
@@ -309,10 +309,12 @@ public class XmlWorkflowServiceImpl implements XmlWorkflowService {
     /**
      * True when the mail server refused only the address of the recipient, so the mail to the others can still go.
      */
-    private static boolean isRefusedAddress(MessagingException e) {
-        return e instanceof AddressException
-                || e instanceof SendFailedException
-                        && ArrayUtils.isNotEmpty(((SendFailedException) e).getInvalidAddresses());
+    private static boolean isRefusedAddress(MessagingException e, String address) {
+        if (e instanceof AddressException) {
+            return address.equals(((AddressException) e).getRef());
+        }
+        // SMTPSendFailedException means the server refused the sender or the message, not the recipient
+        return e instanceof SendFailedException && !(e instanceof SMTPSendFailedException);
     }
 
     protected void grantSubmitterReadPolicies(Context context, Item item) throws SQLException, AuthorizeException {
@@ -762,7 +764,7 @@ public class XmlWorkflowServiceImpl implements XmlWorkflowService {
                 try {
                     email.send();
                 } catch (MessagingException e) {
-                    if (!isRefusedAddress(e)) {
+                    if (!isRefusedAddress(e, epa.getEmail())) {
                         throw e;
                     }
                     log.warn(LogHelper.getHeader(c, "notifyOfCuration",
