@@ -149,12 +149,10 @@ public class ClarinLicenseServiceImpl implements ClarinLicenseService {
             log.error("Cannot add clarin license to the item metadata because the Item or the CLARIN License is null.");
         }
         if (Objects.isNull(clarinLicense.getDefinition()) ||
-                Objects.isNull(clarinLicense.getNonExtendedClarinLicenseLabel()) ||
                 Objects.isNull(clarinLicense.getName())) {
             log.error("Cannot add clarin license to the item metadata because one of the necessary clairn license" +
                     "attribute is null: " +
-                    "nonExtendedClarinLicenseLabel: " + clarinLicense.getNonExtendedClarinLicenseLabel() +
-                    ", name: " + clarinLicense.getName() +
+                    "name: " + clarinLicense.getName() +
                     ", definition: " + clarinLicense.getDefinition());
         }
         itemService.addMetadata(context, item, "dc", "rights", "uri", Item.ANY,
