@@ -116,19 +116,21 @@ public class ClarinLicenseServiceImpl implements ClarinLicenseService {
         if (dcRights.size() != dcRightsUri.size()) {
             log.warn("The item {} has different length of dc_rights and dc_rights_uri", item.getID());
         }
-        if (!dcRights.isEmpty()) {
-            ClarinLicense clarinLicense = this.findByName(context, dcRights.get(0).getValue());
-            if (Objects.nonNull(clarinLicense)) {
-                return clarinLicense;
-            }
+        ClarinLicense namedLicense =
+                dcRights.isEmpty() ? null : this.findByName(context, dcRights.get(0).getValue());
+        if (Objects.nonNull(namedLicense) && dcRights.size() == dcRightsUri.size()) {
+            return namedLicense;
         }
 
-        // no license has the name, e.g. it was renamed
+        // the metadata are wrong or the license was renamed, so the license of the files is used first
         Map<Integer, ClarinLicense> licenses = new HashMap<>();
         for (ClarinLicenseResourceMapping mapping : this.findLicenseMappings(context, item)) {
             if (Objects.nonNull(mapping.getLicense())) {
                 licenses.put(mapping.getLicense().getID(), mapping.getLicense());
             }
+        }
+        if (licenses.isEmpty() && Objects.nonNull(namedLicense)) {
+            return namedLicense;
         }
         if (licenses.isEmpty() && !dcRightsUri.isEmpty()) {
             Set<String> links = dcRightsUri.stream().map(MetadataValue::getValue).collect(Collectors.toSet());

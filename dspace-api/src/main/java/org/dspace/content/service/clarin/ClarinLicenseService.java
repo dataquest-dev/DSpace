@@ -89,8 +89,8 @@ public interface ClarinLicenseService {
 
     /**
      * Find the Clarin License which is named in the metadata of the item. When no license has that name, e.g. because
-     * it was renamed, find the only license of the item's files. When the files have none, find the only license with
-     * the link from the metadata.
+     * it was renamed, or the item does not have one link for each name, find the only license of the item's files. When
+     * the files have none, use the name or the only license with the link from the metadata.
      *
      * @param context DSpace context object
      * @param item the item

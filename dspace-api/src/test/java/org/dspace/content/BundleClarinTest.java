@@ -363,6 +363,23 @@ public class BundleClarinTest extends AbstractDSpaceObjectTest {
     }
 
     /**
+     * The files keep their license when the metadata name another one and do not have a link for it.
+     */
+    @Test
+    public void addBitstreamKeepsLicenseOfFilesWhenMetadataAreWrong()
+            throws SQLException, AuthorizeException, IOException {
+        context.turnOffAuthorisationSystem();
+        clarinLicenseService.addLicenseMetadataToItem(context, clarinLicense, item);
+        this.addFileToBitstream();
+        clarinLicenseService.clearLicenseMetadataFromItem(context, item);
+        itemService.addMetadata(context, item, "dc", "rights", null, Item.ANY, secondClarinLicense.getName());
+
+        this.addFileToBitstream();
+        this.assertFilesHaveLicense(item, 2, clarinLicense.getName());
+        context.restoreAuthSystemState();
+    }
+
+    /**
      * The added file and the files of the new version have the license also when its name is not in the metadata.
      */
     @Test
