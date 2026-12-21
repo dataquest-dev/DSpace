@@ -28,7 +28,6 @@ import org.dspace.app.rest.model.ItemRest;
 import org.dspace.app.rest.model.hateoas.BundleResource;
 import org.dspace.app.rest.repository.ItemRestRepository;
 import org.dspace.app.rest.utils.ContextUtil;
-import org.dspace.app.rest.utils.SolrOAIReindexer;
 import org.dspace.app.rest.utils.Utils;
 import org.dspace.authorize.AuthorizeException;
 import org.dspace.content.Bitstream;
@@ -102,9 +101,6 @@ public class ItemAddBundleController {
 
     @Autowired
     ProvenanceService provenanceService;
-
-    @Autowired
-    private SolrOAIReindexer solrOAIReindexer;
 
     private static final Logger log = org.apache.logging.log4j.LogManager.getLogger(ItemAddBundleController.class);
 
@@ -196,10 +192,7 @@ public class ItemAddBundleController {
         provenanceService.updateLicense(context, item, !Objects.isNull(clarinLicense));
         context.commit();
 
-        ItemRest itemRest = converter.toRest(item, utils.obtainProjection());
-        // The reindexing closes the session when Solr does not answer, so do it last
-        solrOAIReindexer.reindexItem(itemService.find(context, uuid));
-        return itemRest;
+        return converter.toRest(item, utils.obtainProjection());
     }
 
 }

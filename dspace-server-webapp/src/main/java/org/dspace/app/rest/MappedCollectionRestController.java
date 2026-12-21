@@ -22,7 +22,6 @@ import org.apache.logging.log4j.Logger;
 import org.dspace.app.rest.exception.MethodNotAllowedException;
 import org.dspace.app.rest.exception.UnprocessableEntityException;
 import org.dspace.app.rest.utils.ContextUtil;
-import org.dspace.app.rest.utils.SolrOAIReindexer;
 import org.dspace.app.rest.utils.Utils;
 import org.dspace.authorize.AuthorizeException;
 import org.dspace.content.Collection;
@@ -55,9 +54,6 @@ public class MappedCollectionRestController {
 
     @Autowired
     ProvenanceService provenanceService;
-
-    @Autowired
-    private SolrOAIReindexer solrOAIReindexer;
 
     @Autowired
     private CollectionService collectionService;
@@ -120,7 +116,6 @@ public class MappedCollectionRestController {
         }
 
         context.commit();
-        solrOAIReindexer.reindexItem(itemService.find(context, uuid));
     }
 
     /**
@@ -163,7 +158,6 @@ public class MappedCollectionRestController {
                 itemService.update(context, item);
                 provenanceService.deletedItemFromMapped(context, item, collection);
                 context.commit();
-                solrOAIReindexer.reindexItem(itemService.find(context, uuid));
             }
         } else {
             throw new UnprocessableEntityException("Not a valid collection or item uuid.");

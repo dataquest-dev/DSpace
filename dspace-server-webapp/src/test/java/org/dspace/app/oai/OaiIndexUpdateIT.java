@@ -7,22 +7,23 @@
  */
 package org.dspace.app.oai;
 
+import static com.jayway.jsonpath.JsonPath.read;
 import static org.dspace.app.rest.matcher.MetadataMatcher.matchMetadata;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.data.rest.webmvc.RestMediaTypes.TEXT_URI_LIST_VALUE;
 import static org.springframework.http.MediaType.parseMediaType;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -31,22 +32,22 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.sql.SQLException;
+import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.ws.rs.core.MediaType;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.pool2.KeyedObjectPool;
+import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrQuery;
 import org.apache.solr.common.SolrException;
 import org.dspace.app.rest.model.ResourcePolicyRest;
 import org.dspace.app.rest.model.patch.ReplaceOperation;
 import org.dspace.app.rest.test.AbstractControllerIntegrationTest;
-import org.dspace.app.rest.utils.SolrOAIReindexer;
 import org.dspace.authorize.ResourcePolicy;
 import org.dspace.authorize.factory.AuthorizeServiceFactory;
 import org.dspace.authorize.service.AuthorizeService;
@@ -56,6 +57,7 @@ import org.dspace.builder.ClarinLicenseLabelBuilder;
 import org.dspace.builder.CollectionBuilder;
 import org.dspace.builder.CommunityBuilder;
 import org.dspace.builder.ItemBuilder;
+import org.dspace.builder.ProcessBuilder;
 import org.dspace.builder.WorkspaceItemBuilder;
 import org.dspace.content.Bitstream;
 import org.dspace.content.BitstreamFormat;
@@ -66,6 +68,7 @@ import org.dspace.content.clarin.ClarinLicense;
 import org.dspace.content.clarin.ClarinLicenseLabel;
 import org.dspace.content.service.BitstreamFormatService;
 import org.dspace.content.service.CollectionService;
+import org.dspace.content.service.ItemService;
 import org.dspace.content.service.clarin.ClarinLicenseLabelService;
 import org.dspace.content.service.clarin.ClarinLicenseService;
 import org.dspace.core.Constants;
@@ -73,36 +76,40 @@ import org.dspace.core.Context;
 import org.dspace.eperson.Group;
 import org.dspace.eperson.factory.EPersonServiceFactory;
 import org.dspace.eperson.service.GroupService;
+import org.dspace.event.factory.EventServiceFactory;
 import org.dspace.handle.factory.HandleServiceFactory;
 import org.dspace.handle.service.HandleService;
 import org.dspace.services.ConfigurationService;
 import org.dspace.solr.MockSolrServer;
+import org.dspace.xoai.app.XOAI;
 import org.dspace.xoai.data.DSpaceItem;
 import org.dspace.xoai.services.api.cache.XOAICacheService;
-import org.dspace.xoai.services.api.solr.SolrServerResolver;
 import org.dspace.xoai.services.api.xoai.ItemRepositoryResolver;
+import org.dspace.xoai.services.impl.solr.DSpaceSolrServerResolver;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.beans.factory.config.AutowireCapableBeanFactory;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /**
- * The OAI index follows the changes made over REST, without a run of {@code dspace oai import}.
+ * The OAI index and the stored OAI answers follow every change of an item, without a run of
+ * {@code dspace oai import}.
  */
 @TestPropertySource(properties = {"oai.enabled = true"})
 public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
 
     private static final String TITLE = "Item that OAI follows";
-
-    @Autowired
-    private SolrOAIReindexer solrOAIReindexer;
+    private static final String CONSUMERS = "event.dispatcher.default.consumers";
 
     @Autowired
     private CollectionService collectionService;
+
+    @Autowired
+    private ItemService itemService;
 
     @Autowired
     private BitstreamFormatService bitstreamFormatService;
@@ -116,14 +123,11 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
     @Autowired
     private ConfigurationService configurationService;
 
-    @MockBean
-    private XOAICacheService xoaiCacheService;
-
-    @MockBean
-    private SolrServerResolver solrServerResolver;
-
     @Autowired
     private ItemRepositoryResolver itemRepositoryResolver;
+
+    @Autowired
+    private AutowireCapableBeanFactory beanFactory;
 
     private final AuthorizeService authorizeService = AuthorizeServiceFactory.getInstance().getAuthorizeService();
     private final GroupService groupService = EPersonServiceFactory.getInstance().getGroupService();
@@ -141,11 +145,9 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
         super.setUp();
 
         mockOAISolr = new MockSolrServer("oai");
-        when(solrServerResolver.getServer()).thenReturn(mockOAISolr.getSolrServer());
-        when(xoaiCacheService.isActive()).thenReturn(false);
-        when(xoaiCacheService.hasCache(anyString())).thenReturn(false);
-        ReflectionTestUtils.setField(itemRepositoryResolver, "itemRepository", null);
-        ReflectionTestUtils.setField(solrOAIReindexer, "solrServerResolver", solrServerResolver);
+        useSolr(mockOAISolr.getSolrServer());
+        configurationService.addPropertyValue(CONSUMERS, "oai");
+        forgetDispatchers();
 
         context.turnOffAuthorisationSystem();
         parentCommunity = CommunityBuilder.createCommunity(context).withName("Parent Community").build();
@@ -156,13 +158,16 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
                     .withName("old-name.txt").withMimeType("text/plain").build();
         }
         context.restoreAuthSystemState();
+        context.commit();
 
-        solrOAIReindexer.reindexItem(item);
         adminToken = getAuthToken(admin.getEmail(), password);
     }
 
     @After
     public void tearDownOAI() throws Exception {
+        configurationService.reloadConfig();
+        forgetDispatchers();
+        useSolr(null);
         mockOAISolr.destroy();
     }
 
@@ -241,23 +246,13 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
     }
 
     @Test
-    public void oaiIsUpdatedAfterTheDeletionIsCommitted() throws Exception {
-        assertEquals(List.of(false), collectionSeenDuring(delete("/api/core/collections/" + collection.getID())));
-    }
-
-    @Test
-    public void oaiIsUpdatedAfterTheDeletionOfTheCommunityIsCommitted() throws Exception {
-        assertEquals(List.of(false), collectionSeenDuring(delete("/api/core/communities/" + parentCommunity.getID())));
-    }
-
-    @Test
     public void mappedItemStaysInOaiAfterTheOtherCollectionIsDeleted() throws Exception {
         context.turnOffAuthorisationSystem();
         Collection other = CollectionBuilder.createCollection(context, parentCommunity).withName("Other").build();
         Item mapped = ItemBuilder.createItem(context, collection).withTitle("Mapped item").build();
         collectionService.addItem(context, other, mapped);
         context.restoreAuthSystemState();
-        solrOAIReindexer.reindexItem(mapped);
+        context.commit();
 
         getClient(adminToken).perform(delete("/api/core/collections/" + other.getID()))
                 .andExpect(status().isNoContent());
@@ -305,16 +300,66 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
     @Test
     public void itemThatCannotBeIndexedIsNotListed() throws Exception {
         AuthorizeService brokenService = mock(AuthorizeService.class);
-        when(brokenService.authorizeActionBoolean(any(), any(), anyInt(), anyBoolean())).thenThrow(new SQLException());
-        when(brokenService.authorizeActionBoolean(any(), any(), anyInt())).thenThrow(new SQLException());
-        ReflectionTestUtils.setField(solrOAIReindexer, "authorizeService", brokenService);
-        try {
-            deleteAnonymousRead(item);
-        } finally {
-            ReflectionTestUtils.setField(solrOAIReindexer, "authorizeService", authorizeService);
-        }
+        when(brokenService.authorizeActionBoolean(any(), any(), anyInt())).thenThrow(new RuntimeException());
+        XOAI indexer = newIndexer();
+        ReflectionTestUtils.setField(indexer, "authorizeService", brokenService);
+
+        indexer.update(Set.of(item.getID()));
 
         assertThat(listRecords(), not(containsString(TITLE)));
+    }
+
+    @Test
+    public void embargoFromTheAccessControlTabIsInOai() throws Exception {
+        assertThat(listRecords(), containsString(TITLE));
+        assertThat(getRecord("oai_dc"), containsString(TITLE));
+
+        changeAccess("{\"name\": \"embargo\", \"startDate\": \"" + LocalDate.now().plusYears(1) + "\"}");
+        assertThat(listRecords(), not(containsString(TITLE)));
+        assertThat(getRecord("oai_dc"), not(containsString(TITLE)));
+
+        changeAccess("{\"name\": \"openaccess\"}");
+        assertThat(listRecords(), containsString(TITLE));
+        assertThat(getRecord("oai_dc"), containsString(TITLE));
+    }
+
+    @Test
+    public void uploadedAndDeletedFileIsInOai() throws Exception {
+        assertThat(getRecord("cmdi"), containsString("old-name.txt"));
+
+        String bundle = "/api/core/bundles/" + bitstream.getBundles().get(0).getID() + "/bitstreams";
+        getClient(adminToken).perform(multipart(bundle)
+                        .file(new MockMultipartFile("file", "second-file.txt", "text/plain", "text".getBytes())))
+                .andExpect(status().isCreated());
+        assertThat(getRecord("cmdi"), containsString("second-file.txt"));
+
+        getClient(adminToken).perform(delete("/api/core/bitstreams/" + bitstream.getID()))
+                .andExpect(status().isNoContent());
+        assertThat(getRecord("cmdi"), not(containsString("old-name.txt")));
+    }
+
+    @Test
+    public void importFindsAChangeOlderThanTheNewestRecord() throws Exception {
+        XOAI importer = newIndexer();
+        importer.index();
+
+        // The dispatcher without the OAI consumer stands for a change that did not get into the index
+        context.turnOffAuthorisationSystem();
+        context.setDispatcher("noindex");
+        item = context.reloadEntity(item);
+        itemService.setMetadataSingleValue(context, item, "dc", "title", null, null, "Title that OAI missed");
+        itemService.update(context, item);
+        context.commit();
+        context.setDispatcher(null);
+        ItemBuilder.createItem(context, context.reloadEntity(collection)).withTitle("Newer item").build();
+        context.commit();
+        context.restoreAuthSystemState();
+        assertThat(listRecords(), allOf(containsString(TITLE), containsString("Newer item")));
+
+        importer.index();
+        beanFactory.getBean(XOAICacheService.class).deleteAll();
+
+        assertThat(listRecords(), containsString("Title that OAI missed"));
     }
 
     @Test
@@ -397,7 +442,7 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
         context.turnOffAuthorisationSystem();
         Collection other = CollectionBuilder.createCollection(context, parentCommunity).withName("Other").build();
         context.restoreAuthSystemState();
-        when(solrServerResolver.getServer()).thenThrow(new SolrException(SolrException.ErrorCode.NOT_FOUND, "oai"));
+        useSolr(brokenSolr());
 
         getClient(adminToken).perform(put("/api/core/items/" + item.getID() + "/owningCollection")
                         .contentType(parseMediaType(TEXT_URI_LIST_VALUE))
@@ -407,7 +452,7 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
 
     @Test
     public void itemIsDeletedAlsoWithoutOaiIndex() throws Exception {
-        when(solrServerResolver.getServer()).thenThrow(new SolrException(SolrException.ErrorCode.NOT_FOUND, "oai"));
+        useSolr(brokenSolr());
 
         getClient(adminToken).perform(delete("/api/core/items/" + item.getID()))
                 .andExpect(status().isNoContent());
@@ -416,25 +461,46 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
     }
 
     /**
-     * Send the request and tell if others still see the collection in the database when the OAI index is updated.
+     * The event consumer has its own Spring context, but all of them share the Solr client.
      */
-    private List<Boolean> collectionSeenDuring(MockHttpServletRequestBuilder request) throws Exception {
-        Set<Boolean> seen = new HashSet<>();
-        when(solrServerResolver.getServer()).thenAnswer(invocation -> {
-            // Another thread has its own database session
-            seen.add(CompletableFuture.supplyAsync(this::collectionExists).get());
-            return mockOAISolr.getSolrServer();
-        });
-        getClient(adminToken).perform(request).andExpect(status().isNoContent());
-        return List.copyOf(seen);
+    private void useSolr(SolrClient client) {
+        ReflectionTestUtils.setField(DSpaceSolrServerResolver.class, "server", client);
+        ReflectionTestUtils.setField(itemRepositoryResolver, "itemRepository", null);
     }
 
-    private boolean collectionExists() {
-        try (Context other = new Context()) {
-            return collectionService.find(other, collection.getID()) != null;
-        } catch (SQLException e) {
-            throw new IllegalStateException(e);
-        }
+    private SolrClient brokenSolr() {
+        return mock(SolrClient.class, invocation -> {
+            throw new SolrException(SolrException.ErrorCode.NOT_FOUND, "oai");
+        });
+    }
+
+    /**
+     * The dispatchers in the pool keep the consumers they were created with.
+     */
+    private void forgetDispatchers() throws Exception {
+        KeyedObjectPool<?, ?> pool = (KeyedObjectPool<?, ?>) ReflectionTestUtils.getField(
+                EventServiceFactory.getInstance().getEventService(), "dispatcherPool");
+        pool.clear();
+    }
+
+    private XOAI newIndexer() throws Exception {
+        XOAI indexer = new XOAI(new Context(), false, false);
+        beanFactory.autowireBean(indexer);
+        return indexer;
+    }
+
+    /**
+     * Replace the access conditions of the item the way the "Access Control" tab does it.
+     */
+    private void changeAccess(String condition) throws Exception {
+        String access = "{\"item\": {\"mode\": \"replace\", \"accessConditions\": [" + condition + "]}}";
+        String response = getClient(adminToken).perform(multipart("/api/system/scripts/bulk-access-control/processes")
+                        .file(new MockMultipartFile("file", "access.json", "application/json", access.getBytes()))
+                        .param("properties", "[{\"name\": \"-u\", \"value\": \"" + item.getID() + "\"},"
+                                + "{\"name\": \"-f\", \"value\": \"access.json\"}]"))
+                .andExpect(status().isAccepted())
+                .andReturn().getResponse().getContentAsString();
+        ProcessBuilder.deleteProcess(read(response, "$.processId"));
     }
 
     private String anonymousAccess(String record) {

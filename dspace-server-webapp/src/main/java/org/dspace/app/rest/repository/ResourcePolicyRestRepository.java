@@ -27,7 +27,6 @@ import org.dspace.app.rest.model.patch.Patch;
 import org.dspace.app.rest.repository.patch.ResourcePatch;
 import org.dspace.app.rest.security.DSpacePermissionEvaluator;
 import org.dspace.app.rest.utils.DSpaceObjectUtils;
-import org.dspace.app.rest.utils.SolrOAIReindexer;
 import org.dspace.app.rest.utils.Utils;
 import org.dspace.authorize.AuthorizeException;
 import org.dspace.authorize.ResourcePolicy;
@@ -83,9 +82,6 @@ public class ResourcePolicyRestRepository extends DSpaceRestRepository<ResourceP
 
     @Autowired
     DiscoverableEndpointsService discoverableEndpointsService;
-
-    @Autowired
-    private SolrOAIReindexer solrOAIReindexer;
 
     @Autowired
     private ProvenanceService provenanceService;
@@ -343,10 +339,7 @@ public class ResourcePolicyRestRepository extends DSpaceRestRepository<ResourceP
             resourcePolicy.setEndDate(resourcePolicyRest.getEndDate());
             resourcePolicyService.update(context, resourcePolicy);
             provenanceService.createResourcePolicy(context, resourcePolicy);
-            // The reindexing detaches the policy and its eperson from the session, so convert them first
-            ResourcePolicyRest createdPolicy = converter.toRest(resourcePolicy, utils.obtainProjection());
-            solrOAIReindexer.reindexItem(dspaceObject);
-            return createdPolicy;
+            return converter.toRest(resourcePolicy, utils.obtainProjection());
         } else {
             throw new UnprocessableEntityException("A resource policy must contain a valid eperson or group");
         }
@@ -363,10 +356,8 @@ public class ResourcePolicyRestRepository extends DSpaceRestRepository<ResourceP
                 throw new ResourceNotFoundException(
                     ResourcePolicyRest.CATEGORY + "." + ResourcePolicyRest.NAME + " with id: " + id + " not found");
             }
-            DSpaceObject dso = resourcePolicy.getdSpaceObject();
             provenanceService.deleteResourcePolicy(context, resourcePolicy);
             resourcePolicyService.delete(context, resourcePolicy);
-            solrOAIReindexer.reindexItem(dso);
         } catch (SQLException e) {
             throw new RuntimeException("Unable to delete ResourcePolicy with id = " + id, e);
         }
@@ -384,7 +375,6 @@ public class ResourcePolicyRestRepository extends DSpaceRestRepository<ResourceP
         resourcePatch.patch(obtainContext(), resourcePolicy, patch.getOperations());
         resourcePolicyService.update(context, resourcePolicy);
         provenanceService.updateResourcePolicy(context, resourcePolicy);
-        solrOAIReindexer.reindexItem(resourcePolicy.getdSpaceObject());
     }
 
     @Override

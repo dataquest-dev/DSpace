@@ -32,7 +32,6 @@ import org.dspace.app.rest.model.MetadataRest;
 import org.dspace.app.rest.model.MetadataValueRest;
 import org.dspace.app.rest.model.patch.Patch;
 import org.dspace.app.rest.utils.CommunityRestEqualityUtils;
-import org.dspace.app.rest.utils.SolrOAIReindexer;
 import org.dspace.app.rest.utils.Utils;
 import org.dspace.authorize.AuthorizeException;
 import org.dspace.authorize.service.AuthorizeService;
@@ -76,9 +75,6 @@ public class CommunityRestRepository extends DSpaceObjectRestRepository<Communit
 
     @Autowired
     BitstreamFormatService bitstreamFormatService;
-
-    @Autowired
-    private SolrOAIReindexer solrOAIReindexer;
 
     @Autowired
     CommunityRestEqualityUtils communityRestEqualityUtils;
@@ -313,10 +309,7 @@ public class CommunityRestRepository extends DSpaceObjectRestRepository<Communit
             throw new RuntimeException("Unable to find Community with id = " + id, e);
         }
         try {
-            String handle = community.getHandle();
             cs.delete(context, community);
-            context.commit();
-            solrOAIReindexer.updateItemsOfDeletedCommunity(handle);
         } catch (SQLException e) {
             throw new RuntimeException("Unable to delete Community with id = " + id, e);
         } catch (IOException e) {

@@ -37,7 +37,6 @@ import org.dspace.app.rest.model.TemplateItemRest;
 import org.dspace.app.rest.model.patch.Patch;
 import org.dspace.app.rest.model.wrapper.TemplateItem;
 import org.dspace.app.rest.utils.CollectionRestEqualityUtils;
-import org.dspace.app.rest.utils.SolrOAIReindexer;
 import org.dspace.app.rest.utils.Utils;
 import org.dspace.app.util.AuthorizeUtil;
 import org.dspace.authorize.AuthorizeException;
@@ -103,9 +102,6 @@ public class CollectionRestRepository extends DSpaceObjectRestRepository<Collect
 
     @Autowired
     private BitstreamFormatService bitstreamFormatService;
-
-    @Autowired
-    private SolrOAIReindexer solrOAIReindexer;
 
     @Autowired
     private ItemService itemService;
@@ -410,10 +406,7 @@ public class CollectionRestRepository extends DSpaceObjectRestRepository<Collect
                 throw new ResourceNotFoundException(
                     CollectionRest.CATEGORY + "." + CollectionRest.NAME + " with id: " + id + " not found");
             }
-            String handle = collection.getHandle();
             cs.delete(context, collection);
-            context.commit();
-            solrOAIReindexer.updateItemsOfDeletedCollection(handle);
         } catch (SQLException e) {
             throw new RuntimeException("Unable to delete Collection with id = " + id, e);
         } catch (IOException e) {
