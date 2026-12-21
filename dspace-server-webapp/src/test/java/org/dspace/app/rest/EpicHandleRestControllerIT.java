@@ -27,6 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.net.Authenticator;
+import java.util.List;
 
 import jakarta.ws.rs.core.Response;
 import org.dspace.app.rest.test.AbstractControllerIntegrationTest;
@@ -208,6 +209,32 @@ public class EpicHandleRestControllerIT extends AbstractControllerIntegrationTes
                     .andExpect(status().isNotFound())
                     .andExpect(status().reason(containsString("lr.pid.service.user")));
             mockedHelper.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    public void testSearchHandlesWhenTheServiceDoesNotAnswer() throws Exception {
+        // Nothing listens on this port. The search runs in other threads, so a static mock does not reach it.
+        configurationService.setProperty("lr.pid.service.url", "http://127.0.0.1:1/");
+        try {
+            for (String count : List.of("true", "false")) {
+                getClient(adminToken).perform(get(PREFIX_URL + "?runCountSynchronously=" + count))
+                        .andExpect(status().isBadGateway())
+                        .andExpect(status().reason(containsString("lr.pid.service.url")));
+            }
+        } finally {
+            configurationService.setProperty("lr.pid.service.url", pidServiceUrl);
+        }
+    }
+
+    @Test
+    public void testGetHandleWithWrongPassword() throws Exception {
+        try (MockedStatic<EpicHandleRestHelper> mockedHelper = Mockito.mockStatic(EpicHandleRestHelper.class)) {
+            mockedHelper.when(() -> EpicHandleRestHelper.getHandle(pidServiceUrl, PREFIX, SUFFIX))
+                    .thenReturn(Response.status(Response.Status.UNAUTHORIZED).build());
+            getClient(adminToken).perform(get(PREFIX_URL + "/" + SUFFIX))
+                    .andExpect(status().isBadGateway())
+                    .andExpect(status().reason(containsString("lr.pid.service.pass")));
         }
     }
 
