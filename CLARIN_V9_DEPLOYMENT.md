@@ -232,8 +232,9 @@ unavailable.
 docker exec dspacedb5 psql -U dspace -c "UPDATE bitstream SET store_number = 0 WHERE store_number = 77"
 ```
 
-Then turn on S3. The old files stay on the local disk and work from there. To move them to S3, run
-`docker exec dspace5 /dspace/bin/dspace bitstore-migrate -a 0 -b 1`.
+Then turn on S3. The old files stay on the local disk and work from there. To copy them to S3 and use them from there,
+run `docker exec dspace5 /dspace/bin/dspace bitstore-migrate -a 0 -b 1`. With `-d` it also deletes them from the local
+disk.
 
 ## 2. Start
 
@@ -489,6 +490,9 @@ The server runs as user `dspace` with uid 1100 and Solr with uid 8983, so the co
 
 Do not run `database repair`: the dump lists some migrations under the versions
 of CLARIN-DSpace 7.6 and DSpace renames them when the migration starts.
+
+When v7 had no S3 and v9 has it in `.env`, first repair the store number `77` of the old files, see the S3 part of
+[`local.cfg`](#localcfg).
 
 ### Start v9
 
