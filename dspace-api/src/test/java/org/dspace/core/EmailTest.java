@@ -9,11 +9,15 @@ package org.dspace.core;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.startsWith;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 
 import jakarta.mail.MessagingException;
+import jakarta.mail.Multipart;
 import org.dspace.AbstractDSpaceTest;
 import org.dspace.services.ConfigurationService;
 import org.junit.Before;
@@ -64,5 +68,34 @@ public class EmailTest
         String message = email.getMessage();
         assertThat("Null message parameter should be transformed to empty",
                 message, containsString(testParam));
+    }
+
+    @Test
+    public void testHtmlBodyWithAttachment()
+            throws MessagingException, IOException {
+        Email email = new Email();
+        email.setContent("html test", "<p>table</p>");
+        email.setHtml("table");
+        email.addAttachment(new ByteArrayInputStream(new byte[0]), "report.txt", "text/plain");
+        email.build();
+
+        Multipart parts = (Multipart) email.message.getContent();
+        assertThat(parts.getCount(), is(2));
+        Multipart body = (Multipart) parts.getBodyPart(0).getContent();
+        assertThat(body.getBodyPart(0).getContent(), is("table"));
+        assertThat(body.getBodyPart(1).getContent(), is("<p>table</p>"));
+        assertThat(body.getBodyPart(1).getDataHandler().getContentType(), startsWith("text/html"));
+    }
+
+    @Test
+    public void testResetClearsHtml()
+            throws MessagingException, IOException {
+        Email email = new Email();
+        email.setContent("reset test", "plain");
+        email.setHtml("alternative");
+        email.reset();
+        email.build();
+
+        assertThat(email.message.getContent(), is("plain"));
     }
 }

@@ -32,6 +32,7 @@ import jakarta.mail.BodyPart;
 import jakarta.mail.Message;
 import jakarta.mail.MessagingException;
 import jakarta.mail.Multipart;
+import jakarta.mail.Part;
 import jakarta.mail.Session;
 import jakarta.mail.Transport;
 import jakarta.mail.internet.ContentType;
@@ -346,6 +347,8 @@ public class Email {
         moreAttachments.clear();
         replyTo = null;
         charset = null;
+        sendAsHtml = false;
+        alternativePlainText = null;
     }
 
     /**
@@ -476,7 +479,11 @@ public class Email {
 
             // create the first part of the email
             BodyPart messageBodyPart = new MimeBodyPart();
-            messageBodyPart.setText(body);
+            if (sendAsHtml) {
+                setHtmlBody(messageBodyPart, body);
+            } else {
+                messageBodyPart.setText(body);
+            }
             multipart.addBodyPart(messageBodyPart);
 
             // Add file attachments
@@ -511,13 +518,13 @@ public class Email {
     }
 
     /**
-     * Set the message body as HTML, using multipart/alternative when a plain-text alternative
-     * was supplied via {@link #setHtml(String)}.
+     * Set the body of the message, or of its first part, as HTML. It is multipart/alternative when a
+     * plain-text alternative was supplied via {@link #setHtml(String)}.
      */
-    private void setHtmlBody(MimeMessage message, String htmlBody) throws MessagingException {
+    private void setHtmlBody(Part part, String htmlBody) throws MessagingException {
         String htmlContentType = "text/html" + (charset != null ? "; charset=" + charset : "");
         if (alternativePlainText == null) {
-            message.setContent(htmlBody, htmlContentType);
+            part.setContent(htmlBody, htmlContentType);
             return;
         }
         Multipart alternative = new MimeMultipart("alternative");
@@ -531,7 +538,7 @@ public class Email {
         BodyPart htmlPart = new MimeBodyPart();
         htmlPart.setContent(htmlBody, htmlContentType);
         alternative.addBodyPart(htmlPart);
-        message.setContent(alternative);
+        part.setContent(alternative);
     }
 
     /**
