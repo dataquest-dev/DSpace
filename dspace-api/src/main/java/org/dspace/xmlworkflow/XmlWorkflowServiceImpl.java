@@ -263,19 +263,32 @@ public class XmlWorkflowServiceImpl implements XmlWorkflowService {
             // suppress email, and delete key
             noEMail.remove(wfi.getItem().getID());
         } else {
-            Email mail = Email.getEmail(I18nUtil.getEmailFilename(c.getCurrentLocale(), emailTemplate));
-            for (String argument : arguments) {
-                mail.addArgument(argument);
-            }
+            // Everybody gets an own mail, an address the mail server refuses must not stop the mails to the others
+            MessagingException lastException = null;
+            boolean anySent = false;
             for (EPerson anEpa : epa) {
                 String email = anEpa.getEmail();
                 if (email != null && email.contains(";")) {
                     email = email.split(";")[0].trim();
                 }
+                Email mail = Email.getEmail(I18nUtil.getEmailFilename(c.getCurrentLocale(), emailTemplate));
+                for (String argument : arguments) {
+                    mail.addArgument(argument);
+                }
                 mail.addRecipient(email);
+                try {
+                    mail.send();
+                    anySent = true;
+                } catch (MessagingException e) {
+                    lastException = e;
+                    log.warn(LogHelper.getHeader(c, "alert_users_on_task_activation",
+                            "cannot email eperson_id=" + anEpa.getID() + ", workflow_item_id=" + wfi.getID()), e);
+                }
             }
-
-            mail.send();
+            // The caller hears about the failure only when nobody got the mail
+            if (!anySent && lastException != null) {
+                throw lastException;
+            }
         }
     }
 
@@ -700,32 +713,31 @@ public class XmlWorkflowServiceImpl implements XmlWorkflowService {
     public void notifyOfCuration(Context c, XmlWorkflowItem wi,
             List<EPerson> ePeople, String taskName, String action, String message)
             throws SQLException, IOException {
-        try {
-            // Get the item title
-            String title = getItemTitle(wi);
+        // Get the item title
+        String title = getItemTitle(wi);
 
-            // Get the submitter's name
-            String submitter = getSubmitterName(wi);
+        // Get the submitter's name
+        String submitter = getSubmitterName(wi);
 
-            // Get the collection
-            Collection coll = wi.getCollection();
+        // Get the collection
+        Collection coll = wi.getCollection();
 
-            for (EPerson epa : ePeople) {
-                Locale supportedLocale = I18nUtil.getEPersonLocale(epa);
-                Email email = Email.getEmail(I18nUtil.getEmailFilename(supportedLocale, "flowtask_notify"));
-                email.addArgument(title);
-                email.addArgument(coll.getName());
-                email.addArgument(submitter);
-                email.addArgument(taskName);
-                email.addArgument(message);
-                email.addArgument(action);
-                email.addRecipient(epa.getEmail());
+        for (EPerson epa : ePeople) {
+            Locale supportedLocale = I18nUtil.getEPersonLocale(epa);
+            Email email = Email.getEmail(I18nUtil.getEmailFilename(supportedLocale, "flowtask_notify"));
+            email.addArgument(title);
+            email.addArgument(coll.getName());
+            email.addArgument(submitter);
+            email.addArgument(taskName);
+            email.addArgument(message);
+            email.addArgument(action);
+            email.addRecipient(epa.getEmail());
+            try {
                 email.send();
+            } catch (MessagingException e) {
+                log.warn(LogHelper.getHeader(c, "notifyOfCuration",
+                        "cannot email eperson_id=" + epa.getID() + ", workflow_item_id=" + wi.getID()), e);
             }
-        } catch (MessagingException e) {
-            log.warn(LogHelper.getHeader(c, "notifyOfCuration",
-                    "cannot email users of workflow_item_id " + wi.getID()
-                            + ":  " + e.getMessage()), e);
         }
     }
 
