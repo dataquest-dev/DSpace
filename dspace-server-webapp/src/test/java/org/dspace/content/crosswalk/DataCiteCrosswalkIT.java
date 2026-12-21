@@ -30,7 +30,8 @@ import org.junit.Before;
 import org.junit.Test;
 
 /**
- * CLARIN: the DataCite service refuses metadata that do not match its schema, see DIM2DataCite.xsl
+ * CLARIN: the DataCite service refuses metadata that do not match its schema, see DIM2DataCite.xsl.
+ * The stylesheet is XSLT 2.0. It needs Saxon, which is here but not in the tests of dspace-api.
  */
 public class DataCiteCrosswalkIT extends AbstractIntegrationTestWithDatabase {
 
