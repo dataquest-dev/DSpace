@@ -16,8 +16,6 @@ import java.sql.SQLException;
 import javax.sql.DataSource;
 
 import org.dspace.AbstractIntegrationTestWithDatabase;
-import org.dspace.services.ConfigurationService;
-import org.dspace.services.factory.DSpaceServicesFactory;
 import org.flywaydb.core.Flyway;
 import org.junit.Test;
 
@@ -34,8 +32,6 @@ public class ClarinMigrationVersionCallbackIT extends AbstractIntegrationTestWit
 
     @Test
     public void infoReadsAndMigrateRenames() throws Exception {
-        ConfigurationService config = DSpaceServicesFactory.getInstance().getConfigurationService();
-        boolean autoReindex = config.getBooleanProperty("discovery.autoReindex", true);
         DataSource dataSource = DatabaseUtils.getDataSource();
         try (Connection connection = dataSource.getConnection()) {
             rename(connection, NEW_VERSION, NEW_SCRIPT, OLD_VERSION, OLD_SCRIPT);
@@ -45,12 +41,10 @@ public class ClarinMigrationVersionCallbackIT extends AbstractIntegrationTestWit
                 assertEquals(1, count(connection, OLD_VERSION, OLD_SCRIPT));
                 assertEquals(0, count(connection, NEW_VERSION, NEW_SCRIPT));
 
-                config.setProperty("discovery.autoReindex", false);
-                DatabaseUtils.updateDatabase(dataSource, connection, null, true);
+                DatabaseUtils.updateDatabase(dataSource, connection);
                 assertEquals(0, count(connection, OLD_VERSION, OLD_SCRIPT));
                 assertEquals(1, count(connection, NEW_VERSION, NEW_SCRIPT));
             } finally {
-                config.setProperty("discovery.autoReindex", autoReindex);
                 rename(connection, OLD_VERSION, OLD_SCRIPT, NEW_VERSION, NEW_SCRIPT);
             }
         }
