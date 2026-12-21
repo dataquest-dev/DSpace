@@ -22,6 +22,7 @@ import java.util.regex.Pattern;
 
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.collections4.ListUtils;
+import org.apache.commons.collections4.MapUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -479,14 +480,15 @@ public class HandleServiceImpl implements HandleService {
     @Override
     public void updateHandleMetadata(Context context, DSpaceObject dso) throws SQLException, IOException {
         String handle = dso.getHandle();
-        if (!(dso instanceof Item) || Objects.isNull(handle)) {
+        if (!(dso instanceof Item) || Objects.isNull(handle)
+                || !configurationService.getBooleanProperty("lr.pid.resolvemetadata", true)) {
             return;
         }
-        Community owningCommunity = getOwningCommunity(context, dso);
-        PIDCommunityConfiguration pidCommunityConfiguration = PIDConfiguration
-                .getPIDCommunityConfiguration(Objects.isNull(owningCommunity) ? null : owningCommunity.getID());
-        if (Objects.nonNull(pidCommunityConfiguration) && pidCommunityConfiguration.isEpic()
-                && handle.startsWith(pidCommunityConfiguration.getPrefix() + "/")) {
+        // By the prefix, not by the community: the submission could have been moved after it got the handle
+        boolean isEpicHandle = MapUtils.emptyIfNull(PIDConfiguration.getInstance().getPIDCommunityConfigurations())
+                .values().stream()
+                .anyMatch(conf -> conf.isEpic() && handle.startsWith(conf.getPrefix() + "/"));
+        if (isEpicHandle) {
             DSpaceApi.handle_HandleManager_registerFinalHandleURL(log, handle, dso);
         }
     }
