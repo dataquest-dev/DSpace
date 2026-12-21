@@ -73,6 +73,7 @@ public class OAIPMHReadableItemsIT extends AbstractControllerIntegrationTest {
         collection = CollectionBuilder.createCollection(context, parentCommunity).withName("Collection").build();
         createItem("Public item");
         authorizeService.removeAllPolicies(context, createItem("Restricted item"));
+        itemService.withdraw(context, createItem("Withdrawn item"));
         context.restoreAuthSystemState();
         context.commit();
 
@@ -102,11 +103,24 @@ public class OAIPMHReadableItemsIT extends AbstractControllerIntegrationTest {
         assertOnlyPublicItem("openaire_data");
     }
 
-    private void assertOnlyPublicItem(String oaiContext) throws Exception {
-        String records = getClient().perform(get("/oai/" + oaiContext)
+    @Test
+    public void withdrawnItemIsADeletedRecordInEveryContext() throws Exception {
+        for (String oaiContext : new String[] {"request", "openaire", "openaire_data"}) {
+            String records = listRecords(oaiContext);
+            assertThat(oaiContext, records, allOf(containsString("status=\"deleted\""),
+                    not(containsString("Withdrawn item"))));
+        }
+    }
+
+    private String listRecords(String oaiContext) throws Exception {
+        return getClient().perform(get("/oai/" + oaiContext)
                         .param("verb", "ListRecords").param("metadataPrefix", "oai_dc"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
+    }
+
+    private void assertOnlyPublicItem(String oaiContext) throws Exception {
+        String records = listRecords(oaiContext);
 
         assertThat(records, allOf(containsString("Public item"), not(containsString("Restricted item"))));
     }
