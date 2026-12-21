@@ -118,7 +118,7 @@ public class ClarinLicenseServiceImpl implements ClarinLicenseService {
         }
         ClarinLicense namedLicense =
                 dcRights.isEmpty() ? null : this.findByName(context, dcRights.get(0).getValue());
-        if (Objects.nonNull(namedLicense) && dcRights.size() == dcRightsUri.size()
+        if (Objects.nonNull(namedLicense) && dcRights.size() == 1 && dcRightsUri.size() == 1
                 && Objects.equals(namedLicense.getDefinition(), dcRightsUri.get(0).getValue())) {
             return namedLicense;
         }

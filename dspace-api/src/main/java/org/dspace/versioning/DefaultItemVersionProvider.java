@@ -124,7 +124,9 @@ public class DefaultItemVersionProvider extends AbstractVersionProvider implemen
             // The new files get the license which is named in the metadata, so write there the current one
             ClarinLicense clarinLicense = clarinLicenseService.findByItem(c, previousItem);
             if (clarinLicense != null) {
-                clarinLicenseService.clearLicenseMetadataFromItem(c, itemNew);
+                itemService.clearMetadata(c, itemNew, "dc", "rights", null, Item.ANY);
+                itemService.clearMetadata(c, itemNew, "dc", "rights", "uri", Item.ANY);
+                itemService.clearMetadata(c, itemNew, "dc", "rights", "label", Item.ANY);
                 clarinLicenseService.addLicenseMetadataToItem(c, clarinLicense, itemNew);
             }
             copyRelationships(c, itemNew, previousItem);

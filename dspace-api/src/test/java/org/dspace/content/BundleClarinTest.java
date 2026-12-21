@@ -415,6 +415,21 @@ public class BundleClarinTest extends AbstractDSpaceObjectTest {
     }
 
     /**
+     * The new version keeps the holder of the rights.
+     */
+    @Test
+    public void newVersionKeepsRightsHolder() throws SQLException, AuthorizeException {
+        context.turnOffAuthorisationSystem();
+        clarinLicenseService.addLicenseMetadataToItem(context, clarinLicense, item);
+        itemService.addMetadata(context, item, "dc", "rights", "holder", Item.ANY, "Holder");
+
+        Item newVersion = VersionServiceFactory.getInstance().getVersionService()
+                .createNewVersion(context, item).getItem();
+        assertEquals("Holder", itemService.getMetadataFirstValue(newVersion, "dc", "rights", "holder", Item.ANY));
+        context.restoreAuthSystemState();
+    }
+
+    /**
      * The new version has the license also when the license has no label.
      */
     @Test
