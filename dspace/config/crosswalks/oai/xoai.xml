@@ -246,6 +246,8 @@
             <XSLT>metadataFormats/metasharev2.xsl</XSLT>
             <Namespace>http://www.ilsp.gr/META-XMLSchema</Namespace>
             <SchemaLocation>http://metashare.ilsp.gr/META-XMLSchema/v2.0/META-SHARE-Resource.xsd</SchemaLocation>
+            <!-- META-SHARE describes only language resources and tools -->
+            <Filter ref="languageResourceFilter"/>
         </Format>
         <Format id="cmdi">
             <Prefix>cmdi</Prefix>
@@ -321,6 +323,11 @@
                         <Custom ref="excludeTeachingCom"/>
                     </RightCondition>
                 </And>
+            </Definition>
+        </Filter>
+        <Filter id="languageResourceFilter">
+            <Definition>
+                <Custom ref="isLanguageResourceCondition"/>
             </Definition>
         </Filter>
         <Filter id="elgFilter">
