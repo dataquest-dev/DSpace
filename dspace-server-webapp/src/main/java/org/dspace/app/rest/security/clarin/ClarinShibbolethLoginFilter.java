@@ -121,6 +121,10 @@ public class ClarinShibbolethLoginFilter extends StatelessLoginFilter {
             throw new BadCredentialsException("Not the Shibboleth login endpoint.");
         }
 
+        // Log in the user of this request, so start from a new context, not from the one of an older token
+        ContextUtil.abortContext(req);
+        req.removeAttribute(ContextUtil.DSPACE_CONTEXT);
+
         String emailHeader = configurationService.getProperty("authentication-shibboleth.email-header");
 
         Context context = ContextUtil.obtainContext(req);
@@ -292,8 +296,7 @@ public class ClarinShibbolethLoginFilter extends StatelessLoginFilter {
     /**
      * The e-mailed verification token is a bearer credential; it is valid for exactly one login of the account it
      * registered. Issuing the JWT closes the request's database session, so this runs first.
-     * @param authenticatedEmail the e-mail of the account the request authenticated as; a request that also carries
-     *                           another user's JWT is authenticated as that user without the token
+     * @param authenticatedEmail the e-mail of the account the request authenticated as
      * @return false when the token is already gone or belongs to someone else, nothing is deleted then
      */
     private boolean consumeVerificationToken(Context context, String verificationToken, String authenticatedEmail) {
