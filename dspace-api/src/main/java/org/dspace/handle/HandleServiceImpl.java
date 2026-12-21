@@ -476,6 +476,21 @@ public class HandleServiceImpl implements HandleService {
         return configurationService.getArrayProperty("handle.additional.prefixes");
     }
 
+    @Override
+    public void updateHandleMetadata(Context context, DSpaceObject dso) throws SQLException, IOException {
+        String handle = dso.getHandle();
+        if (!(dso instanceof Item) || Objects.isNull(handle)) {
+            return;
+        }
+        Community owningCommunity = getOwningCommunity(context, dso);
+        PIDCommunityConfiguration pidCommunityConfiguration = PIDConfiguration
+                .getPIDCommunityConfiguration(Objects.isNull(owningCommunity) ? null : owningCommunity.getID());
+        if (Objects.nonNull(pidCommunityConfiguration) && pidCommunityConfiguration.isEpic()
+                && handle.startsWith(pidCommunityConfiguration.getPrefix() + "/")) {
+            DSpaceApi.handle_HandleManager_registerFinalHandleURL(log, handle, dso);
+        }
+    }
+
     protected String createId(Context context, DSpaceObject dso) throws SQLException {
         // Get configured prefix
         String handlePrefix = getPrefix();

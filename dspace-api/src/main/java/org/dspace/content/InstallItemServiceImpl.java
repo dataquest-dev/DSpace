@@ -35,6 +35,7 @@ import org.dspace.embargo.service.EmbargoService;
 import org.dspace.eperson.EPerson;
 import org.dspace.eperson.service.GroupService;
 import org.dspace.event.Event;
+import org.dspace.handle.service.HandleService;
 import org.dspace.identifier.Identifier;
 import org.dspace.identifier.IdentifierException;
 import org.dspace.identifier.service.IdentifierService;
@@ -79,6 +80,8 @@ public class InstallItemServiceImpl implements InstallItemService {
     protected VersioningService versioningService;
     @Autowired(required = true)
     protected VersionHistoryService versionHistoryService;
+    @Autowired(required = true)
+    protected HandleService handleService;
 
     Logger log = LogManager.getLogger(InstallItemServiceImpl.class);
 
@@ -120,6 +123,13 @@ public class InstallItemServiceImpl implements InstallItemService {
         item = finishItem(c, item, is);
 
         fixRelationMetadata(c, item);
+
+        // CLARIN: the handle can be older than the title, see identifiers.submission.register
+        try {
+            handleService.updateHandleMetadata(c, item);
+        } catch (IOException e) {
+            log.error("Cannot update the metadata of the handle {}", item.getHandle(), e);
+        }
 
         // As this is a BRAND NEW item, as a final step we need to remove the
         // submitter item policies created during deposit and replace them with

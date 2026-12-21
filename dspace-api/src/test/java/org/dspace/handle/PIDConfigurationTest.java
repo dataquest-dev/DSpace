@@ -9,6 +9,10 @@ package org.dspace.handle;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.fail;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.endsWith;
+import static org.mockito.ArgumentMatchers.eq;
 
 import java.lang.reflect.Field;
 import java.sql.SQLException;
@@ -26,12 +30,15 @@ import org.dspace.content.factory.ContentServiceFactory;
 import org.dspace.content.service.CollectionService;
 import org.dspace.content.service.CommunityService;
 import org.dspace.content.service.InstallItemService;
+import org.dspace.content.service.ItemService;
 import org.dspace.content.service.WorkspaceItemService;
 import org.dspace.services.ConfigurationService;
 import org.dspace.services.factory.DSpaceServicesFactory;
 import org.junit.Before;
 import org.junit.Ignore;
 import org.junit.Test;
+import org.mockito.MockedStatic;
+import org.mockito.Mockito;
 
 /* Created for LINDAT/CLARIAH-CZ (UFAL) */
 /**
@@ -51,6 +58,7 @@ public class PIDConfigurationTest extends AbstractUnitTest {
 
     private CommunityService communityService = ContentServiceFactory.getInstance().getCommunityService();
     private CollectionService collectionService = ContentServiceFactory.getInstance().getCollectionService();
+    private ItemService itemService = ContentServiceFactory.getInstance().getItemService();
     private InstallItemService installItemService = ContentServiceFactory.getInstance().getInstallItemService();
     private WorkspaceItemService workspaceItemService = ContentServiceFactory.getInstance().getWorkspaceItemService();
 
@@ -127,6 +135,35 @@ public class PIDConfigurationTest extends AbstractUnitTest {
         Map<String, String> configMap = (Map<String, String>) field.get(pidCommunityConfiguration1);
         configMap.put("type", "epic");
         assertEquals("Com2 should still have local type", "local", pidCommunityConfiguration2.getType());
+    }
+
+    @Test
+    public void testEpicGetsTheTitleOfTheArchivedItem() throws Exception {
+        ConfigurationService configurationService = DSpaceServicesFactory.getInstance().getConfigurationService();
+        String[] communityConfigurations = configurationService.getArrayProperty("lr.pid.community.configurations");
+        configurationService.setProperty("identifiers.submission.register", true);
+        configurationService.setProperty("lr.pid.community.configurations", "community=*, prefix=11148, type=epic, " +
+                "canonical_prefix=http://hdl.handle.net/, subprefix=1");
+        PIDConfiguration.getInstance().reloadPidCommunityConfigurations();
+        context.turnOffAuthorisationSystem();
+        try (MockedStatic<PIDService> pidService = Mockito.mockStatic(PIDService.class)) {
+            pidService.when(PIDService::supportsCustomPIDs).thenReturn(true);
+            pidService.when(() -> PIDService.createCustomPID(anyString(), eq("11148"), anyString()))
+                    .thenReturn("11148/1-5");
+            WorkspaceItem workspaceItem = workspaceItemService.create(context, col, true);
+            assertEquals("11148/1-5", workspaceItem.getItem().getHandle());
+            itemService.addMetadata(context, workspaceItem.getItem(), "dc", "title", null, null, "Test title");
+
+            installItemService.installItem(context, workspaceItem);
+
+            pidService.verify(() -> PIDService.modifyPID(eq("11148/1-5"), endsWith("/handle/11148/1-5"),
+                    argThat(fields -> "Test title".equals(fields.get("TITLE")))));
+        } finally {
+            context.restoreAuthSystemState();
+            configurationService.setProperty("identifiers.submission.register", false);
+            configurationService.setProperty("lr.pid.community.configurations", communityConfigurations);
+            PIDConfiguration.getInstance().reloadPidCommunityConfigurations();
+        }
     }
 
     @Test
