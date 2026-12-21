@@ -175,6 +175,18 @@ public class ClarinLicenseServiceImpl implements ClarinLicenseService {
     }
 
     @Override
+    public void checkLicenseOfNewFile(Context context, Item item, Bundle bundle) throws SQLException {
+        if (Objects.isNull(item) || !Objects.equals(bundle.getName(), Constants.CONTENT_BUNDLE_NAME)
+                || Objects.nonNull(this.findByItem(context, item))) {
+            return;
+        }
+        if (CollectionUtils.isNotEmpty(this.findLicenseMappings(context, item))) {
+            throw new IllegalArgumentException("The files of the item " + item.getID() + " have different licenses, so "
+                    + "a new file would have none. Set the license of the item first.");
+        }
+    }
+
+    @Override
     public void addClarinLicenseToBitstream(Context context, Item item, Bundle bundle, Bitstream bitstream) {
         try {
             if (!Objects.equals(bundle.getName(), Constants.CONTENT_BUNDLE_NAME)) {
@@ -182,10 +194,6 @@ public class ClarinLicenseServiceImpl implements ClarinLicenseService {
             }
 
             if (Objects.isNull(item)) {
-                return;
-            }
-
-            if (CollectionUtils.isEmpty(itemService.getMetadata(item, "dc", "rights", Item.ANY, Item.ANY))) {
                 return;
             }
 

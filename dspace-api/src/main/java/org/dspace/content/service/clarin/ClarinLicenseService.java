@@ -103,6 +103,18 @@ public interface ClarinLicenseService {
 
     void clearLicenseMetadataFromItem(Context context, Item item) throws SQLException;
 
+    /**
+     * Check that a new file can be added to the bundle of the item. A new file gets the license of the other files,
+     * so it is refused when they have different licenses and the metadata of the item do not name one of them.
+     *
+     * @param context DSpace context object
+     * @param item the item of the bundle, or null
+     * @param bundle the bundle of the new file
+     * @throws SQLException if database error
+     * @throws IllegalArgumentException if the files have different licenses and it is not clear which one to use
+     */
+    void checkLicenseOfNewFile(Context context, Item item, Bundle bundle) throws SQLException;
+
     void addClarinLicenseToBitstream(Context context, Item item, Bundle bundle, Bitstream bitstream);
 
     /**

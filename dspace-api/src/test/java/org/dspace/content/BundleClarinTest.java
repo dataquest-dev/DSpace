@@ -462,6 +462,74 @@ public class BundleClarinTest extends AbstractDSpaceObjectTest {
     }
 
     /**
+     * A file added after all license metadata were removed gets the license of the other files.
+     */
+    @Test
+    public void addBitstreamAfterLicenseMetadataWereRemoved() throws SQLException, AuthorizeException, IOException {
+        context.turnOffAuthorisationSystem();
+        clarinLicenseService.addLicenseMetadataToItem(context, clarinLicense, item);
+        this.addFileToBitstream();
+        clarinLicenseService.clearLicenseMetadataFromItem(context, item);
+
+        this.addFileToBitstream();
+        this.assertFilesHaveLicense(item, 2, clarinLicense.getName());
+        context.restoreAuthSystemState();
+    }
+
+    /**
+     * A file is refused when the files of the item have two licenses and the metadata do not name one of them.
+     */
+    @Test
+    public void addBitstreamToItemWithFilesOfTwoLicenses() throws SQLException, AuthorizeException, IOException {
+        context.turnOffAuthorisationSystem();
+        clarinLicenseService.addLicenseMetadataToItem(context, clarinLicense, item);
+        this.addFileToBitstream();
+        Bitstream second = this.addFileToBitstream();
+        clarinLicenseResourceMappingService.detachLicenses(context, second);
+        clarinLicenseResourceMappingService.attachLicense(context, secondClarinLicense, second);
+        clarinLicenseService.clearLicenseMetadataFromItem(context, item);
+
+        this.assertFileIsRefused();
+        context.restoreAuthSystemState();
+    }
+
+    /**
+     * A new version is refused when the files of the item have two licenses and the metadata do not name one of them.
+     */
+    @Test
+    public void newVersionOfItemWithFilesOfTwoLicenses() throws SQLException, AuthorizeException, IOException {
+        context.turnOffAuthorisationSystem();
+        clarinLicenseService.addLicenseMetadataToItem(context, clarinLicense, item);
+        this.addFileToBitstream();
+        Bitstream second = this.addFileToBitstream();
+        clarinLicenseResourceMappingService.detachLicenses(context, second);
+        clarinLicenseResourceMappingService.attachLicense(context, secondClarinLicense, second);
+        clarinLicenseService.clearLicenseMetadataFromItem(context, item);
+
+        try {
+            VersionServiceFactory.getInstance().getVersionService().createNewVersion(context, item);
+            fail("A new version with files without a license was created");
+        } catch (RuntimeException e) {
+            assertTrue(e.getCause() instanceof IllegalArgumentException);
+        }
+        context.restoreAuthSystemState();
+    }
+
+    /**
+     * A file of an item without a license is added without one, also when dc.rights is a free text.
+     */
+    @Test
+    public void addBitstreamToItemWithoutLicense() throws SQLException, AuthorizeException, IOException {
+        context.turnOffAuthorisationSystem();
+        itemService.addMetadata(context, item, "dc", "rights", null, Item.ANY, "GNU GPL");
+        itemService.addMetadata(context, item, "dc", "rights", "holder", Item.ANY, "Holder");
+
+        Bitstream file = this.addFileToBitstream();
+        assertTrue(clarinLicenseResourceMappingService.findByBitstreamUUID(context, file.getID()).isEmpty());
+        context.restoreAuthSystemState();
+    }
+
+    /**
      * The clarin license metadata should be removed from the item.
      */
     @Test
@@ -512,6 +580,16 @@ public class BundleClarinTest extends AbstractDSpaceObjectTest {
         userMetadata.setMetadataValue("Test User");
         userMetadata.setTransaction(agreement);
         clarinUserMetadataService.update(context, userMetadata);
+    }
+
+    private void assertFileIsRefused() throws SQLException, AuthorizeException, IOException {
+        int files = b.getBitstreams().size();
+        try {
+            this.addFileToBitstream();
+            fail("A file without a license was added to an item with a license");
+        } catch (IllegalArgumentException e) {
+            assertEquals(files, b.getBitstreams().size());
+        }
     }
 
     private Bitstream addFileToBitstream() throws SQLException, AuthorizeException, IOException {
