@@ -257,8 +257,8 @@
         <Format id="olac">
             <Prefix>olac</Prefix>
             <XSLT>metadataFormats/olac.xsl</XSLT>
-            <Namespace>http://www.language-archives.org/OLAC/1.1/olac.xsd</Namespace>
-            <SchemaLocation>http://www.language-archives.org/OLAC/1.1/</SchemaLocation>
+            <Namespace>http://www.language-archives.org/OLAC/1.1/</Namespace>
+            <SchemaLocation>http://www.language-archives.org/OLAC/1.1/olac.xsd</SchemaLocation>
         </Format>
         <Format id="oai_datacite">
             <Prefix>oai_datacite</Prefix>

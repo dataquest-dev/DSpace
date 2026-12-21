@@ -194,6 +194,39 @@ public class OAIpmhIT extends AbstractControllerIntegrationTest {
     }
 
     @Test
+    public void harvesterThatAlsoAcceptsHtmlShouldGetXml() throws Exception {
+        // The Accept header Java sends when the harvester sets none
+        getClient().perform(get(DEFAULT_CONTEXT).param("verb", "Identify")
+                                .header("Accept", "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2"))
+                   .andExpect(status().isOk())
+                   .andExpect(content().contentType("text/xml;charset=UTF-8"))
+                   .andExpect(xpath("OAI-PMH/Identify/protocolVersion").string("2.0"))
+        ;
+    }
+
+    @Test
+    public void browserShouldGetHtml() throws Exception {
+        getClient().perform(get(DEFAULT_CONTEXT).param("verb", "Identify")
+                                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"))
+                   .andExpect(status().isOk())
+                   .andExpect(content().contentType("text/html;charset=UTF-8"))
+        ;
+    }
+
+    @Test
+    public void olacShouldBeListedWithTheNamespaceAndSchemaOfItsRecords() throws Exception {
+        String olac = "OAI-PMH/ListMetadataFormats/metadataFormat[metadataPrefix='olac']/";
+
+        getClient().perform(get(DEFAULT_CONTEXT).param("verb", "ListMetadataFormats"))
+                   .andExpect(status().isOk())
+                   .andExpect(xpath(olac + "metadataNamespace")
+                                  .string("http://www.language-archives.org/OLAC/1.1/"))
+                   .andExpect(xpath(olac + "schema")
+                                  .string("http://www.language-archives.org/OLAC/1.1/olac.xsd"))
+        ;
+    }
+
+    @Test
     public void listSetsWithLessSetsThenMaxSetsPerPage() throws Exception {
         //Turn off the authorization system, otherwise we can't make the objects
         context.turnOffAuthorisationSystem();

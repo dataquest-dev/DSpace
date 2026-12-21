@@ -168,7 +168,8 @@ public class DSpaceOAIDataProvider {
                     if (acceptMediaType.includes(MediaType.TEXT_XML) ||
                             acceptMediaType.includes(MediaType.APPLICATION_XML)) {
                         break;
-                    } else if (acceptMediaType.includes(MediaType.TEXT_HTML)) {
+                    } else if (acceptMediaType.includes(MediaType.APPLICATION_XHTML_XML)) {
+                        // Browsers ask for XHTML. Harvesters may accept text/html too (the default of Java does).
                         shouldServeAsHTML = true;
                     }
                 }
