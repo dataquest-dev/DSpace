@@ -112,25 +112,30 @@ public class ClarinLicenseServiceImpl implements ClarinLicenseService {
         List<MetadataValue> dcRightsUri =
                 itemService.getMetadata(item, "dc", "rights", "uri", Item.ANY);
 
-        if (CollectionUtils.isEmpty(dcRights)) {
-            return null;
-        }
         if (dcRights.size() != dcRightsUri.size()) {
             log.warn("The item {} has different length of dc_rights and dc_rights_uri", item.getID());
-        } else {
+        } else if (!dcRights.isEmpty()) {
             ClarinLicense clarinLicense = this.findByName(context, dcRights.get(0).getValue());
             if (Objects.nonNull(clarinLicense)) {
                 return clarinLicense;
             }
         }
 
-        Map<Integer, ClarinLicense> licensesOfFiles = new HashMap<>();
+        // no license has the name, e.g. it was renamed
+        Map<Integer, ClarinLicense> licenses = new HashMap<>();
         for (ClarinLicenseResourceMapping mapping : this.findLicenseMappings(context, item)) {
             if (Objects.nonNull(mapping.getLicense())) {
-                licensesOfFiles.put(mapping.getLicense().getID(), mapping.getLicense());
+                licenses.put(mapping.getLicense().getID(), mapping.getLicense());
             }
         }
-        return licensesOfFiles.size() == 1 ? licensesOfFiles.values().iterator().next() : null;
+        if (licenses.isEmpty() && !dcRightsUri.isEmpty()) {
+            for (ClarinLicense clarinLicense : clarinLicenseDAO.findAll(context, ClarinLicense.class)) {
+                if (Objects.equals(clarinLicense.getDefinition(), dcRightsUri.get(0).getValue())) {
+                    licenses.put(clarinLicense.getID(), clarinLicense);
+                }
+            }
+        }
+        return licenses.size() == 1 ? licenses.values().iterator().next() : null;
     }
 
     @Override
@@ -171,6 +176,10 @@ public class ClarinLicenseServiceImpl implements ClarinLicenseService {
             }
 
             if (Objects.isNull(item)) {
+                return;
+            }
+
+            if (CollectionUtils.isEmpty(itemService.getMetadata(item, "dc", "rights", Item.ANY, Item.ANY))) {
                 return;
             }
 

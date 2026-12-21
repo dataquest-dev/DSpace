@@ -121,13 +121,11 @@ public class DefaultItemVersionProvider extends AbstractVersionProvider implemen
     public Item updateItemState(Context c, Item itemNew, Item previousItem) {
         try {
             copyMetadata(c, itemNew, previousItem);
-            // The new files get the license which is named in the metadata, so write there its current name
-            if (clarinLicenseService.findByItem(c, itemNew) == null) {
-                ClarinLicense clarinLicense = clarinLicenseService.findByItem(c, previousItem);
-                if (clarinLicense != null) {
-                    clarinLicenseService.clearLicenseMetadataFromItem(c, itemNew);
-                    clarinLicenseService.addLicenseMetadataToItem(c, clarinLicense, itemNew);
-                }
+            // The new files get the license which is named in the metadata, so write there the current one
+            ClarinLicense clarinLicense = clarinLicenseService.findByItem(c, previousItem);
+            if (clarinLicense != null && clarinLicense != clarinLicenseService.findByItem(c, itemNew)) {
+                clarinLicenseService.clearLicenseMetadataFromItem(c, itemNew);
+                clarinLicenseService.addLicenseMetadataToItem(c, clarinLicense, itemNew);
             }
             copyRelationships(c, itemNew, previousItem);
             createBundlesAndAddBitstreams(c, itemNew, previousItem);

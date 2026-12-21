@@ -335,6 +335,55 @@ public class BundleClarinTest extends AbstractDSpaceObjectTest {
     }
 
     /**
+     * The first file of the item has the license when it was renamed after it was chosen for the item.
+     */
+    @Test
+    public void addFirstBitstreamAfterLicenseWasRenamed() throws SQLException, AuthorizeException, IOException {
+        context.turnOffAuthorisationSystem();
+        clarinLicenseService.addLicenseMetadataToItem(context, clarinLicense, item);
+
+        this.renameLicense("SECOND NAME");
+        this.addFileToBitstream();
+        this.assertFilesHaveLicense(item, 1, "SECOND NAME");
+        context.restoreAuthSystemState();
+    }
+
+    /**
+     * The added file and the files of the new version have the license also when its name is not in the metadata.
+     */
+    @Test
+    public void addBitstreamToItemWithoutLicenseName() throws SQLException, AuthorizeException, IOException {
+        context.turnOffAuthorisationSystem();
+        clarinLicenseService.addLicenseMetadataToItem(context, clarinLicense, item);
+        this.addFileToBitstream();
+
+        itemService.clearMetadata(context, item, "dc", "rights", null, Item.ANY);
+        Item newVersion = VersionServiceFactory.getInstance().getVersionService()
+                .createNewVersion(context, item).getItem();
+        this.assertFilesHaveLicense(newVersion, 1, clarinLicense.getName());
+
+        this.addFileToBitstream();
+        this.assertFilesHaveLicense(item, 2, clarinLicense.getName());
+        context.restoreAuthSystemState();
+    }
+
+    /**
+     * The files of the new version have the license of the previous version also when it is not in the metadata.
+     */
+    @Test
+    public void newVersionOfItemWithoutLicenseMetadata() throws SQLException, AuthorizeException, IOException {
+        context.turnOffAuthorisationSystem();
+        clarinLicenseService.addLicenseMetadataToItem(context, clarinLicense, item);
+        this.addFileToBitstream();
+        clarinLicenseService.clearLicenseMetadataFromItem(context, item);
+
+        Item newVersion = VersionServiceFactory.getInstance().getVersionService()
+                .createNewVersion(context, item).getItem();
+        this.assertFilesHaveLicense(newVersion, 1, clarinLicense.getName());
+        context.restoreAuthSystemState();
+    }
+
+    /**
      * The clarin license metadata should be removed from the item.
      */
     @Test
