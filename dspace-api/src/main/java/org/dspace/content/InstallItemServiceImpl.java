@@ -103,8 +103,10 @@ public class InstallItemServiceImpl implements InstallItemService {
         AuthorizeException {
         Item item = is.getItem();
         Collection collection = is.getCollection();
-        // CLARIN: a handle from the submission can be older than the title, see identifiers.submission.register
-        boolean hasHandleFromSubmission = suppliedHandle == null && item.getHandle() != null;
+        // CLARIN: a handle from the submission can be older than the title, see identifiers.submission.register.
+        // A researcher profile gets its final rights only after this method, so nothing is sent for it.
+        boolean updateHandleMetadata = suppliedHandle == null && item.getHandle() != null
+            && itemService.getMetadataFirstValue(item, "dspace", "object", "owner", Item.ANY) == null;
         // Get map of filters to use for identifier types.
         Map<Class<? extends Identifier>, Filter> filters = FilterUtils.getIdentifierFilters(false);
         try {
@@ -137,7 +139,7 @@ public class InstallItemServiceImpl implements InstallItemService {
             createResourcePolicy(c, item, Constants.WRITE);
         }
 
-        if (hasHandleFromSubmission) {
+        if (updateHandleMetadata) {
             try {
                 handleService.updateHandleMetadata(c, item);
             } catch (IOException e) {

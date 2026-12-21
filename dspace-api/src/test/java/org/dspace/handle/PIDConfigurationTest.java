@@ -150,7 +150,7 @@ public class PIDConfigurationTest extends AbstractUnitTest {
 
     @Test
     public void testEpicGetsTheTitleOfTheArchivedItem() throws Exception {
-        verifyTitleSentToEpic(times(1));
+        verifyTitleSentToEpic(false, times(1));
     }
 
     @Test
@@ -160,10 +160,15 @@ public class PIDConfigurationTest extends AbstractUnitTest {
         authorizeService.addPolicy(context, col, Constants.DEFAULT_ITEM_READ,
                 groupService.findByName(context, Group.ADMIN));
         context.restoreAuthSystemState();
-        verifyTitleSentToEpic(never());
+        verifyTitleSentToEpic(false, never());
     }
 
-    private void verifyTitleSentToEpic(VerificationMode times) throws Exception {
+    @Test
+    public void testEpicDoesNotGetTheNameFromAResearcherProfile() throws Exception {
+        verifyTitleSentToEpic(true, never());
+    }
+
+    private void verifyTitleSentToEpic(boolean isProfile, VerificationMode times) throws Exception {
         ConfigurationService configurationService = DSpaceServicesFactory.getInstance().getConfigurationService();
         String[] communityConfigurations = configurationService.getArrayProperty("lr.pid.community.configurations");
         configurationService.setProperty("identifiers.submission.register", true);
@@ -178,6 +183,10 @@ public class PIDConfigurationTest extends AbstractUnitTest {
             WorkspaceItem workspaceItem = workspaceItemService.create(context, col, true);
             assertEquals("11148/1-5", workspaceItem.getItem().getHandle());
             itemService.addMetadata(context, workspaceItem.getItem(), "dc", "title", null, null, "Test title");
+            if (isProfile) {
+                itemService.addMetadata(context, workspaceItem.getItem(), "dspace", "object", "owner", null,
+                        "Doe, Jane");
+            }
 
             installItemService.installItem(context, workspaceItem);
 
