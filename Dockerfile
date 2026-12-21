@@ -85,11 +85,10 @@ COPY scripts/index-scripts/* /dspace/bin
 # Link the DSpace 'server' webapp into Tomcat's webapps directory, for the deploy entrypoint that expects it there.
 # Tomcat serves /server from the explicit <Context> added below (docBase outside appBase), not by scanning this dir.
 RUN ln -s $DSPACE_INSTALL/webapps/server   /usr/local/tomcat/webapps/server
-# If you wish to run "server" webapp off the ROOT path, then comment out the above RUN, and uncomment the below RUN.
-# You also MUST update the 'dspace.server.url' configuration to match.
-# Please note that server webapp should only run on one path at a time.
-#RUN mv /usr/local/tomcat/webapps/ROOT /usr/local/tomcat/webapps/ROOT.bk && \
-#    ln -s $DSPACE_INSTALL/webapps/server   /usr/local/tomcat/webapps/ROOT
+# To serve the "server" webapp off the ROOT path instead, change path="/server" to path="" in the
+# <Context> added below, and update the 'dspace.server.url' configuration to match. With appBase scanning
+# off the webapp is deployed only from that explicit <Context>, so the path is set there, not by swapping
+# the ROOT symlink. The webapp should only run on one path at a time.
 
 WORKDIR /usr/local/tomcat/bin
 RUN chmod a+rx redebug.sh undebug.sh custom_run.sh
