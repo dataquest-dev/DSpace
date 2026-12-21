@@ -8,7 +8,6 @@
 package org.dspace.app.rest.utils;
 
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.apache.commons.lang3.StringUtils;
@@ -34,12 +33,6 @@ import org.springframework.web.filter.AbstractRequestLoggingFilter;
  * @author Andrea Bollini (andrea.bollini at 4science.it)
  */
 public class DSpaceAPIRequestLoggingFilter extends AbstractRequestLoggingFilter {
-    /** A token in a path of the REST API or the UI, or the value of a token parameter, also inside an encoded URL. */
-    private static final Pattern TOKEN = Pattern.compile(
-            "((?:itemrequests|request-a-copy|register|forgot|external-login|review-account)(?:/|%(?:25)*2F)"
-                    + "|token(?:=|%(?:25)*3D))[^/?&#%\\],\\s]+",
-            Pattern.CASE_INSENSITIVE);
-
     @Autowired
     private ConfigurationService configurationService;
 
@@ -88,19 +81,15 @@ public class DSpaceAPIRequestLoggingFilter extends AbstractRequestLoggingFilter 
                 referrer = "unknown";
             }
         }
-        logger.info(hideTokens(message + " originated from " + referrer));
+        logger.info(message + " originated from " + referrer);
     }
 
     @Override
     protected void afterRequest(HttpServletRequest request, String message) {
         if (isAfterRequestLoggingEnabled()) {
-            logger.info(hideTokens(message));
+            logger.info(message);
         }
         ThreadContext.clearAll();
-    }
-
-    static String hideTokens(String message) {
-        return TOKEN.matcher(message).replaceAll("$1***");
     }
 
     private boolean isAfterRequestLoggingEnabled() {
