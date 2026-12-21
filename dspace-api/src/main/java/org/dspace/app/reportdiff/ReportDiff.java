@@ -1088,12 +1088,14 @@ public class ReportDiff extends DSpaceRunnable<ReportDiffScriptConfiguration> {
         sb.append(detailedSummary).append("\n");
         sb.append(generateDiff(normalizedFromJson, normalizedToJson));
 
+        boolean htmlMail = emails != null && emails.length > 0 && DSpaceServicesFactory.getInstance()
+                .getConfigurationService().getBooleanProperty(EMAIL_HTML_PROPERTY, true);
         HtmlReportModel model = new HtmlReportModel(title, execSection, reportType,
                 fromReport.getID(), sourceDate, toReport.getID(), targetDate, reportPeriod,
                 true, escapeRows(keyChanges), hasSkippedChecks, skippedSection,
                 escapeList(normalized.onlyInFrom), escapeList(normalized.onlyInTo),
                 true, detailSection, summaryLines(detailedSummary),
-                buildDiffEntries(normalizedFromJson, normalizedToJson), null);
+                htmlMail ? buildDiffEntries(normalizedFromJson, normalizedToJson) : List.of(), null);
         return new ReportComparison(sb.toString(), model);
     }
 
