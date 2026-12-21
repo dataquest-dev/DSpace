@@ -280,6 +280,24 @@ public class BitstreamS3DirectDownloadIT extends AbstractControllerIntegrationTe
                 .andExpect(status().isInternalServerError());
     }
 
+    @Test
+    public void saysWhyTheFileIsNotDownloaded() throws Exception {
+        when(s3DirectDownloadService.generatePresignedUrl(anyString(), anyString(), anyInt(), anyString(),
+                nullable(String.class), nullable(String.class)))
+                .thenThrow(new IllegalArgumentException("Requested S3 object does not exist"));
+        Bitstream bitstream = originalBundleBitstream();
+
+        getClient().perform(get("/api/core/bitstreams/" + bitstream.getID() + "/content"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(status().reason("The file could not be downloaded from the storage."));
+        // with the type and the name of the file the client would save the error as the file
+        getClient().perform(get("/api/core/bitstreams/handle/" + item.getHandle() + "/" + FILE_NAME))
+                .andExpect(status().isInternalServerError())
+                .andExpect(status().reason("The file could not be downloaded from the storage."))
+                .andExpect(header().doesNotExist(HttpHeaders.CONTENT_TYPE))
+                .andExpect(header().doesNotExist(HttpHeaders.CONTENT_DISPOSITION));
+    }
+
     private Bitstream originalBundleBitstream() throws Exception {
         context.turnOffAuthorisationSystem();
         Bitstream bitstream;

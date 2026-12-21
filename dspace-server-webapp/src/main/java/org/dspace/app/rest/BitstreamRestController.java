@@ -250,7 +250,7 @@ public class BitstreamRestController {
                 HttpHeaders httpHeaders = httpHeadersInitializer.initialiseHeaders();
 
                 if (redirectToS3) {
-                    return redirectToS3DownloadUrl(httpHeaders, name, bit.getInternalId());
+                    return redirectToS3DownloadUrl(httpHeaders, name, bit.getInternalId(), response);
                 }
 
                 if (RequestMethod.HEAD.name().equals(request.getMethod())) {
@@ -278,7 +278,8 @@ public class BitstreamRestController {
     }
 
     /** Answer with a 302 to a presigned S3 URL instead of streaming the file through this backend. */
-    private ResponseEntity redirectToS3DownloadUrl(HttpHeaders httpHeaders, String bitName, String bitInternalId) {
+    private ResponseEntity redirectToS3DownloadUrl(HttpHeaders httpHeaders, String bitName, String bitInternalId,
+                                                   HttpServletResponse response) throws IOException {
         try {
             String bucket = configurationService.getProperty("assetstore.s3.bucketName", "");
             if (StringUtils.isBlank(bucket)) {
@@ -307,8 +308,10 @@ public class BitstreamRestController {
             httpHeaders.remove(HttpHeaders.CONTENT_LENGTH);
             return ResponseEntity.status(HttpStatus.FOUND).headers(httpHeaders).build();
         } catch (Exception e) {
-            throw new IllegalStateException(
-                    "Error generating S3 presigned URL for bitstream: " + bitInternalId, e);
+            log.error("Error generating S3 presigned URL for bitstream: {}", bitInternalId, e);
+            response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
+                    "The file could not be downloaded from the storage.");
+            return null;
         }
     }
 

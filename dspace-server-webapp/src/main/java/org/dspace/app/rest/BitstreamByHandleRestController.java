@@ -202,16 +202,16 @@ public class BitstreamByHandleRestController {
             String name = StringUtils.isNotBlank(bitstream.getName())
                     ? bitstream.getName() : bitstream.getID().toString();
 
-            response.setContentType(mimeType);
-            response.setHeader(HttpHeaders.CONTENT_DISPOSITION,
-                    buildContentDisposition(name));
-
             // findBitstreamByName searches ORIGINAL bundles only, so every hit here is safe to redirect.
             if (isS3DirectDownload(bitstream)) {
                 context.complete();
                 redirectToS3DownloadUrl(name, bitstream.getInternalId(), mimeType, response);
                 return;
             }
+
+            response.setContentType(mimeType);
+            response.setHeader(HttpHeaders.CONTENT_DISPOSITION,
+                    buildContentDisposition(name));
 
             long size = bitstream.getSizeBytes();
             if (size > 0) {
@@ -288,7 +288,7 @@ public class BitstreamByHandleRestController {
         } catch (Exception e) {
             log.error("Error generating S3 presigned URL for bitstream: {}", bitInternalId, e);
             response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
-                    "Error generating download URL.");
+                    "The file could not be downloaded from the storage.");
         }
     }
 
