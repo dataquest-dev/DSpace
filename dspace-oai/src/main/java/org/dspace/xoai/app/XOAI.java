@@ -167,12 +167,18 @@ public class XOAI {
                         .addSort("item.lastmodified", ORDER.desc).setRows(1);
 
                 SolrDocumentList results = DSpaceSolrSearch.query(solrServerResolver.getServer(), solrParams);
+                Instant lastImport = getLastImport();
                 if (results.getNumFound() == 0) {
                     System.out.println("There are no indexed documents, using full import.");
                     result = this.indexAll();
+                } else if (lastImport == null) {
+                    // The index can have only the items that changed since the installation
+                    System.out.println("The date of the last import is not known, using full import.");
+                    result = this.indexAll();
                 } else {
                     Instant newest = ((java.util.Date) results.get(0).getFieldValue("item.lastmodified")).toInstant();
-                    result = this.index(getStartOfIncrementalImport(newest));
+                    // OAIConsumer updates the index between two imports, so an older change can be missing in it
+                    result = this.index(lastImport.isBefore(newest) ? lastImport : newest);
                 }
 
             }
@@ -187,24 +193,20 @@ public class XOAI {
     }
 
     /**
-     * {@link OAIConsumer} updates the index between two imports, so an older change can still be missing in it.
-     * Therefore go back to the last import when it is older than the newest record.
+     * @return the date of the last import, or null when it is not known
      */
-    private Instant getStartOfIncrementalImport(Instant newestRecord) {
+    private Instant getLastImport() {
         try {
-            if (xoaiLastCompilationCacheService.hasCache()) {
-                Instant lastImport = xoaiLastCompilationCacheService.get();
-                return lastImport.isBefore(newestRecord) ? lastImport : newestRecord;
-            }
+            return xoaiLastCompilationCacheService.hasCache() ? xoaiLastCompilationCacheService.get() : null;
         } catch (IOException ex) {
-            log.warn("Cannot read the date of the last import, the date of the newest record is used", ex);
+            log.warn("Cannot read the date of the last import", ex);
+            return null;
         }
-        return newestRecord;
     }
 
     /**
      * Update the records of these items after a change and forget the stored answers. An item that does not exist
-     * any more leaves the index, and so does an item whose record cannot be built.
+     * any more or is not in the archive leaves the index, and so does an item whose record cannot be built.
      *
      * @param itemIds the items that were added, changed or deleted
      */
@@ -213,12 +215,13 @@ public class XOAI {
         boolean changed = false;
         for (UUID id : itemIds) {
             Item item = itemService.find(context, id);
-            if (item != null && !item.isArchived() && !item.isWithdrawn()) {
+            if (item != null && item.getHandle() == null) {
                 // A submission is not in the index
                 continue;
             }
+            boolean published = item != null && (item.isArchived() || item.isWithdrawn());
             // The new record depends on the old one, so build it first
-            SolrInputDocument document = item == null || item.getHandle() == null ? null : tryToIndex(item);
+            SolrInputDocument document = published ? tryToIndex(item) : null;
             server.deleteByQuery("item.id:" + id);
             if (document != null) {
                 server.add(document);

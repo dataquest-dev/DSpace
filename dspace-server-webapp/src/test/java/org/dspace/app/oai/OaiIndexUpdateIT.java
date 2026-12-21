@@ -76,6 +76,7 @@ import org.dspace.core.Context;
 import org.dspace.eperson.Group;
 import org.dspace.eperson.factory.EPersonServiceFactory;
 import org.dspace.eperson.service.GroupService;
+import org.dspace.event.Event;
 import org.dspace.event.factory.EventServiceFactory;
 import org.dspace.handle.factory.HandleServiceFactory;
 import org.dspace.handle.service.HandleService;
@@ -84,6 +85,7 @@ import org.dspace.solr.MockSolrServer;
 import org.dspace.xoai.app.XOAI;
 import org.dspace.xoai.data.DSpaceItem;
 import org.dspace.xoai.services.api.cache.XOAICacheService;
+import org.dspace.xoai.services.api.cache.XOAILastCompilationCacheService;
 import org.dspace.xoai.services.api.xoai.ItemRepositoryResolver;
 import org.dspace.xoai.services.impl.solr.DSpaceSolrServerResolver;
 import org.junit.After;
@@ -336,6 +338,38 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
         getClient(adminToken).perform(delete("/api/core/bitstreams/" + bitstream.getID()))
                 .andExpect(status().isNoContent());
         assertThat(getRecord("cmdi"), not(containsString("old-name.txt")));
+    }
+
+    @Test
+    public void firstImportIsFullAlsoAfterAChange() throws Exception {
+        XOAI importer = newIndexer();
+        // No import has run yet, the index has only what the consumer added
+        ReflectionTestUtils.setField(importer, "xoaiLastCompilationCacheService",
+                mock(XOAILastCompilationCacheService.class));
+        mockOAISolr.getSolrServer().deleteByQuery("item.id:" + item.getID());
+        context.turnOffAuthorisationSystem();
+        ItemBuilder.createItem(context, context.reloadEntity(collection)).withTitle("Newer item").build();
+        context.restoreAuthSystemState();
+        context.commit();
+        assertThat(listRecords(), allOf(not(containsString(TITLE)), containsString("Newer item")));
+
+        importer.index();
+        beanFactory.getBean(XOAICacheService.class).deleteAll();
+
+        assertThat(listRecords(), allOf(containsString(TITLE), containsString("Newer item")));
+    }
+
+    @Test
+    public void previousVersionThatLeftTheArchiveLeavesOai() throws Exception {
+        assertThat(listRecords(), containsString(TITLE));
+
+        // The same change as in VersioningConsumer with versioning.unarchive.previous.version
+        item = context.reloadEntity(item);
+        item.setArchived(false);
+        context.addEvent(new Event(Event.MODIFY, Constants.ITEM, item.getID(), null));
+        context.commit();
+
+        assertThat(listRecords(), not(containsString(TITLE)));
     }
 
     @Test
