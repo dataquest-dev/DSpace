@@ -516,9 +516,10 @@ public class ClarinLicenseRestRepositoryIT extends AbstractControllerIntegration
         context.turnOffAuthorisationSystem();
         Bitstream bitstream = BitstreamBuilder.createBitstream(context, publicItem1, toInputStream("test", UTF_8))
                 .build();
-        bitstreamService.delete(context, bitstream);
+        // a file deleted before its mappings were removed together with it
+        bitstream.setDeleted(true);
+        bitstreamService.update(context, bitstream);
         context.restoreAuthSystemState();
-        // the deleted file keeps its mapping
         Assert.assertEquals(1, clarinLicenseResourceMappingService
                 .findByBitstreamUUID(context, bitstream.getID()).size());
 
