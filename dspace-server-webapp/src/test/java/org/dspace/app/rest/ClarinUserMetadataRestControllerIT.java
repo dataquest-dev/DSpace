@@ -11,6 +11,7 @@ import static org.dspace.app.rest.repository.ClarinLicenseRestRepository.OPERATI
 import static org.dspace.app.rest.repository.ClarinUserMetadataRestController.CHECK_EMAIL_RESPONSE_CONTENT;
 import static org.dspace.content.clarin.ClarinLicense.Confirmation;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
@@ -26,6 +27,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
@@ -38,6 +40,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.commons.io.IOUtils;
@@ -1166,11 +1170,7 @@ public class ClarinUserMetadataRestControllerIT extends AbstractControllerIntegr
     @Test
     public void zipWithAFileWithoutLicenceIsDownloadedWithTheToken() throws Exception {
         Item item = createArchivedItemWithLicensedFiles(Confirmation.ALLOW_ANONYMOUS);
-        context.turnOffAuthorisationSystem();
-        BitstreamBuilder.createBitstream(context, item, IOUtils.toInputStream("content", StandardCharsets.UTF_8))
-                .withName("without-licence.txt")
-                .build();
-        context.restoreAuthSystemState();
+        addFileWithoutLicence(item);
         String zip = "/api/core/items/" + item.getID() + "/allzip";
 
         getClient().perform(get(zip).param("handleId", item.getHandle()))
@@ -1182,10 +1182,34 @@ public class ClarinUserMetadataRestControllerIT extends AbstractControllerIntegr
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
 
-        getClient().perform(get(zip).param("handleId", item.getHandle()).param("dtoken", token))
-                .andExpect(status().isOk());
+        byte[] content = getClient().perform(get(zip).param("handleId", item.getHandle()).param("dtoken", token))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+        List<String> names = new ArrayList<>();
+        try (ZipInputStream zipStream = new ZipInputStream(new ByteArrayInputStream(content))) {
+            for (ZipEntry entry = zipStream.getNextEntry(); entry != null; entry = zipStream.getNextEntry()) {
+                names.add(entry.getName());
+            }
+        }
+        assertThat(names, containsInAnyOrder("file.txt", "without-licence.txt"));
+
         getClient().perform(get(zip).param("handleId", item.getHandle()).param("dtoken", "wrong"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    public void manageZipWithoutReadOnAFileWithoutLicenceIsDenied() throws Exception {
+        Item item = createArchivedItemWithLicensedFiles(Confirmation.ALLOW_ANONYMOUS);
+        Bitstream file = addFileWithoutLicence(item);
+        context.turnOffAuthorisationSystem();
+        authorizeService.removePoliciesActionFilter(context, file, Constants.READ);
+        context.restoreAuthSystemState();
+
+        getClient().perform(post("/api/core/clarinusermetadata/manage/zip?itemUUID=" + item.getID())
+                        .content(userMetadataBody())
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isUnauthorized());
+        assertNoDownloadTokenCreated();
     }
 
     @Test
@@ -1358,6 +1382,16 @@ public class ClarinUserMetadataRestControllerIT extends AbstractControllerIntegr
         }
         context.restoreAuthSystemState();
         return item;
+    }
+
+    private Bitstream addFileWithoutLicence(Item item) throws Exception {
+        context.turnOffAuthorisationSystem();
+        Bitstream file = BitstreamBuilder.createBitstream(context, item,
+                        IOUtils.toInputStream("content", StandardCharsets.UTF_8))
+                .withName("without-licence.txt")
+                .build();
+        context.restoreAuthSystemState();
+        return file;
     }
 
     private byte[] userMetadataBody() throws Exception {
