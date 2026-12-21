@@ -19,6 +19,8 @@ import org.apache.logging.log4j.Logger;
 import org.dspace.content.Item;
 import org.dspace.content.factory.ClarinServiceFactory;
 import org.dspace.core.Context;
+import org.dspace.core.factory.CoreServiceFactory;
+import org.dspace.service.ClientInfoService;
 import org.dspace.services.ConfigurationService;
 import org.dspace.services.factory.DSpaceServicesFactory;
 import org.matomo.java.tracking.MatomoException;
@@ -71,16 +73,22 @@ public class ClarinMatomoTracker {
      * @param request currrent request
      * @param pageName action name
      * @param pageURL item handle or OAI harvesting current page URL
-     * @return MatomoRequest object or null
+     * @return MatomoRequest object or null, e.g. when no Matomo token is configured
      */
     protected MatomoRequest createMatomoRequest(HttpServletRequest request, String pageName, String pageURL) {
+        String authToken = configurationService.getProperty("matomo.auth.token");
+        if (StringUtils.isBlank(authToken)) {
+            // Matomo accepts the IP address of the visitor only with a token
+            log.debug("Nothing is sent to Matomo because matomo.auth.token is not set.");
+            return null;
+        }
         MatomoRequest matomoRequest = null;
         try {
             matomoRequest = MatomoRequest.builder()
                     .siteId(1)
                     .actionUrl(pageURL) // include the query parameters to the url
                     .actionName(pageName)
-                    .authToken(configurationService.getProperty("matomo.auth.token"))
+                    .authToken(authToken)
                     .visitorIp(getIpAddress(request))
                     .build();
         } catch (MatomoException e) {
@@ -147,25 +155,23 @@ public class ClarinMatomoTracker {
     }
 
     /**
-     * Get IpAddress of the current user which throws this statistic event. Return only the first valid IPv4 address
-     * because the Matomo tracker has a problem with IPv6 addresses.
+     * Get the client IP address of the current user which throws this statistic event. The address is
+     * resolved by {@link ClientInfoService#getClientIp(HttpServletRequest)}, which honours the
+     * X-Forwarded-For header only from trusted proxies. Return only a valid IPv4 address because the
+     * Matomo tracker has a problem with IPv6 addresses.
      *
      * @param request current request
-     * @return only the first valid IPv4 address
+     * @return a valid IPv4 client address, or null if none is available
      */
     protected String getIpAddress(HttpServletRequest request) {
-        String header = request.getHeader("X-Forwarded-For");
-        if (header == null) {
-            header = request.getRemoteAddr();
+        if (Objects.isNull(request)) {
+            return null;
         }
-        if (header != null) {
-            String[] ips = header.split(", ");
-            for (String candidateIp : ips) {
-                // Validate if it's an IPv4 address
-                if (isIPv4Address(candidateIp)) {
-                    return candidateIp;
-                }
-            }
+        ClientInfoService clientInfoService = CoreServiceFactory.getInstance().getClientInfoService();
+        String ip = clientInfoService.getClientIp(request);
+        // The Matomo tracker cannot handle IPv6 addresses, so only forward a valid IPv4 address.
+        if (StringUtils.isNotBlank(ip) && isIPv4Address(ip)) {
+            return ip;
         }
         return null;
     }

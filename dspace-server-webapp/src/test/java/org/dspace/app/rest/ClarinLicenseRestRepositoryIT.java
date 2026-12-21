@@ -15,6 +15,7 @@ import static org.dspace.content.clarin.ClarinLicense.Confirmation;
 import static org.hamcrest.Matchers.is;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -28,11 +29,14 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.ws.rs.core.MediaType;
 import org.dspace.app.rest.converter.ClarinLicenseConverter;
 import org.dspace.app.rest.matcher.ClarinLicenseLabelMatcher;
 import org.dspace.app.rest.matcher.ClarinLicenseMatcher;
 import org.dspace.app.rest.model.ClarinLicenseLabelRest;
 import org.dspace.app.rest.model.ClarinLicenseRest;
+import org.dspace.app.rest.model.patch.Operation;
+import org.dspace.app.rest.model.patch.ReplaceOperation;
 import org.dspace.app.rest.projection.Projection;
 import org.dspace.app.rest.test.AbstractControllerIntegrationTest;
 import org.dspace.builder.BitstreamBuilder;
@@ -44,9 +48,11 @@ import org.dspace.builder.CollectionBuilder;
 import org.dspace.builder.CommunityBuilder;
 import org.dspace.builder.ItemBuilder;
 import org.dspace.builder.ResourcePolicyBuilder;
+import org.dspace.builder.WorkspaceItemBuilder;
 import org.dspace.content.Bitstream;
 import org.dspace.content.Collection;
 import org.dspace.content.Item;
+import org.dspace.content.WorkspaceItem;
 import org.dspace.content.clarin.ClarinLicense;
 import org.dspace.content.clarin.ClarinLicenseLabel;
 import org.dspace.content.clarin.ClarinLicenseResourceMapping;
@@ -384,6 +390,31 @@ public class ClarinLicenseRestRepositoryIT extends AbstractControllerIntegration
                 ));
     }
 
+    @Test
+    public void updateLicenseWithALabelThatHasAnIcon() throws Exception {
+        context.turnOffAuthorisationSystem();
+        thirdCLicenseLabel.setIcon(new byte[] {1, 2, 3});
+        ClarinLicense clarinLicense = ClarinLicenseBuilder.createClarinLicense(context).build();
+        clarinLicense.setName("default name");
+        clarinLicense.setDefinition("default definition");
+        clarinLicense.setConfirmation(Confirmation.NOT_REQUIRED);
+        clarinLicense.setLicenseLabels(new HashSet<>(Set.of(thirdCLicenseLabel)));
+        context.restoreAuthSystemState();
+
+        String authTokenAdmin = getAuthToken(admin.getEmail(), password);
+        String license = getClient(authTokenAdmin).perform(get(BASE_URI + "/" + clarinLicense.getID()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.clarinLicenseLabel.icon", is("AQID")))
+                .andReturn().getResponse().getContentAsString();
+
+        getClient(authTokenAdmin).perform(put(BASE_URI + "/" + clarinLicense.getID())
+                        .content(license.replace("default name", "updated name"))
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name", is("updated name")))
+                .andExpect(jsonPath("$.clarinLicenseLabel.icon", is("AQID")));
+    }
+
     // 403
     @Test
     public void forbiddenUpdateClarinLicense() throws Exception {
@@ -585,6 +616,74 @@ public class ClarinLicenseRestRepositoryIT extends AbstractControllerIntegration
         getClient().perform(put("/api/core/items/" + publicItem2.getID() + "/bundles")
                 .param("licenseID", String.valueOf(firstCLicense.getID())))
                 .andExpect(status().isUnauthorized());
+    }
+
+    // 405 - licences have no PATCH, for any caller
+    @Test
+    public void patchClarinLicenseIsNotAllowedForAnonymous() throws Exception {
+        getClient().perform(patch(BASE_URI + "/" + firstCLicense.getID())
+                .content(getLicenseNamePatch())
+                .contentType(MediaType.APPLICATION_JSON_PATCH_JSON))
+                .andExpect(status().isMethodNotAllowed());
+
+        getClient().perform(get(BASE_URI + "/" + firstCLicense.getID()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name", is(firstCLicense.getName())));
+    }
+
+    // 405 - an unknown id with an empty patch used to end in a server error
+    @Test
+    public void patchUnknownClarinLicenseIsNotAllowed() throws Exception {
+        getClient().perform(patch(BASE_URI + "/" + Integer.MAX_VALUE)
+                .content("[]")
+                .contentType(MediaType.APPLICATION_JSON_PATCH_JSON))
+                .andExpect(status().isMethodNotAllowed());
+    }
+
+    @Test
+    public void patchClarinLicenseIsNotAllowedForAdmin() throws Exception {
+        String authTokenAdmin = getAuthToken(admin.getEmail(), password);
+        getClient(authTokenAdmin).perform(patch(BASE_URI + "/" + firstCLicense.getID())
+                .content(getLicenseNamePatch())
+                .contentType(MediaType.APPLICATION_JSON_PATCH_JSON))
+                .andExpect(status().isMethodNotAllowed());
+
+        getClient(authTokenAdmin).perform(get(BASE_URI + "/" + firstCLicense.getID()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name", is(firstCLicense.getName())));
+    }
+
+    // 405 - the removed PATCH never looked up a licence, it loaded a workspace item by the path id,
+    // so passing the submitter's own workspace item id was enough; no licence with that id is needed
+    @Test
+    public void patchWithWorkspaceItemIdDoesNotChangeTheWorkspaceItem() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Collection collection = CollectionBuilder.createCollection(context, parentCommunity)
+                .withName("Submission collection")
+                .withSubmitterGroup(eperson)
+                .build();
+        context.setCurrentUser(eperson);
+        WorkspaceItem workspaceItem = WorkspaceItemBuilder.createWorkspaceItem(context, collection)
+                .withTitle("Submitter's workspace item")
+                .build();
+        context.restoreAuthSystemState();
+
+        String authTokenSubmitter = getAuthToken(eperson.getEmail(), password);
+        getClient(authTokenSubmitter).perform(patch(BASE_URI + "/" + workspaceItem.getID())
+                .content(getLicenseNamePatch())
+                .contentType(MediaType.APPLICATION_JSON_PATCH_JSON))
+                .andExpect(status().isMethodNotAllowed());
+
+        String authTokenAdmin = getAuthToken(admin.getEmail(), password);
+        getClient(authTokenAdmin).perform(get("/api/core/items/" + workspaceItem.getItem().getID()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.metadata['dc.title'][0].value", is("Submitter's workspace item")))
+                .andExpect(jsonPath("$.metadata['dc.rights.license']").doesNotExist());
+    }
+
+    private String getLicenseNamePatch() {
+        List<Operation> operations = List.of(new ReplaceOperation("/name", "Changed by PATCH"));
+        return getPatchContent(operations);
     }
 
     private ClarinLicenseLabel getNonExtendedLicenseLabel(List<ClarinLicenseLabel> clarinLicenseLabelList) {

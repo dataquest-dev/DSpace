@@ -8,6 +8,7 @@
 package org.dspace.app.rest;
 
 import static java.lang.Thread.sleep;
+import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.dspace.app.rest.matcher.GroupMatcher.matchGroupWithName;
 import static org.dspace.app.rest.utils.RegexUtils.REGEX_UUID;
 import static org.hamcrest.Matchers.containsString;
@@ -375,6 +376,33 @@ public class AuthenticationRestControllerIT extends AbstractControllerIntegratio
                     "/repository/server/api/authn");
             assertShibAuthCookiePath("https://dspace.example.com/caf%C3%A9/server", "/server",
                     "/caf%C3%A9/server/api/authn");
+        } finally {
+            configurationService.setProperty("dspace.server.url", serverUrl);
+        }
+    }
+
+    @Test
+    public void testShibAuthCookiePathEncodesLiteralUnicode() throws Exception {
+        setAuthenticationMethodSequence(SHIB_ONLY);
+        String serverUrl = configurationService.getProperty("dspace.server.url");
+        try {
+            assertThatNoException().isThrownBy(() -> assertShibAuthCookiePath(
+                    "https://dspace.example.com/café/server", "/server", "/caf%C3%A9/server/api/authn"));
+            assertThatNoException().isThrownBy(() -> assertShibAuthCookiePath(
+                    "https://dspace.example.com/cafe\u0301/server", "/server", "/cafe%CC%81/server/api/authn"));
+        } finally {
+            configurationService.setProperty("dspace.server.url", serverUrl);
+        }
+    }
+
+    @Test
+    public void testShibAuthCookiePathResolvesDotSegments() throws Exception {
+        setAuthenticationMethodSequence(SHIB_ONLY);
+        String serverUrl = configurationService.getProperty("dspace.server.url");
+        try {
+            assertShibAuthCookiePath("https://dspace.example.com/proxy//server", "/server",
+                    "/proxy//server/api/authn");
+            assertShibAuthCookiePath("https://dspace.example.com/legacy/../server", "/server", "/server/api/authn");
         } finally {
             configurationService.setProperty("dspace.server.url", serverUrl);
         }
@@ -1241,7 +1269,7 @@ public class AuthenticationRestControllerIT extends AbstractControllerIntegratio
         //Simulate that a shibboleth authentication has happened
         String token = getClient().perform(post("/api/authn/login")
                     .with(ip("123.123.123.123"))
-                    .header("SHIB-MAIL", eperson.getEmail()))
+                    .requestAttr("SHIB-MAIL", eperson.getEmail()))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getHeader(AUTHORIZATION_HEADER).replace(AUTHORIZATION_TYPE, "");
 
@@ -1262,7 +1290,7 @@ public class AuthenticationRestControllerIT extends AbstractControllerIntegratio
         //Simulate that a new shibboleth authentication has happened from another IP
         token = getClient().perform(post("/api/authn/login")
                 .with(ip("234.234.234.234"))
-                .header("SHIB-MAIL", eperson.getEmail()))
+                .requestAttr("SHIB-MAIL", eperson.getEmail()))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getHeader(AUTHORIZATION_HEADER).replace(AUTHORIZATION_TYPE, "");
 

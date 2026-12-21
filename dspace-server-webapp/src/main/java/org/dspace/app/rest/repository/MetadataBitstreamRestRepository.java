@@ -9,8 +9,10 @@ package org.dspace.app.rest.repository;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.apache.commons.lang3.StringUtils;
@@ -23,6 +25,7 @@ import org.dspace.app.rest.exception.RESTAuthorizationException;
 import org.dspace.app.rest.exception.UnprocessableEntityException;
 import org.dspace.app.rest.model.MetadataBitstreamWrapperRest;
 import org.dspace.app.rest.model.wrapper.MetadataBitstreamWrapper;
+import org.dspace.app.rest.security.BitstreamMetadataReadPermissionEvaluatorPlugin;
 import org.dspace.authorize.AuthorizeException;
 import org.dspace.authorize.service.AuthorizeService;
 import org.dspace.content.Bitstream;
@@ -70,10 +73,14 @@ public class MetadataBitstreamRestRepository extends DSpaceRestRepository<Metada
     @Autowired
     AuthorizeService authorizeService;
 
+    @Autowired
+    private BitstreamMetadataReadPermissionEvaluatorPlugin metadataReadPermission;
+
     /**
-     * List the bitstreams of the item identified by the handle, with their preview content.
+     * List one page of the bitstreams of the item identified by the handle, with their preview content.
      * The caller needs READ on that item (401 for anonymous, 403 otherwise); the check runs before any preview
-     * content is generated or stored.
+     * content is generated or stored. Files whose metadata the caller cannot read are left out, by the same rule as in
+     * {@link BitstreamRestRepository#findOne}.
      */
     @SearchRestMethod(name = "byHandle")
     public Page<MetadataBitstreamWrapperRest> findByHandle(@Parameter(value = "handle", required = true) String handle,
@@ -112,64 +119,76 @@ public class MetadataBitstreamRestRepository extends DSpaceRestRepository<Metada
         }
         List<String> fileGrpTypes = (fileGrpType == null ? List.of() : Arrays.asList(fileGrpType.split(",")));
         List<Bundle> bundles = findEnabledBundles(fileGrpTypes, item);
+        if (!authorizeService.isAdmin(context, item)) {
+            // Files of older items can still have their own READ policies in these bundles
+            List<String> restricted = Arrays.asList(configurationService.getArrayProperty(
+                    "core.authorization.restricted-bundle", Constants.DEFAULT_RESTRICTED_BUNDLES));
+            bundles.removeIf(bundle -> restricted.contains(bundle.getName()));
+        }
+        List<Bitstream> bitstreams = new ArrayList<>();
         for (Bundle bundle : bundles) {
-            List<Bitstream> bitstreams = new ArrayList<>(bundle.getBitstreams());
-            String use = bundle.getName();
-            if (StringUtils.equals("THUMBNAIL", use)) {
-                Thumbnail thumbnail = itemService.getThumbnail(context, item, false);
-                if (Objects.nonNull(thumbnail)) {
-                    bitstreams.clear();
-                    bitstreams.add(thumbnail.getThumb());
+            Thumbnail thumbnail = StringUtils.equals("THUMBNAIL", bundle.getName())
+                    ? itemService.getThumbnail(context, item, false) : null;
+            List<Bitstream> candidates = Objects.nonNull(thumbnail) ? List.of(thumbnail.getThumb())
+                    : bundle.getBitstreams();
+            // READ on the item was checked above, so READ on the bundle is enough for all its files
+            boolean bundleReadable = authorizeService.authorizeActionBoolean(context, bundle, Constants.READ);
+            for (Bitstream bitstream : candidates) {
+                if (bundleReadable || metadataReadPermission.metadataReadPermissionOnBitstream(context, bitstream)) {
+                    bitstreams.add(bitstream);
                 }
             }
+        }
 
-            for (Bitstream bitstream : bitstreams) {
-                String url = previewContentService.composePreviewURL(context, item, bitstream, contextPath);
-                List<FileInfo> fileInfos = new ArrayList<>();
-                boolean canPreview = previewContentService.canPreview(context, bitstream, true);
-                String mimeType = bitstream.getFormat(context).getMIMEType();
-                // HTML content could be longer than the limit, so we do not store it in the DB.
-                // It has to be generated even if property is false.
-                if (StringUtils.equals(mimeType, TEXT_HTML_MIME_TYPE) || canPreview) {
-                    try {
-                        // Generate new content if we didn't find any
-                        if (!previewContentService.hasPreview(context, bitstream)) {
-                            boolean allowComposePreviewContent = configurationService.getBooleanProperty
-                                    ("create.file-preview.on-item-page-load", false);
-                            if (allowComposePreviewContent) {
-                                try {
-                                    fileInfos.addAll(previewContentService.getFilePreviewContent(context, bitstream));
-                                } catch (AuthorizeException e) {
-                                    log.warn("Cannot create preview content for bitstream: {} because: {}",
-                                            bitstream.getID(), e.getMessage());
-                                }
-                                // Do not store HTML content in the database because it could be longer than the limit
-                                // of the database column
-                                if (!fileInfos.isEmpty() &&
-                                    !StringUtils.equals(TEXT_HTML_MIME_TYPE,
-                                            bitstream.getFormat(context).getMIMEType())) {
-                                    for (FileInfo fi : fileInfos) {
-                                        previewContentService.createPreviewContent(context, bitstream, fi);
-                                    }
-                                    previewContentCreated = true;
-                                }
+        // An item can have hundreds of files, so only the files of the requested page get their preview
+        List<Bitstream> page = bitstreams.stream()
+                .skip(pageable.getOffset()).limit(pageable.getPageSize()).collect(Collectors.toList());
+        for (Bitstream bitstream : page) {
+            String url = previewContentService.composePreviewURL(context, item, bitstream, contextPath);
+            List<FileInfo> fileInfos = new ArrayList<>();
+            boolean canPreview = previewContentService.canPreview(context, bitstream, true);
+            String mimeType = bitstream.getFormat(context).getMIMEType();
+            // HTML content could be longer than the limit, so we do not store it in the DB.
+            // It has to be generated even if property is false.
+            if (StringUtils.equals(mimeType, TEXT_HTML_MIME_TYPE) || canPreview) {
+                try {
+                    // Generate new content if we didn't find any
+                    if (!previewContentService.hasPreview(context, bitstream)) {
+                        boolean allowComposePreviewContent = configurationService.getBooleanProperty
+                                ("create.file-preview.on-item-page-load", false);
+                        if (allowComposePreviewContent) {
+                            try {
+                                fileInfos.addAll(previewContentService.getFilePreviewContent(context, bitstream));
+                            } catch (AuthorizeException e) {
+                                log.warn("Cannot create preview content for bitstream: {} because: {}",
+                                        bitstream.getID(), e.getMessage());
                             }
-                        } else {
-                            List<PreviewContent> prContents = previewContentService.getPreview(context, bitstream);
-                            for (PreviewContent pc : prContents) {
-                                fileInfos.add(previewContentService.createFileInfo(pc));
+                            // Do not store HTML content in the database because it could be longer than the limit
+                            // of the database column
+                            if (!fileInfos.isEmpty() &&
+                                !StringUtils.equals(TEXT_HTML_MIME_TYPE,
+                                        bitstream.getFormat(context).getMIMEType())) {
+                                for (FileInfo fi : fileInfos) {
+                                    previewContentService.createPreviewContent(context, bitstream, fi);
+                                }
+                                previewContentCreated = true;
                             }
                         }
-                    } catch (Exception e) {
-                        log.error("Cannot create preview content for bitstream: {} because: {}",
-                                bitstream.getID(), e.getMessage());
+                    } else {
+                        List<PreviewContent> prContents = previewContentService.getPreview(context, bitstream);
+                        for (PreviewContent pc : prContents) {
+                            fileInfos.add(previewContentService.createFileInfo(pc));
+                        }
                     }
+                } catch (Exception e) {
+                    log.error("Cannot create preview content for bitstream: {} because: {}",
+                            bitstream.getID(), e.getMessage());
                 }
-                MetadataBitstreamWrapper bts = new MetadataBitstreamWrapper(bitstream, fileInfos,
-                        bitstream.getFormat(context).getMIMEType(),
-                        bitstream.getDescription(), url, canPreview);
-                rs.add(metadataBitstreamWrapperConverter.convert(bts, utils.obtainProjection()));
             }
+            MetadataBitstreamWrapper bts = new MetadataBitstreamWrapper(bitstream, fileInfos,
+                    bitstream.getFormat(context).getMIMEType(),
+                    bitstream.getDescription(), url, canPreview);
+            rs.add(metadataBitstreamWrapperConverter.convert(bts, utils.obtainProjection()));
         }
 
         // commit changes if any preview content was generated
@@ -177,21 +196,25 @@ public class MetadataBitstreamRestRepository extends DSpaceRestRepository<Metada
             context.commit();
         }
 
-        return new PageImpl<>(rs, pageable, rs.size());
+        return new PageImpl<>(rs, pageable, bitstreams.size());
     }
 
     /**
      * Check if the user is requested a specific bundle or all bundles.
+     * The bundles of an item have no order of their own, so they are sorted to keep the pages consistent.
      */
     protected List<Bundle> findEnabledBundles(List<String> fileGrpTypes, Item item) {
-        List<Bundle> bundles;
+        List<Bundle> itemBundles = new ArrayList<>(item.getBundles());
+        itemBundles.sort(Comparator.comparing(Bundle::getID));
         if (fileGrpTypes.size() == 0) {
-            bundles = item.getBundles();
-        } else {
-            bundles = new ArrayList<Bundle>();
-            for (String fileGrpType : fileGrpTypes) {
-                for (Bundle newBundle : item.getBundles(fileGrpType)) {
-                    bundles.add(newBundle);
+            return itemBundles;
+        }
+
+        List<Bundle> bundles = new ArrayList<>();
+        for (String fileGrpType : fileGrpTypes) {
+            for (Bundle bundle : itemBundles) {
+                if (fileGrpType.equals(bundle.getName())) {
+                    bundles.add(bundle);
                 }
             }
         }

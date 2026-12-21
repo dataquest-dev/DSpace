@@ -24,10 +24,27 @@ import org.dspace.handle.Handle;
 public interface HandleClarinDAO {
 
     /**
+     * Find all Handles whose url contains the given text
+     * @param context DSpace context object
+     * @param text text to look for, without the wildcards `%` and `_`
+     * @return List of Handles
+     */
+    List<Handle> findByUrlContaining(Context context, String text) throws SQLException;
+
+    /**
      * Find all Handles following the sorting options
      * @param context DSpace context object
      * @param sortingColumn sorting option in the specific format e.g. `handle:123456789/111`
      * @return List of Handles
      */
     List<Handle> findAll(Context context, String sortingColumn) throws SQLException;
+
+    /**
+     * Find the Handle whose handle string matches the given one ignoring case
+     * ({@code upper(handle) = upper(:handle)}, backed by the unique index {@code handle_handle_upper_idx}).
+     * @param context DSpace context object
+     * @param handle handle string in any case, e.g. `123456789/ABC-DEF`
+     * @return the Handle, or null if there is none
+     */
+    Handle findByHandleIgnoreCase(Context context, String handle) throws SQLException;
 }

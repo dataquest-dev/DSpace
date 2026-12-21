@@ -11,6 +11,10 @@ import static org.junit.Assert.assertEquals;
 
 import java.io.InputStream;
 import java.time.LocalDate;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 import com.lyncode.xoai.dataprovider.xml.xoai.Element;
 import com.lyncode.xoai.dataprovider.xml.xoai.Metadata;
@@ -36,9 +40,12 @@ import org.dspace.content.factory.ClarinServiceFactory;
 import org.dspace.content.service.clarin.ClarinLicenseResourceMappingService;
 import org.dspace.content.service.clarin.ClarinLicenseService;
 import org.dspace.core.Constants;
+import org.dspace.core.HibernateTestUtil;
 import org.dspace.eperson.Group;
 import org.dspace.eperson.factory.EPersonServiceFactory;
 import org.dspace.eperson.service.GroupService;
+import org.hibernate.stat.QueryStatistics;
+import org.hibernate.stat.Statistics;
 import org.junit.Before;
 import org.junit.Test;
 
@@ -181,6 +188,88 @@ public class ItemUtilsAnonymousAccessIT extends AbstractControllerIntegrationTes
         assertEquals(ItemUtils.ACCESS_OPEN, value);
     }
 
+    @Test
+    public void retrieveMetadataLooksUpPoliciesAndLicensesOncePerFile() throws Exception {
+        Item item = item();
+        long fileCount = 3;
+        for (int i = 0; i < fileCount; i++) {
+            file(item);
+        }
+
+        Statistics statistics = HibernateTestUtil.getHibernateSessionFactory(context).getStatistics();
+        boolean wasEnabled = statistics.isStatisticsEnabled();
+        try {
+            statistics.setStatisticsEnabled(true);
+            statistics.clear();
+            Metadata metadata = ItemUtils.retrieveMetadata(context, item);
+
+            Element others = ItemUtils.getElement(metadata.getElement(), "others");
+            String value = others.getField().stream()
+                .filter(f -> "anonymousAccess".equals(f.getName()))
+                .map(Element.Field::getValue)
+                .findFirst().orElse(null);
+            assertEquals(ItemUtils.ACCESS_OPEN, value);
+
+            // Hibernate identifies the policy criteria query by its generated SQL and the mapping query by HQL.
+            long policyLookups = Arrays.stream(statistics.getQueries())
+                .filter(query -> query.contains("resourcepolicy") && query.contains("dspace_object=?")
+                    && query.contains("action_id=?"))
+                .map(statistics::getQueryStatistics)
+                .mapToLong(ItemUtilsAnonymousAccessIT::lookupCount)
+                .sum();
+            long licenseLookups = lookupCount(statistics.getQueryStatistics(
+                "SELECT clrm FROM ClarinLicenseResourceMapping clrm WHERE clrm.bitstream.id = :bitstreamUUID"));
+            assertEquals("READ policy and license mapping lookups", List.of(fileCount, fileCount),
+                List.of(policyLookups, licenseLookups));
+        } finally {
+            statistics.setStatisticsEnabled(wasEnabled);
+        }
+    }
+
+    private static long lookupCount(QueryStatistics query) {
+        return query.getExecutionCount() + query.getCacheHitCount();
+    }
+
+    @Test
+    public void retrieveMetadataMarksWhetherAnonymousCanReadEachFile() throws Exception {
+        // the CCMM crosswalk leaves out files an anonymous visitor cannot see; a licence only gates
+        // the download, so a licence-gated file still counts as readable
+        Item item = item();
+        file(item, "open.txt");
+        embargo(file(item, "embargoed.txt"));
+        removeRead(file(item, "private.txt"));
+        license(file(item, "licensed.txt"), Confirmation.ASK_ALWAYS);
+        Bitstream viaGroup = file(item, "group.txt");
+        removeRead(viaGroup);
+        read(viaGroup, groupContainingAnonymous(), null);
+
+        Map<String, String> flags = anonymousReadByFileName(item);
+        assertEquals("true", flags.get("open.txt"));
+        assertEquals("false", flags.get("embargoed.txt"));
+        assertEquals("false", flags.get("private.txt"));
+        assertEquals("true", flags.get("licensed.txt"));
+        assertEquals("true", flags.get("group.txt"));
+    }
+
+    private Map<String, String> anonymousReadByFileName(Item item) throws Exception {
+        Metadata metadata = ItemUtils.retrieveMetadata(context, item);
+        Element bundles = ItemUtils.getElement(metadata.getElement(), "bundles");
+        Map<String, String> flags = new HashMap<>();
+        for (Element bundle : bundles.getElement()) {
+            for (Element bitstream : ItemUtils.getElement(bundle.getElement(), "bitstreams").getElement()) {
+                flags.put(fieldValue(bitstream, "name"), fieldValue(bitstream, "anonymousRead"));
+            }
+        }
+        return flags;
+    }
+
+    private static String fieldValue(Element element, String name) {
+        return element.getField().stream()
+            .filter(f -> name.equals(f.getName()))
+            .map(Element.Field::getValue)
+            .findFirst().orElse(null);
+    }
+
     private Item item() {
         context.turnOffAuthorisationSystem();
         Item item = ItemBuilder.createItem(context, collection).withTitle("Item").build();
@@ -189,9 +278,13 @@ public class ItemUtilsAnonymousAccessIT extends AbstractControllerIntegrationTes
     }
 
     private Bitstream file(Item item) throws Exception {
+        return file(item, "data.txt");
+    }
+
+    private Bitstream file(Item item, String name) throws Exception {
         context.turnOffAuthorisationSystem();
         try (InputStream is = IOUtils.toInputStream("data", "UTF-8")) {
-            Bitstream bitstream = BitstreamBuilder.createBitstream(context, item, is).withName("data.txt").build();
+            Bitstream bitstream = BitstreamBuilder.createBitstream(context, item, is).withName(name).build();
             context.restoreAuthSystemState();
             return bitstream;
         }

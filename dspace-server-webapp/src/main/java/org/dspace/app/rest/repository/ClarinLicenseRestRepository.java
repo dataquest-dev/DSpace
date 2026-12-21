@@ -18,9 +18,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.google.gson.Gson;
 import jakarta.servlet.http.HttpServletRequest;
 import org.apache.commons.lang3.StringUtils;
 import org.dspace.app.rest.Parameter;
@@ -30,16 +30,10 @@ import org.dspace.app.rest.exception.PaginationException;
 import org.dspace.app.rest.exception.UnprocessableEntityException;
 import org.dspace.app.rest.model.ClarinLicenseLabelRest;
 import org.dspace.app.rest.model.ClarinLicenseRest;
-import org.dspace.app.rest.model.patch.Operation;
-import org.dspace.app.rest.model.patch.Patch;
 import org.dspace.authorize.AuthorizeException;
-import org.dspace.content.Item;
-import org.dspace.content.WorkspaceItem;
 import org.dspace.content.clarin.ClarinLicense;
 import org.dspace.content.clarin.ClarinLicenseLabel;
 import org.dspace.content.clarin.ClarinUserRegistration;
-import org.dspace.content.service.ItemService;
-import org.dspace.content.service.WorkspaceItemService;
 import org.dspace.content.service.clarin.ClarinLicenseService;
 import org.dspace.content.service.clarin.ClarinUserRegistrationService;
 import org.dspace.core.Context;
@@ -67,13 +61,10 @@ public class ClarinLicenseRestRepository extends DSpaceRestRepository<ClarinLice
     @Autowired
     ClarinLicenseService clarinLicenseService;
     @Autowired
+    ObjectMapper objectMapper;
+
+    @Autowired
     ClarinUserRegistrationService userRegistrationService;
-
-    @Autowired
-    WorkspaceItemService wis;
-
-    @Autowired
-    ItemService itemService;
 
     @Override
     @PreAuthorize("permitAll()")
@@ -196,23 +187,16 @@ public class ClarinLicenseRestRepository extends DSpaceRestRepository<ClarinLice
     }
 
     @Override
-    public void patch(Context context, HttpServletRequest request, String apiCategory, String model, Integer id,
-                                   Patch patch) throws SQLException, AuthorizeException {
-        // load
-        List<Operation> operations = patch.getOperations();
-        WorkspaceItem source = wis.find(context, id);
-        Item item = source.getItem();
-        itemService.setMetadataSingleValue(context, item, "dc", "rights","license", null, "license");
-        itemService.update(context, item);
-        wis.update(context, source);
-    }
-
-    @Override
     @PreAuthorize("hasAuthority('ADMIN')")
     protected ClarinLicenseRest put(Context context, HttpServletRequest request, String apiCategory, String model,
                                     Integer id, JsonNode jsonNode) throws SQLException, AuthorizeException {
 
-        ClarinLicenseRest clarinLicenseRest = new Gson().fromJson(jsonNode.toString(), ClarinLicenseRest.class);
+        ClarinLicenseRest clarinLicenseRest;
+        try {
+            clarinLicenseRest = objectMapper.treeToValue(jsonNode, ClarinLicenseRest.class);
+        } catch (JsonProcessingException e) {
+            throw new DSpaceBadRequestException("error parsing request body", e);
+        }
 
         if (Objects.isNull(clarinLicenseRest)) {
             throw new RuntimeException("Cannot parse ClarinLicenseRest object from request.");

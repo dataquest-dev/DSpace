@@ -12,6 +12,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Objects;
 
+import jakarta.persistence.Query;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Root;
@@ -43,6 +44,17 @@ public class HandleClarinDAOImpl extends AbstractHibernateDAO<Handle> implements
      * log4j category
      */
     private static final Logger log = org.apache.logging.log4j.LogManager.getLogger(HandleClarinDAOImpl.class);
+
+    @Override
+    public List<Handle> findByUrlContaining(Context context, String text) throws SQLException {
+        CriteriaBuilder criteriaBuilder = getCriteriaBuilder(context);
+        CriteriaQuery<Handle> criteriaQuery = getCriteriaQuery(criteriaBuilder, Handle.class);
+        Root<Handle> handleRoot = criteriaQuery.from(Handle.class);
+        criteriaQuery.select(handleRoot);
+        criteriaQuery.where(criteriaBuilder.like(handleRoot.get(Handle_.url), "%" + text + "%"));
+        criteriaQuery.orderBy(criteriaBuilder.asc(handleRoot.get(Handle_.id)));
+        return list(context, criteriaQuery, false, Handle.class, -1, -1);
+    }
 
     @Override
     public List<Handle> findAll(Context context, String sortingColumnDef)
@@ -98,5 +110,15 @@ public class HandleClarinDAOImpl extends AbstractHibernateDAO<Handle> implements
         orderList.add(criteriaBuilder.desc(handleRoot.get(Handle_.handle)));
 
         return list(context, criteriaQuery, false, Handle.class, -1, -1);
+    }
+
+    @Override
+    public Handle findByHandleIgnoreCase(Context context, String handle) throws SQLException {
+        // Must stay `upper(h.handle)` to match the expression index `handle_handle_upper_idx`
+        Query query = createQuery(context,
+                "SELECT h FROM Handle h LEFT JOIN FETCH h.dso WHERE upper(h.handle) = upper(:handle)");
+        query.setParameter("handle", handle);
+        query.setHint("org.hibernate.cacheable", Boolean.TRUE);
+        return singleResult(query);
     }
 }

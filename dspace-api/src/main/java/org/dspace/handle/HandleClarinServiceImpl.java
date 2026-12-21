@@ -15,7 +15,6 @@ import java.util.Date;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.time.DateFormatUtils;
@@ -107,6 +106,19 @@ public class HandleClarinServiceImpl implements HandleClarinService {
     @Override
     public Handle findByHandle(Context context, String handle) throws SQLException {
         return handleDAO.findByHandle(context, handle);
+    }
+
+    @Override
+    public String findStoredHandle(Context context, String handle) throws SQLException {
+        if (Objects.isNull(handle)) {
+            return null;
+        }
+        Handle found = handleClarinDAO.findByHandleIgnoreCase(context, stripPartIdentifier(handle));
+        if (Objects.isNull(found)) {
+            return null;
+        }
+        int pos = handle.indexOf(PART_IDENTIFIER_DELIMITER);
+        return pos >= 0 ? found.getHandle() + handle.substring(pos) : found.getHandle();
     }
 
     @Override
@@ -424,12 +436,7 @@ public class HandleClarinServiceImpl implements HandleClarinService {
     @Override
     public List<Handle> findAllExternalHandles(Context context) throws SQLException {
         // fetch all handles which contains `@magicLindat` string from the DB
-        return handleDAO.findAll(context, Handle.class)
-                .stream()
-                .filter(handle -> Objects.nonNull(handle))
-                .filter(handle -> Objects.nonNull(handle.getUrl()))
-                .filter(handle -> handle.getUrl().contains(MAGIC_BEAN))
-                .collect(Collectors.toList());
+        return handleClarinDAO.findByUrlContaining(context, MAGIC_BEAN);
     }
 
     @Override

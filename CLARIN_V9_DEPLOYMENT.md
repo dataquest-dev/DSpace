@@ -40,7 +40,8 @@ INSTANCE_DIR=/opt/dspace-envs/5
 DSPACE_FE_PORT=4005
 DSPACE_DOCKER_REST_PORT=8085
 # Bind host ports to this interface. 127.0.0.1 when nginx is on the same machine;
-# set the reachable IP when the proxy is on another host.
+# set the reachable IP when the proxy is on another host, and add the IPv4 address of that proxy
+# to proxies__P__trusted__P__ipranges below. Without it DSpace ignores its X-Forwarded-* headers and login fails.
 HOST_IP=127.0.0.1
 # Docker network 172.25.0.0/16. Unique per instance.
 DSPACE_SUBNET=172.25
@@ -211,6 +212,8 @@ The v7 wiki block does not work here. It uses `listen 80`, sets no `Host` header
 server-side rendering), has no upload limit and does not forward the scheme. Use a full block:
 
 ```nginx
+limit_req_zone $binary_remote_addr zone=registrations:1m rate=5r/m;
+
 server {
     listen 443 ssl;
     server_name repo.example.org;
@@ -239,6 +242,17 @@ server {
         proxy_pass http://127.0.0.1:8085;
     }
 
+    # Registration and password reset send an e-mail for each request.
+    location = /server/api/eperson/registrations {
+        limit_req zone=registrations burst=5 nodelay;
+        limit_req_status 429;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_pass http://127.0.0.1:8085;
+    }
+
     # CMDI metadata for machines (see v7 wiki for the detail)
     if ($arg_format ~* "cmdi") {
         rewrite ^/handle/(.*)$ /server/cmdi/oai-metadata?metadataPrefix=cmdi&handle=$1? last;
@@ -253,10 +267,10 @@ Replace `4005` / `8085` with this instance's `DSPACE_FE_PORT` / `DSPACE_DOCKER_R
 `X-Forwarded-Proto` the backend thinks it is on http behind your TLS, which breaks the secure CSRF
 cookie and, with a namespace, CORS.
 
-Check SSR is on (must print `0`):
+Check SSR is on (must print `SSR on`):
 
 ```sh
-curl -s https://repo.example.org/ | grep -c '<ds-app></ds-app>'
+code=$(curl -sS -o /tmp/ssr.html -w '%{http_code}' https://repo.example.org/) && [ "$code" = 200 ] && grep -q 'ng-server-context="ssr"' /tmp/ssr.html && echo 'SSR on'
 ```
 
 ## 4. Cron
@@ -278,10 +292,16 @@ RUN="docker exec dspace5 /dspace/bin/dspace"
 
 ## 5. Data from a v7 instance
 
-The v7 dump lists CLARIN 7.6 migrations that v9 does not have. Flyway refuses to migrate until
-`database repair` marks them as deleted. These steps follow the dev-6 import job
-(`.github/workflows/deploy.yml` in `dspace-angular`, `dtq-dev-9-base`). Run them from the
-`dspace-angular` folder with `DC` set as in step 2.
+The v7 dump lists some migrations under the versions of CLARIN-DSpace 7.6. DSpace renames them when the
+migration starts, so do not run `database repair`. Run these steps from the `dspace-angular` folder with
+`DC` set as in step 2.
+
+Two handles must not differ only in case, a migration adds a unique index for that. Run this on the v7 database
+first. If it returns rows, remove one handle of each pair, otherwise the migration stops:
+
+```sql
+SELECT upper(handle), count(*) FROM handle GROUP BY 1 HAVING count(*) > 1;
+```
 
 On the v7 instance, make the dump:
 
@@ -292,14 +312,17 @@ docker exec dspacedb<N> pg_dump -U dspace dspace > dump.sql
 On the v9 host:
 
 ```sh
+(
+set -e
 $DC stop dspace
 docker cp dump.sql dspacedb5:/tmp/dump.sql
-docker exec dspacedb5 bash -c "dropdb -U dspace dspace && createdb -U dspace --owner=dspace --encoding=UNICODE dspace && psql -U dspace -d dspace -f /tmp/dump.sql"
-$DC run --rm --no-deps --entrypoint /bin/bash dspace -c "/dspace/bin/dspace database repair && /dspace/bin/dspace database migrate ignored"
-$DC start dspace
+docker exec dspacedb5 bash -c "dropdb -U dspace dspace && createdb -U dspace --owner=dspace --encoding=UNICODE dspace && psql -v ON_ERROR_STOP=1 -U dspace -d dspace -f /tmp/dump.sql"
+$DC run --rm --no-deps --entrypoint /bin/bash dspace -c "/dspace/bin/dspace database migrate ignored"
 docker cp /path/to/assetstore dspace5:/dspace/
+$DC start dspace
 docker exec dspace5 /dspace/bin/dspace index-discovery -b
 docker exec dspace5 /dspace/bin/dspace oai import -c
+)
 ```
 
 The source folder must be called `assetstore`. No `chown` is needed, the v9 image runs as root.
@@ -332,7 +355,7 @@ in `local.cfg`:
       - '-c'
       - |
         while (!</dev/tcp/dspacedb/5432) > /dev/null 2>&1; do sleep 1; done;
-        /dspace/bin/dspace database migrate
+        /dspace/bin/dspace database migrate ignored || exit 1
         /dspace/bin/start-handle-server
         java -jar /dspace/webapps/server-boot.jar
     ports: !override
@@ -342,9 +365,11 @@ in `local.cfg`:
       - published: 2641
         target: 2641
         protocol: tcp
+        host_ip: ${HANDLE_IP:?set HANDLE_IP}
       - published: 2641
         target: 2641
         protocol: udp
+        host_ip: ${HANDLE_IP:?set HANDLE_IP}
     volumes:
       - ${INSTANCE_DIR}/local.cfg:/dspace/config/local.cfg
       - dspace_logs:/dspace/log
@@ -353,6 +378,10 @@ in `local.cfg`:
 
 Add `handle_server:` to the `volumes:` block. When migrating a v7 instance, copy its `handle-server`
 folder (keys and config) into this volume, otherwise every existing hdl.handle.net link dies.
+
+Set `HANDLE_IP` in `.env` to the host IP that the registered Handle endpoint reaches (behind NAT,
+the host address the public IP forwards to). A second instance with its own Handle server on the
+same host needs its own IP because the registered endpoint uses port 2641.
 
 ## Namespace (serve under a subpath)
 
@@ -383,6 +412,17 @@ rest.cors.allowed-origins = https://repo.example.org
 
 Nginx then proxies `/repository/` and `/repository/server/`, and the health-check URL becomes
 `http://127.0.0.1:8085/repository/server/api`.
+
+The two CMDI rewrites from step 3 become:
+
+```nginx
+if ($arg_format ~* "cmdi") {
+    rewrite ^/repository/handle/(.*)$ /repository/server/cmdi/oai-metadata?metadataPrefix=cmdi&handle=$1? last;
+}
+if ($http_accept = "application/x-cmdi+xml") {
+    rewrite ^/repository/handle/(.*)$ /repository/server/cmdi/oai-metadata?metadataPrefix=cmdi&handle=$1? last;
+}
+```
 
 ## What changed against v7
 

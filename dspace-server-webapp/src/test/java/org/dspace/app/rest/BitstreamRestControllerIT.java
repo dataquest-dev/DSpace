@@ -383,9 +383,26 @@ public class BitstreamRestControllerIT extends AbstractControllerIntegrationTest
                    .andExpect(header().string("Content-Range", "bytes 1-3/10"))
                    .andExpect(content().bytes("123".getBytes()));
 
+        //A matching ETag makes the date irrelevant, even one from before the file changed (RFC 9110 13.1.4)
+        getClient().perform(get(url).header("If-Match", etag)
+                                    .header("If-Unmodified-Since", "Tue, 15 Nov 1994 12:45:26 GMT"))
+                   .andExpect(status().isOk())
+                   .andExpect(content().bytes(bitstreamContent.getBytes()));
+
         //Another ETag means the file is not the one the client wanted, which is 412 and not 416
         getClient().perform(get(url).header("If-Match", "\"" + UNKNOWN_CHECKSUM + "\""))
                    .andExpect(status().isPreconditionFailed());
+    }
+
+    @Test
+    public void retrieveBitstreamWithIfUnmodifiedSince() throws Exception {
+        createPublicBitstream("0123456789");
+        String url = "/api/core/bitstreams/" + bitstream.getID() + "/content";
+
+        //The file changed after the date the client is willing to accept
+        getClient().perform(get(url).header("If-Unmodified-Since", "Tue, 15 Nov 1994 12:45:26 GMT"))
+                   .andExpect(status().isPreconditionFailed())
+                   .andExpect(header().doesNotExist("Content-Length"));
     }
 
     @Test
@@ -397,6 +414,19 @@ public class BitstreamRestControllerIT extends AbstractControllerIntegrationTest
         getClient().perform(get(url).header("If-Modified-Since", "garbage"))
                    .andExpect(status().isOk())
                    .andExpect(content().bytes("0123456789".getBytes()));
+    }
+
+    @Test
+    public void retrieveBitstreamNotModifiedKeepsTheCachingHeaders() throws Exception {
+        createPublicBitstream("0123456789");
+        String url = "/api/core/bitstreams/" + bitstream.getID() + "/content";
+
+        //A 304 repeats what the client would have got with the file (RFC 9110 15.4.5)
+        getClient().perform(get(url).header("If-None-Match", "\"" + bitstream.getChecksum() + "\""))
+                   .andExpect(status().isNotModified())
+                   .andExpect(header().string("ETag", "\"" + bitstream.getChecksum() + "\""))
+                   .andExpect(header().string("Cache-Control", "private,no-cache"))
+                   .andExpect(header().exists("Last-Modified"));
     }
 
     @Test
