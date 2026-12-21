@@ -301,6 +301,8 @@ public class BitstreamRestController {
             }
 
             httpHeaders.setLocation(URI.create(presignedUrl));
+            // The redirect has no body. With the length of the file here the client waits for one.
+            httpHeaders.remove(HttpHeaders.CONTENT_LENGTH);
             return ResponseEntity.status(HttpStatus.FOUND).headers(httpHeaders).build();
         } catch (Exception e) {
             throw new IllegalStateException(

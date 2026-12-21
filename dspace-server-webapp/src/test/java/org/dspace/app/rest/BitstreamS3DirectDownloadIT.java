@@ -122,7 +122,8 @@ public class BitstreamS3DirectDownloadIT extends AbstractControllerIntegrationTe
 
         getClient().perform(get("/api/core/bitstreams/" + bitstream.getID() + "/content"))
                 .andExpect(status().isFound())
-                .andExpect(header().string(HttpHeaders.LOCATION, PRESIGNED_URL));
+                .andExpect(header().string(HttpHeaders.LOCATION, PRESIGNED_URL))
+                .andExpect(header().doesNotExist(HttpHeaders.CONTENT_LENGTH));
 
         verify(s3DirectDownloadService)
                 .generatePresignedUrl(eq(BUCKET), anyString(), eq(EXPIRATION_SECONDS), eq(FILE_NAME),
@@ -202,7 +203,7 @@ public class BitstreamS3DirectDownloadIT extends AbstractControllerIntegrationTe
     @Test
     public void redirectsToPresignedUrlByHandle() throws Exception {
         when(s3DirectDownloadService.generatePresignedUrl(anyString(), anyString(), anyInt(), anyString(),
-                nullable(String.class)))
+                nullable(String.class), nullable(String.class)))
                 .thenReturn(PRESIGNED_URL);
         originalBundleBitstream();
         String[] handleParts = item.getHandle().split("/");
@@ -210,11 +211,12 @@ public class BitstreamS3DirectDownloadIT extends AbstractControllerIntegrationTe
         getClient().perform(get("/api/core/bitstreams/handle/" + handleParts[0] + "/" + handleParts[1]
                         + "/" + FILE_NAME))
                 .andExpect(status().isFound())
-                .andExpect(header().string(HttpHeaders.LOCATION, PRESIGNED_URL));
+                .andExpect(header().string(HttpHeaders.LOCATION, PRESIGNED_URL))
+                .andExpect(header().doesNotExist(HttpHeaders.CONTENT_LENGTH));
 
         verify(s3DirectDownloadService)
                 .generatePresignedUrl(eq(BUCKET), anyString(), eq(EXPIRATION_SECONDS), eq(FILE_NAME),
-                        eq(ATTACHMENT_DISPOSITION));
+                        eq(ATTACHMENT_DISPOSITION), eq("text/plain"));
     }
 
     @Test

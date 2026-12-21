@@ -205,16 +205,17 @@ public class BitstreamByHandleRestController {
             response.setContentType(mimeType);
             response.setHeader(HttpHeaders.CONTENT_DISPOSITION,
                     buildContentDisposition(name));
-            long size = bitstream.getSizeBytes();
-            if (size > 0) {
-                response.setHeader(HttpHeaders.CONTENT_LENGTH, String.valueOf(size));
-            }
 
             // findBitstreamByName searches ORIGINAL bundles only, so every hit here is safe to redirect.
             if (s3DirectDownloadEnabled()) {
                 context.complete();
-                redirectToS3DownloadUrl(name, bitstream.getInternalId(), response);
+                redirectToS3DownloadUrl(name, bitstream.getInternalId(), mimeType, response);
                 return;
+            }
+
+            long size = bitstream.getSizeBytes();
+            if (size > 0) {
+                response.setHeader(HttpHeaders.CONTENT_LENGTH, String.valueOf(size));
             }
 
             if (RequestMethod.HEAD.name().equals(request.getMethod())) {
@@ -258,7 +259,7 @@ public class BitstreamByHandleRestController {
     }
 
     /** Send a 302 to a presigned S3 URL instead of streaming the file through this backend. */
-    private void redirectToS3DownloadUrl(String bitName, String bitInternalId,
+    private void redirectToS3DownloadUrl(String bitName, String bitInternalId, String mimeType,
                                          HttpServletResponse response) throws IOException {
         try {
             String bucket = configurationService.getProperty("assetstore.s3.bucketName", "");
@@ -274,7 +275,7 @@ public class BitstreamByHandleRestController {
             int expirationTime = configurationService.getIntProperty("s3.download.direct.expiration", 3600);
             String presignedUrl = s3DirectDownloadService
                     .generatePresignedUrl(bucket, bitstreamPath, expirationTime, bitName,
-                            buildContentDisposition(bitName));
+                            buildContentDisposition(bitName), mimeType);
 
             if (StringUtils.isBlank(presignedUrl)) {
                 throw new IllegalStateException("Failed to generate presigned URL for bitstream: " + bitInternalId);
