@@ -139,9 +139,10 @@ public class ClarinBitstreamAccessTokenSecurityBean {
             throw new AuthorizeException("The access token belongs to another item than bitstream "
                     + bitstream.getID());
         }
-        boolean inOriginalBundle = bitstream.getBundles().stream()
-                .anyMatch(bundle -> Constants.CONTENT_BUNDLE_NAME.equals(bundle.getName()));
-        if (requestItem.isAllfiles() && !inOriginalBundle) {
+        boolean inOriginalBundleOfTheItem = bitstream.getBundles().stream()
+                .anyMatch(bundle -> Constants.CONTENT_BUNDLE_NAME.equals(bundle.getName())
+                        && bundle.getItems().contains(requestItem.getItem()));
+        if (requestItem.isAllfiles() && !inOriginalBundleOfTheItem) {
             throw new AuthorizeException("The access token for all files does not open bitstream "
                     + bitstream.getID());
         }
