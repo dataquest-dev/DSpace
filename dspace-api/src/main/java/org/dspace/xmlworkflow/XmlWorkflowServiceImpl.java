@@ -287,7 +287,13 @@ public class XmlWorkflowServiceImpl implements XmlWorkflowService {
                     anySent = true;
                 } catch (MessagingException e) {
                     if (!isRefusedAddress(e, email)) {
-                        throw e;
+                        if (!anySent) {
+                            throw e;
+                        }
+                        log.warn(LogHelper.getHeader(c, "alert_users_on_task_activation",
+                                "the mail server failed, the other mails are not sent, workflow_item_id="
+                                        + wfi.getID()));
+                        break;
                     }
                     lastException = e;
                     log.warn(LogHelper.getHeader(c, "alert_users_on_task_activation",

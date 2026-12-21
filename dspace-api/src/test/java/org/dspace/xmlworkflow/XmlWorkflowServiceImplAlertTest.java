@@ -13,6 +13,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -95,6 +96,22 @@ public class XmlWorkflowServiceImplAlertTest {
         assertThrows(SendFailedException.class, () -> service.alertUsersOnTaskActivation(context, wfi,
                 "submit_task", List.of(ePerson("test1@example.org"), ePerson("admin@example.com")), "title"));
         verify(mail).send();
+    }
+
+    @Test
+    public void failingMailServerAfterASentMailIsNotReported() throws Exception {
+        Email accepted = mock(Email.class);
+        Email failed = mock(Email.class);
+        Email notTried = mock(Email.class);
+        doThrow(new MessagingException("Could not connect to SMTP host")).when(failed).send();
+        emailStatic.when(() -> Email.getEmail(TEMPLATE_FILE)).thenReturn(accepted, failed, notTried);
+
+        service.alertUsersOnTaskActivation(context, wfi, "submit_task", List.of(ePerson("admin@example.com"),
+                ePerson("test1@example.org"), ePerson("test2@example.org")), "title");
+
+        verify(accepted).send();
+        verify(failed).send();
+        verify(notTried, never()).send();
     }
 
     @Test
