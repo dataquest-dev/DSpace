@@ -37,11 +37,13 @@ import org.dspace.app.rest.submit.SubmissionService;
 import org.dspace.app.rest.submit.factory.PatchOperationFactory;
 import org.dspace.app.rest.submit.factory.impl.PatchOperation;
 import org.dspace.app.rest.utils.ContextUtil;
+import org.dspace.app.util.ACL;
 import org.dspace.app.util.DCInput;
 import org.dspace.app.util.DCInputSet;
 import org.dspace.app.util.DCInputsReader;
 import org.dspace.app.util.DCInputsReaderException;
 import org.dspace.app.util.SubmissionStepConfig;
+import org.dspace.authorize.AuthorizeException;
 import org.dspace.content.InProgressSubmission;
 import org.dspace.content.Item;
 import org.dspace.content.MetadataValue;
@@ -208,7 +210,7 @@ public class DescribeStep extends AbstractProcessingStep {
             // manage delete all step fields
             String[] path = op.getPath().substring(1).split("/", 3);
             String configId = path[1];
-            List<String> fieldsName = getInputFieldsName(inputConfig, configId);
+            List<String> fieldsName = getInputFieldsName(context, inputConfig, configId);
             for (String fieldName : fieldsName) {
                 String fieldPath = op.getPath() + "/" + fieldName;
                 Operation fieldRemoveOp = new RemoveOperation(fieldPath);
@@ -221,6 +223,9 @@ public class DescribeStep extends AbstractProcessingStep {
                         .instanceOf(DESCRIBE_STEP_METADATA_OPERATION_ENTRY, op.getOp());
             String[] split = patchOperation.getAbsolutePath(op.getPath()).split("/");
             if (inputConfig.isFieldPresent(split[0])) {
+                if (!inputConfig.isFieldWriteAllowed(context, split[0])) {
+                    throw new AuthorizeException("The form does not allow the current user to change " + split[0]);
+                }
                 patchOperation.perform(context, currentRequest, source, op);
                 String mappedToIfNotDefault = this.getMappedToIfNotDefault(split[0], inputConfig);
                 if (StringUtils.isBlank(mappedToIfNotDefault)) {
@@ -244,10 +249,15 @@ public class DescribeStep extends AbstractProcessingStep {
         }
     }
 
-    private List<String> getInputFieldsName(DCInputSet inputConfig, String configId) throws DCInputsReaderException {
+    private List<String> getInputFieldsName(Context context, DCInputSet inputConfig, String configId)
+            throws DCInputsReaderException {
         List<String> fieldsName = new ArrayList<String>();
         for (DCInput[] row : inputConfig.getFields()) {
             for (DCInput input : row) {
+                // A field the user may not change stays, as if it was not in the form
+                if (!input.isAllowedAction(context, ACL.ACTION_WRITE)) {
+                    continue;
+                }
                 if (input.isQualdropValue()) {
                     for (Object qualifier : input.getPairs()) {
                         fieldsName.add(input.getFieldName() + "." + (String) qualifier);
@@ -258,7 +268,7 @@ public class DescribeStep extends AbstractProcessingStep {
                         Utils.standardize(input.getSchema(), input.getElement(), input.getQualifier(), "-"));
                     DCInputSet inputConfigChild = inputReader.getInputsByFormName(configId + "-" + Utils
                         .standardize(input.getSchema(), input.getElement(), input.getQualifier(), "-"));
-                    fieldsName.addAll(getInputFieldsName(inputConfigChild, configId));
+                    fieldsName.addAll(getInputFieldsName(context, inputConfigChild, configId));
                 } else {
                     fieldsName.add(input.getFieldName());
                 }
