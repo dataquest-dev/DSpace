@@ -189,7 +189,7 @@ public class OAIpmhIT extends AbstractControllerIntegrationTest {
                        // A description template keyed on a property that no .cfg defines is copied
                        // through verbatim by Utils.interpolateConfigsInString(), with no log line,
                        // so the raw ${...} reaches every harvester. Nothing may leak that way.
-                       .andExpect(content().string(not(containsString("${description."))))
+                       .andExpect(content().string(not(containsString("${"))))
             ;
         }
     }
