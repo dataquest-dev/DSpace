@@ -195,6 +195,21 @@ public class OAIpmhIT extends AbstractControllerIntegrationTest {
     }
 
     @Test
+    public void requestForIdentifyShouldDescribeTheOlacArchive() throws Exception {
+        String olac = "OAI-PMH/Identify/description/olac-archive/";
+
+        getClient().perform(get(DEFAULT_CONTEXT).param("verb", "Identify"))
+                   .andExpect(status().isOk())
+                   .andExpect(xpath(olac + "institution")
+                                  .string(configurationService.getProperty("description.institution")))
+                   // A value with commas is a list in the configuration, all its parts must be there
+                   .andExpect(xpath(olac + "location")
+                                  .string(String.join(",",
+                                      configurationService.getArrayProperty("description.location"))))
+        ;
+    }
+
+    @Test
     public void harvesterThatAlsoAcceptsHtmlShouldGetXml() throws Exception {
         // The Accept header Java sends when the harvester sets none
         getClient().perform(get(DEFAULT_CONTEXT).param("verb", "Identify")
