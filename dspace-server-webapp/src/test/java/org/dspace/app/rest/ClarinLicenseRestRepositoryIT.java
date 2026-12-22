@@ -496,16 +496,17 @@ public class ClarinLicenseRestRepositoryIT extends AbstractControllerIntegration
     @Test
     public void deleteUsedClarinLicense() throws Exception {
         context.turnOffAuthorisationSystem();
-        // the file gets the license from the metadata of its item
-        Bitstream bitstream = BitstreamBuilder.createBitstream(context, publicItem1, toInputStream("test", UTF_8))
+        // no item names the license, only the file uses it
+        Bitstream bitstream = BitstreamBuilder.createBitstream(context, publicItem3, toInputStream("test", UTF_8))
                 .build();
+        clarinLicenseResourceMappingService.attachLicense(context, secondCLicense, bitstream);
         context.restoreAuthSystemState();
 
         String authTokenAdmin = getAuthToken(admin.getEmail(), password);
-        getClient(authTokenAdmin).perform(delete(BASE_URI + "/" + firstCLicense.getID()))
+        getClient(authTokenAdmin).perform(delete(BASE_URI + "/" + secondCLicense.getID()))
                 .andExpect(status().isBadRequest());
 
-        getClient(authTokenAdmin).perform(get(BASE_URI + "/" + firstCLicense.getID()))
+        getClient(authTokenAdmin).perform(get(BASE_URI + "/" + secondCLicense.getID()))
                 .andExpect(status().isOk());
         Assert.assertEquals(1, clarinLicenseResourceMappingService
                 .findByBitstreamUUID(context, bitstream.getID()).size());

@@ -962,18 +962,17 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
     }
 
     /**
-     * Refuse an item with a license label when the repository has no license of its name, so its files
+     * Refuse an item with a license label when its metadata name no license of the repository, so its files
      * are not imported without a license.
      */
     protected void checkLicenseExists(Context c, Item item, String itemname) throws SQLException {
-        if (CollectionUtils.isEmpty(itemService.getMetadata(item, "dc", "rights", "label", Item.ANY))) {
+        if (CollectionUtils.isEmpty(itemService.getMetadata(item, "dc", "rights", "label", Item.ANY))
+                || Objects.nonNull(clarinLicenseService.findByItem(c, item))) {
             return;
         }
         String licenseName = itemService.getMetadataFirstValue(item, "dc", "rights", null, Item.ANY);
-        if (Objects.isNull(licenseName) || Objects.isNull(clarinLicenseService.findByName(c, licenseName))) {
-            throw new IllegalArgumentException("Item " + itemname + " has a license label, but no license is named "
-                    + licenseName);
-        }
+        throw new IllegalArgumentException("Item " + itemname + " has a license label, but "
+                + (Objects.isNull(licenseName) ? "no dc.rights" : "no license is named " + licenseName));
     }
 
     // Load all metadata schemas into the item.
