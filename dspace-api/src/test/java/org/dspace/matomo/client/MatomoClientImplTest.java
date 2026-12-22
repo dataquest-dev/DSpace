@@ -188,6 +188,9 @@ public class MatomoClientImplTest extends AbstractUnitTest {
             matomoClient.sendDetails(new MatomoRequestDetails().addParameter("a", "b"));
         } catch (MatomoClientException e) {
             // A failed request also throws, testFailSingleRequest checks that
+            if (status < 300) {
+                throw e;
+            }
         } finally {
             logger.removeAppender(appender);
         }
