@@ -53,6 +53,8 @@ public class SolrAuthority implements ChoiceAuthority {
 
     private static final Logger log = LogManager.getLogger(SolrAuthority.class);
 
+    private static final String DISABLE_AUTOASSIGN_PROPERTY = "orcid.authority.disable-autoassign";
+
     protected final AuthorityValueService authorityValueService
             = AuthorityServiceFactory.getInstance().getAuthorityValueService();
 
@@ -209,8 +211,16 @@ public class SolrAuthority implements ChoiceAuthority {
         return getMatches(text, start, limit, locale, true);
     }
 
+    /**
+     * Returns nothing when {@code orcid.authority.disable-autoassign} is set. That covers batch ingest
+     * and the REST lookup with {@code exact=true}, which resolves a stored value to an entry.
+     */
     @Override
     public Choices getBestMatch(String text, String locale) {
+        if (configurationService.getBooleanProperty(DISABLE_AUTOASSIGN_PROPERTY, false)) {
+            // An exact name match is not a person: ORCID answers with the first of many namesakes.
+            return new Choices(false);
+        }
         Choices matches = getMatches(text, 0, 1, locale, false);
         if (matches.values.length != 0 && !matches.values[0].value.equalsIgnoreCase(text)) {
             matches = new Choices(false);

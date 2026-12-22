@@ -482,6 +482,30 @@ public class VocabularyRestRepositoryIT extends AbstractControllerIntegrationTes
     }
 
     @Test
+    public void solrAuthorityExactMatchByNameTest() throws Exception {
+        String token = getAuthToken(eperson.getEmail(), password);
+        getClient(token).perform(get("/api/submission/vocabularies/SolrAuthorAuthority/entries")
+                .param("filter", "Bollini, Andrea")
+                .param("exact", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$._embedded.entries[0].authority",
+                            Matchers.is(AuthorityValueServiceImpl.GENERATE + "orcid"
+                                    + AuthorityValueServiceImpl.SPLIT + "0000-0002-9029-1854")));
+    }
+
+    @Test
+    public void solrAuthorityExactMatchByNameDisabledTest() throws Exception {
+        configurationService.setProperty("orcid.authority.disable-autoassign", true);
+
+        String token = getAuthToken(eperson.getEmail(), password);
+        getClient(token).perform(get("/api/submission/vocabularies/SolrAuthorAuthority/entries")
+                .param("filter", "Bollini, Andrea")
+                .param("exact", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page.totalElements", Matchers.is(0)));
+    }
+
+    @Test
     public void linkedEntitiesWithFilterAndEntryIdTest() throws Exception {
         String token = getAuthToken(eperson.getEmail(), password);
         getClient(token).perform(get("/api/submission/vocabularies/srsc/entries")
