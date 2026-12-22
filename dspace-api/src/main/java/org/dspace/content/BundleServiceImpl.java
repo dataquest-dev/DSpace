@@ -163,8 +163,6 @@ public class BundleServiceImpl extends DSpaceObjectServiceImpl<Bundle> implement
 
         // Ensure that the last modified from the item is triggered !
         Item owningItem = (Item) getParentObject(context, bundle);
-        // A file of an item with a license must get it, so check it before anything is changed
-        clarinLicenseService.checkLicenseOfNewFile(context, owningItem, bundle);
         if (owningItem != null) {
             itemService.updateLastModified(context, owningItem);
             itemService.update(context, owningItem);

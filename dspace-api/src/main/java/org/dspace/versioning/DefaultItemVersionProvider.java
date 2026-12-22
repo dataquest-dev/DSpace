@@ -16,7 +16,6 @@ import java.util.List;
 import org.apache.logging.log4j.Logger;
 import org.dspace.authorize.AuthorizeException;
 import org.dspace.authorize.ResourcePolicy;
-import org.dspace.content.Bundle;
 import org.dspace.content.Item;
 import org.dspace.content.MetadataSchemaEnum;
 import org.dspace.content.Relationship;
@@ -124,16 +123,15 @@ public class DefaultItemVersionProvider extends AbstractVersionProvider implemen
             copyMetadata(c, itemNew, previousItem);
             // The new files get the license which is named in the metadata, so write there the current one
             ClarinLicense clarinLicense = clarinLicenseService.findByItem(c, previousItem);
+            if (clarinLicense == null) {
+                // the files have different licenses, so the new version gets the strictest one
+                clarinLicense = clarinLicenseService.findStrictestFileLicense(c, previousItem);
+            }
             if (clarinLicense != null) {
                 itemService.clearMetadata(c, itemNew, "dc", "rights", null, Item.ANY);
                 itemService.clearMetadata(c, itemNew, "dc", "rights", "uri", Item.ANY);
                 itemService.clearMetadata(c, itemNew, "dc", "rights", "label", Item.ANY);
                 clarinLicenseService.addLicenseMetadataToItem(c, clarinLicense, itemNew);
-            } else {
-                // The copied files would get no license, so refuse the version when the files have different ones
-                for (Bundle bundle : itemService.getBundles(previousItem, Constants.CONTENT_BUNDLE_NAME)) {
-                    clarinLicenseService.checkLicenseOfNewFile(c, previousItem, bundle);
-                }
             }
             copyRelationships(c, itemNew, previousItem);
             createBundlesAndAddBitstreams(c, itemNew, previousItem);
