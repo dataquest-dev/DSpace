@@ -122,23 +122,23 @@ public class DefaultItemVersionProvider extends AbstractVersionProvider implemen
     private void removeLinksToDeletedItem(Context c, Version versionToDelete, VersionHistory history)
         throws SQLException, AuthorizeException {
         Item deleted = versionToDelete.getItem();
-        List<String> uris = itemService.getMetadata(deleted, "dc", "identifier", "uri", Item.ANY)
-            .stream().map(MetadataValue::getValue).collect(Collectors.toList());
-        if (uris.isEmpty()) {
+        // the links are made from the first dc.identifier.uri
+        String uri = itemService.getMetadataFirstValue(deleted, "dc", "identifier", "uri", Item.ANY);
+        if (uri == null) {
             return;
         }
         for (Version version : versioningService.getVersionsByHistory(c, history)) {
             Item item = version.getItem();
             if (item != null && !item.equals(deleted)) {
-                removeLinks(c, item, uris);
+                removeLinks(c, item, uri);
             }
         }
     }
 
-    private void removeLinks(Context c, Item item, List<String> uris) throws SQLException, AuthorizeException {
-        List<MetadataValue> links = itemService.getMetadata(item, "dc", "relation", Item.ANY, Item.ANY).stream()
-            .filter(link -> LINK_QUALIFIERS.contains(link.getMetadataField().getQualifier()))
-            .filter(link -> uris.contains(link.getValue()))
+    private void removeLinks(Context c, Item item, String uri) throws SQLException, AuthorizeException {
+        List<MetadataValue> links = LINK_QUALIFIERS.stream()
+            .flatMap(qualifier -> itemService.getMetadata(item, "dc", "relation", qualifier, Item.ANY).stream())
+            .filter(link -> uri.equals(link.getValue()))
             .collect(Collectors.toList());
         if (links.isEmpty()) {
             return;
