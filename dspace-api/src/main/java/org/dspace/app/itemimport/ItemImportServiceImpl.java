@@ -962,7 +962,7 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
     }
 
     /**
-     * Refuse an item with a license label when its metadata name no license of the repository, so its files
+     * Refuse an item with a license label when the repository has no license for it, so its files
      * are not imported without a license.
      */
     protected void checkLicenseExists(Context c, Item item, String itemname) throws SQLException {
