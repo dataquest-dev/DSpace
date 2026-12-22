@@ -38,7 +38,6 @@ import org.dspace.workflow.factory.WorkflowServiceFactory;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.FlywayException;
 import org.flywaydb.core.api.MigrationInfo;
-import org.flywaydb.core.api.MigrationState;
 import org.flywaydb.core.api.MigrationVersion;
 import org.flywaydb.core.api.callback.Callback;
 import org.flywaydb.core.api.configuration.FluentConfiguration;
@@ -185,7 +184,7 @@ public class DatabaseUtils {
                                 // This will ensure any old migrations in the "ignored" state are now run
                                 updateDatabase(dataSource, connection, null, true);
                             } else if (argv[1].equalsIgnoreCase("force")) {
-                                updateDatabase(dataSource, connection, null, false, true, false);
+                                updateDatabase(dataSource, connection, null, false, true);
                             } else {
                                 // Otherwise, we assume "argv[1]" is a valid migration version number
                                 // This is only for testing! Never specify for Production!
@@ -222,7 +221,7 @@ public class DatabaseUtils {
                         } else {
                             System.out.println("Migrating database to latest version... " +
                                                    "(Check dspace logs for details)");
-                            updateDatabase(dataSource, connection, null, false, false, true);
+                            updateDatabase(dataSource, connection);
                         }
                         System.out.println("Done.");
                         System.exit(0);
@@ -575,7 +574,7 @@ public class DatabaseUtils {
     protected static synchronized void updateDatabase(DataSource datasource,
                                                       Connection connection, String targetVersion, boolean outOfOrder)
         throws SQLException {
-        updateDatabase(datasource, connection, targetVersion, outOfOrder, false, false);
+        updateDatabase(datasource, connection, targetVersion, outOfOrder, false);
     }
 
     /**
@@ -597,14 +596,11 @@ public class DatabaseUtils {
      * @param forceMigrate  If true, always run a Flyway migration, even if no "Pending" migrations exist. This can be
      *                      used to trigger Flyway Callbacks manually.
      *                      If false, only run migration if pending migrations exist, otherwise do nothing.
-     * @param stopOnIgnored If true, throw an error and migrate nothing when a lower version migration was "ignored".
-     *                      If false, only log that error. Not checked with outOfOrder or a targetVersion.
      * @throws SQLException if database error
      *                      If database cannot be upgraded.
      */
     protected static synchronized void updateDatabase(DataSource datasource, Connection connection,
-                                                      String targetVersion, boolean outOfOrder, boolean forceMigrate,
-                                                      boolean stopOnIgnored)
+                                                      String targetVersion, boolean outOfOrder, boolean forceMigrate)
         throws SQLException {
         if (null == datasource) {
             throw new SQLException("The datasource is a null reference -- cannot continue.");
@@ -669,17 +665,6 @@ public class DatabaseUtils {
             // Validate first, so callbacks that fix the history run before the pending check
             flyway.validateWithResult();
 
-            // A plain migrate never runs a lower version migration, so name them instead of leaving them out
-            if (!outOfOrder && StringUtils.isBlank(targetVersion)) {
-                String ignoredError = getIgnoredMigrationsError(flyway.info().all());
-                if (ignoredError != null) {
-                    log.error(ignoredError);
-                    if (stopOnIgnored) {
-                        throw new SQLException(ignoredError);
-                    }
-                }
-            }
-
             // Determine pending Database migrations
             MigrationInfo[] pending = flyway.info().pending();
 
@@ -707,27 +692,6 @@ public class DatabaseUtils {
             // If any FlywayException (Runtime) is thrown, change it to a SQLException
             throw new SQLException("Flyway migration error occurred", fe);
         }
-    }
-
-    /**
-     * Lists the migrations that a plain "migrate" does not run, because their version is lower than the last
-     * migration in the database (Flyway state "Ignored").
-     *
-     * @param migrations all migrations, as Flyway reports them after validation
-     * @return an error that lists them and how to run them, or null when there are none
-     */
-    static String getIgnoredMigrationsError(MigrationInfo[] migrations) {
-        StringBuilder ignored = new StringBuilder();
-        for (MigrationInfo migration : migrations) {
-            if (migration.getState() == MigrationState.IGNORED) {
-                ignored.append("\n\t").append(migration.getVersion()).append(" ").append(migration.getDescription());
-            }
-        }
-        if (ignored.length() == 0) {
-            return null;
-        }
-        return "These database migrations were not run, because their version is lower than the last migration in "
-            + "the database:" + ignored + "\nRun \"dspace database migrate ignored\" to run them.";
     }
 
     /**

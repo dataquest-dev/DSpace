@@ -7,10 +7,7 @@
  */
 package org.dspace.storage.rdbms;
 
-import static org.hamcrest.MatcherAssert.assertThat;
-import static org.hamcrest.Matchers.containsString;
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertThrows;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -32,7 +29,6 @@ public class ClarinMigrationVersionCallbackIT extends AbstractIntegrationTestWit
     private static final String NEW_SCRIPT = "V7.6_2024.03.07__set_eperson_process_nullable.sql";
     private static final String OLD_VERSION = "7.6.2025.11.01";
     private static final String OLD_SCRIPT = "V7.6_2025.11.01__set_eperson_process_nullable.sql";
-    private static final String UNKNOWN_VERSION = "7.6.2099.01.01";
 
     @Test
     public void infoReadsAndMigrateRenames() throws Exception {
@@ -50,42 +46,6 @@ public class ClarinMigrationVersionCallbackIT extends AbstractIntegrationTestWit
                 assertEquals(1, count(connection, NEW_VERSION, NEW_SCRIPT));
             } finally {
                 rename(connection, OLD_VERSION, OLD_SCRIPT, NEW_VERSION, NEW_SCRIPT);
-            }
-        }
-    }
-
-    @Test
-    public void renamedMigrationIsNotReportedAsIgnored() throws Exception {
-        DataSource dataSource = DatabaseUtils.getDataSource();
-        try (Connection connection = dataSource.getConnection()) {
-            rename(connection, NEW_VERSION, NEW_SCRIPT, OLD_VERSION, OLD_SCRIPT);
-            try {
-                // Throws when it finds an Ignored migration, so the history must be renamed before the check
-                DatabaseUtils.updateDatabase(dataSource, connection, null, false, false, true);
-                assertEquals(1, count(connection, NEW_VERSION, NEW_SCRIPT));
-            } finally {
-                rename(connection, OLD_VERSION, OLD_SCRIPT, NEW_VERSION, NEW_SCRIPT);
-            }
-        }
-    }
-
-    @Test
-    public void plainMigrateStopsOnIgnoredMigration() throws Exception {
-        DataSource dataSource = DatabaseUtils.getDataSource();
-        try (Connection connection = dataSource.getConnection()) {
-            // The callback does not know this version, so the migration of NEW_VERSION stays Ignored
-            rename(connection, NEW_VERSION, NEW_SCRIPT, UNKNOWN_VERSION, NEW_SCRIPT);
-            try {
-                // The start of the webapp only logs it
-                DatabaseUtils.updateDatabase(dataSource, connection);
-
-                SQLException e = assertThrows(SQLException.class, () ->
-                    DatabaseUtils.updateDatabase(dataSource, connection, null, false, false, true));
-                assertThat(e.getMessage(), containsString(NEW_VERSION));
-                assertThat(e.getMessage(), containsString("dspace database migrate ignored"));
-                assertEquals(0, count(connection, NEW_VERSION, NEW_SCRIPT));
-            } finally {
-                rename(connection, UNKNOWN_VERSION, NEW_SCRIPT, NEW_VERSION, NEW_SCRIPT);
             }
         }
     }
