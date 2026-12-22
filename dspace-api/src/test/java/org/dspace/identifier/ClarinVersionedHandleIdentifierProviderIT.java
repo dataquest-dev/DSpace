@@ -164,21 +164,22 @@ public class ClarinVersionedHandleIdentifierProviderIT extends AbstractIntegrati
     }
 
     @Test
-    public void testDeleteMiddleVersionRemovesLinks() throws Exception {
+    public void testDeleteFirstVersionRemovesLinksFromAllVersions() throws Exception {
         registerProvider(ClarinVersionedHandleIdentifierProvider.class);
         Item itemV1 = ItemBuilder.createItem(context, collection)
                 .withTitle("First version")
                 .build();
         Item itemV2 = installNewVersion(itemV1);
-        Item itemV3 = installNewVersion(itemV2);
-        assertThat(itemService.getMetadata(itemV1, "dc", "relation", "isreplacedby", Item.ANY).size(), equalTo(1));
+        // a new version can also be made from an older version, so itemV3 replaces itemV1
+        Item itemV3 = installNewVersion(itemV1);
+        assertThat(itemService.getMetadata(itemV2, "dc", "relation", "replaces", Item.ANY).size(), equalTo(1));
         assertThat(itemService.getMetadata(itemV3, "dc", "relation", "replaces", Item.ANY).size(), equalTo(1));
 
-        itemService.delete(context, itemV2);
+        itemService.delete(context, itemV1);
 
-        itemV1 = context.reloadEntity(itemV1);
+        itemV2 = context.reloadEntity(itemV2);
         itemV3 = context.reloadEntity(itemV3);
-        assertThat(itemService.getMetadata(itemV1, "dc", "relation", "isreplacedby", Item.ANY).size(), equalTo(0));
+        assertThat(itemService.getMetadata(itemV2, "dc", "relation", "replaces", Item.ANY).size(), equalTo(0));
         assertThat(itemService.getMetadata(itemV3, "dc", "relation", "replaces", Item.ANY).size(), equalTo(0));
     }
 

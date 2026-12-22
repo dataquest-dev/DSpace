@@ -45,6 +45,7 @@ public class DefaultItemVersionProvider extends AbstractVersionProvider implemen
 
     Logger log = org.apache.logging.log4j.LogManager.getLogger(DefaultItemVersionProvider.class);
     private static final String UNTITLED = "Untitled"; // Default title for items without a name
+    private static final List<String> LINK_QUALIFIERS = List.of("replaces", "isreplacedby");
 
     @Autowired(required = true)
     protected WorkspaceItemService workspaceItemService;
@@ -115,30 +116,30 @@ public class DefaultItemVersionProvider extends AbstractVersionProvider implemen
     }
 
     /**
-     * Remove the dc.relation links of the neighbour versions that point to the item being deleted.
+     * Remove the dc.relation.replaces and dc.relation.isreplacedby links to the item being deleted
+     * from the other versions of its history.
      */
     private void removeLinksToDeletedItem(Context c, Version versionToDelete, VersionHistory history)
         throws SQLException, AuthorizeException {
-        List<String> uris = itemService.getMetadata(versionToDelete.getItem(), "dc", "identifier", "uri", Item.ANY)
+        Item deleted = versionToDelete.getItem();
+        List<String> uris = itemService.getMetadata(deleted, "dc", "identifier", "uri", Item.ANY)
             .stream().map(MetadataValue::getValue).collect(Collectors.toList());
         if (uris.isEmpty()) {
             return;
         }
-        removeLinks(c, versionHistoryService.getPrevious(c, history, versionToDelete), "isreplacedby", uris);
-        removeLinks(c, versionHistoryService.getNext(c, history, versionToDelete), "replaces", uris);
+        for (Version version : versioningService.getVersionsByHistory(c, history)) {
+            Item item = version.getItem();
+            if (item != null && !item.equals(deleted)) {
+                removeLinks(c, item, uris);
+            }
+        }
     }
 
-    /**
-     * Remove the dc.relation values of the version's item that equal one of the given URIs.
-     */
-    private void removeLinks(Context c, Version version, String qualifier, List<String> uris)
-        throws SQLException, AuthorizeException {
-        Item item = version == null ? null : version.getItem();
-        if (item == null) {
-            return;
-        }
-        List<MetadataValue> links = itemService.getMetadata(item, "dc", "relation", qualifier, Item.ANY).stream()
-            .filter(link -> uris.contains(link.getValue())).collect(Collectors.toList());
+    private void removeLinks(Context c, Item item, List<String> uris) throws SQLException, AuthorizeException {
+        List<MetadataValue> links = itemService.getMetadata(item, "dc", "relation", Item.ANY, Item.ANY).stream()
+            .filter(link -> LINK_QUALIFIERS.contains(link.getMetadataField().getQualifier()))
+            .filter(link -> uris.contains(link.getValue()))
+            .collect(Collectors.toList());
         if (links.isEmpty()) {
             return;
         }
