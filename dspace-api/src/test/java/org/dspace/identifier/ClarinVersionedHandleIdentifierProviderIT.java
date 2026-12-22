@@ -148,6 +148,46 @@ public class ClarinVersionedHandleIdentifierProviderIT extends AbstractIntegrati
         assertThat(metadataValues.get(0).getValue(), equalTo(installedItemHandleRef));
     }
 
+    @Test
+    public void testDeleteNewestVersionRemovesLink() throws Exception {
+        registerProvider(ClarinVersionedHandleIdentifierProvider.class);
+        Item itemV1 = ItemBuilder.createItem(context, collection)
+                .withTitle("First version")
+                .build();
+        Item itemV2 = installNewVersion(itemV1);
+        assertThat(itemService.getMetadata(itemV1, "dc", "relation", "isreplacedby", Item.ANY).size(), equalTo(1));
+
+        itemService.delete(context, itemV2);
+
+        itemV1 = context.reloadEntity(itemV1);
+        assertThat(itemService.getMetadata(itemV1, "dc", "relation", "isreplacedby", Item.ANY).size(), equalTo(0));
+    }
+
+    @Test
+    public void testDeleteMiddleVersionRemovesLinks() throws Exception {
+        registerProvider(ClarinVersionedHandleIdentifierProvider.class);
+        Item itemV1 = ItemBuilder.createItem(context, collection)
+                .withTitle("First version")
+                .build();
+        Item itemV2 = installNewVersion(itemV1);
+        Item itemV3 = installNewVersion(itemV2);
+        assertThat(itemService.getMetadata(itemV1, "dc", "relation", "isreplacedby", Item.ANY).size(), equalTo(1));
+        assertThat(itemService.getMetadata(itemV3, "dc", "relation", "replaces", Item.ANY).size(), equalTo(1));
+
+        itemService.delete(context, itemV2);
+
+        itemV1 = context.reloadEntity(itemV1);
+        itemV3 = context.reloadEntity(itemV3);
+        assertThat(itemService.getMetadata(itemV1, "dc", "relation", "isreplacedby", Item.ANY).size(), equalTo(0));
+        assertThat(itemService.getMetadata(itemV3, "dc", "relation", "replaces", Item.ANY).size(), equalTo(0));
+    }
+
+    private Item installNewVersion(Item item) throws Exception {
+        Item newItem = VersionBuilder.createVersion(context, item, "New version").build().getItem();
+        return installItemService.installItem(context,
+                ContentServiceFactory.getInstance().getWorkspaceItemService().findByItem(context, newItem));
+    }
+
     private void registerProvider(Class type) {
         // Register our new provider
         IdentifierProvider identifierProvider =

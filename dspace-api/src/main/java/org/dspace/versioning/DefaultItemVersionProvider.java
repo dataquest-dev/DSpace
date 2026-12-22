@@ -12,12 +12,14 @@ import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import org.apache.logging.log4j.Logger;
 import org.dspace.authorize.AuthorizeException;
 import org.dspace.authorize.ResourcePolicy;
 import org.dspace.content.Item;
 import org.dspace.content.MetadataSchemaEnum;
+import org.dspace.content.MetadataValue;
 import org.dspace.content.Relationship;
 import org.dspace.content.WorkspaceItem;
 import org.dspace.content.clarin.ClarinLicense;
@@ -77,6 +79,8 @@ public class DefaultItemVersionProvider extends AbstractVersionProvider implemen
     public void deleteVersionedItem(Context c, Version versionToDelete, VersionHistory history)
         throws SQLException {
         try {
+            removeLinksToDeletedItem(c, versionToDelete, history);
+
             // if versionToDelete is the current version we have to reinstate the previous version
             // and reset canonical
             if (versionHistoryService.isLastVersion(c, history, versionToDelete)
@@ -107,6 +111,43 @@ public class DefaultItemVersionProvider extends AbstractVersionProvider implemen
             identifierService.delete(c, itemToDelete);
         } catch (SQLException | AuthorizeException | IdentifierException e) {
             throw new RuntimeException(e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Remove the dc.relation links of the neighbour versions that point to the item being deleted.
+     */
+    private void removeLinksToDeletedItem(Context c, Version versionToDelete, VersionHistory history)
+        throws SQLException, AuthorizeException {
+        List<String> uris = itemService.getMetadata(versionToDelete.getItem(), "dc", "identifier", "uri", Item.ANY)
+            .stream().map(MetadataValue::getValue).collect(Collectors.toList());
+        if (uris.isEmpty()) {
+            return;
+        }
+        removeLinks(c, versionHistoryService.getPrevious(c, history, versionToDelete), "isreplacedby", uris);
+        removeLinks(c, versionHistoryService.getNext(c, history, versionToDelete), "replaces", uris);
+    }
+
+    /**
+     * Remove the dc.relation values of the version's item that equal one of the given URIs.
+     */
+    private void removeLinks(Context c, Version version, String qualifier, List<String> uris)
+        throws SQLException, AuthorizeException {
+        Item item = version == null ? null : version.getItem();
+        if (item == null) {
+            return;
+        }
+        List<MetadataValue> links = itemService.getMetadata(item, "dc", "relation", qualifier, Item.ANY).stream()
+            .filter(link -> uris.contains(link.getValue())).collect(Collectors.toList());
+        if (links.isEmpty()) {
+            return;
+        }
+        itemService.removeMetadataValues(c, item, links);
+        c.turnOffAuthorisationSystem();
+        try {
+            itemService.update(c, item);
+        } finally {
+            c.restoreAuthSystemState();
         }
     }
 
