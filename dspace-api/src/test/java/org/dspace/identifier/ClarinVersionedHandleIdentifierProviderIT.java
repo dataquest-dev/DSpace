@@ -156,12 +156,15 @@ public class ClarinVersionedHandleIdentifierProviderIT extends AbstractIntegrati
                 .build();
         Item itemV2 = installNewVersion(itemV1);
         itemService.addMetadata(context, itemV1, "dc", "relation", null, null, "Other relation", null, -1);
-        assertThat(itemService.getMetadata(itemV1, "dc", "relation", "isreplacedby", Item.ANY).size(), equalTo(1));
+        itemService.addMetadata(context, itemV1, "dc", "relation", "isreplacedby", null, "Other item", null, -1);
+        assertThat(itemService.getMetadata(itemV1, "dc", "relation", "isreplacedby", Item.ANY).size(), equalTo(2));
 
         itemService.delete(context, itemV2);
 
         itemV1 = context.reloadEntity(itemV1);
-        assertThat(itemService.getMetadata(itemV1, "dc", "relation", "isreplacedby", Item.ANY).size(), equalTo(0));
+        assertThat(itemService.getMetadataFirstValue(itemV1, "dc", "relation", "isreplacedby", Item.ANY),
+                equalTo("Other item"));
+        assertThat(itemService.getMetadata(itemV1, "dc", "relation", "isreplacedby", Item.ANY).size(), equalTo(1));
         assertThat(itemService.getMetadataFirstValue(itemV1, "dc", "relation", null, Item.ANY),
                 equalTo("Other relation"));
     }
