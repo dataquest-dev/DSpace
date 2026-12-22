@@ -177,17 +177,21 @@ public class ClarinLicenseServiceImpl implements ClarinLicenseService {
 
     @Override
     public ClarinLicense findStrictestFileLicense(Context context, Item item) throws SQLException {
+        Map<UUID, ClarinLicense> licenses = new HashMap<>();
+        for (ClarinLicenseResourceMapping mapping : this.findLicenseMappings(context, item)) {
+            if (Objects.nonNull(mapping.getLicense())) {
+                licenses.putIfAbsent(mapping.getBitstream().getID(), mapping.getLicense());
+            }
+        }
+        // in the order of the files, as the download check takes it
         ClarinLicense strictest = null;
         for (Bundle bundle : item.getBundles(Constants.CONTENT_BUNDLE_NAME)) {
             for (Bitstream bitstream : bundle.getBitstreams()) {
-                for (ClarinLicenseResourceMapping mapping
-                        : clarinLicenseResourceMappingService.findByBitstreamUUID(context, bitstream.getID())) {
-                    ClarinLicense license = mapping.getLicense();
-                    if (Objects.nonNull(license) && (Objects.isNull(strictest)
-                            || AuthorizationBitstreamUtils.strictnessRank(license.getConfirmation())
-                            > AuthorizationBitstreamUtils.strictnessRank(strictest.getConfirmation()))) {
-                        strictest = license;
-                    }
+                ClarinLicense license = licenses.get(bitstream.getID());
+                if (Objects.nonNull(license) && (Objects.isNull(strictest)
+                        || AuthorizationBitstreamUtils.strictnessRank(license.getConfirmation())
+                        > AuthorizationBitstreamUtils.strictnessRank(strictest.getConfirmation()))) {
+                    strictest = license;
                 }
             }
         }
