@@ -266,8 +266,10 @@ Create the first administrator. It asks for the password:
 docker exec -it dspace5 /dspace/bin/dspace create-administrator -e admin@example.org -f Admin -l User -c en
 ```
 
-To update a v9 instance to newer images, migrate the database first. The compose files run plain `database migrate`,
-which skips a new migration when its version is lower than the last one in the database:
+To update a v9 instance to newer images, migrate the database first. The dspace-angular compose files in `$DC` run
+plain `database migrate` (the root `docker-compose.yml` of the DSpace repository runs `migrate ignored`). Plain
+`migrate` does not run a new migration when its version is lower than the last one in the database. It stops with an
+error that lists these migrations, and the backend does not start:
 
 ```sh
 $DC pull

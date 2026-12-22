@@ -32,8 +32,8 @@ the first one.
 * CLARIN-DSpace 7.6 has four migrations of DSpace under other versions. The files here keep the versions of DSpace.
   `ClarinMigrationVersionCallback` renames the other versions in the table `schema_version` before Flyway checks it.
 
-A ported 7.6 migration has a lower version than the v9 ones, so plain `dspace database migrate` skips it on a v9
-database. Always run `dspace database migrate ignored`.
+A ported 7.6 migration has a lower version than the v9 ones, so plain `dspace database migrate` stops on a v9
+database with an error that lists it. Always run `dspace database migrate ignored`.
 
 ## Using the update-sequences.sql script
 
