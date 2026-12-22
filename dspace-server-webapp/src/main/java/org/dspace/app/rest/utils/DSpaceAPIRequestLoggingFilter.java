@@ -37,6 +37,9 @@ public class DSpaceAPIRequestLoggingFilter extends AbstractRequestLoggingFilter 
     /** A "/" in a URL, also when the URL is encoded once or more inside another URL. */
     private static final String SLASH = "(?:/|%(?:25)*2F)";
 
+    /** A character of a token, also an encoded one, but not an encoded "/", "?", "&" or "#". */
+    private static final String TOKEN_CHAR = "(?:[^/?&#%\\],\\s]|%(?!(?:25)*(?:2F|3F|26|23)))";
+
     /**
      * A token: the path segment after a route that carries one, or the value of a query parameter
      * whose name ends in "token", or of "netid", which carries the Shibboleth registration token.
@@ -44,7 +47,7 @@ public class DSpaceAPIRequestLoggingFilter extends AbstractRequestLoggingFilter 
     private static final Pattern TOKEN = Pattern.compile("("
             + SLASH + "(?:request-a-copy|forgot|register|external-login|review-account)" + SLASH
             + "|" + SLASH + "itemrequests" + SLASH + "(?!search\\b)"
-            + "|(?:token|netid)(?:=|%(?:25)*3D))[^/?&#%\\],\\s]+", Pattern.CASE_INSENSITIVE);
+            + "|(?:token|netid)(?:=|%(?:25)*3D))" + TOKEN_CHAR + "+", Pattern.CASE_INSENSITIVE);
 
     @Autowired
     private ConfigurationService configurationService;

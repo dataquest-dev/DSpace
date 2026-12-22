@@ -101,7 +101,9 @@ public class DSpaceAPIRequestLoggingFilterTest {
     public void hidesTokensInTheReferrer() throws Exception {
         List<String> referrers = List.of(
             "/items/x?accessToken=" + TOKEN,
+            "/items/x?accessToken=abc%2B" + TOKEN,
             "/forgot/" + TOKEN,
+            "/forgot/abc%2B" + TOKEN,
             "/request-a-copy/" + TOKEN + "/grant",
             "/login/auth-failed?netid=" + TOKEN,
             "/info/end-user-agreement?redirect=%252Fitems%252Fx%253FaccessToken%253D" + TOKEN,
