@@ -28,6 +28,7 @@ import org.dspace.app.rest.exception.UnprocessableEntityException;
 import org.dspace.app.rest.model.MetadataValueRest;
 import org.dspace.app.rest.model.patch.AddOperation;
 import org.dspace.app.rest.model.patch.JsonValueEvaluator;
+import org.dspace.app.rest.model.patch.MoveOperation;
 import org.dspace.app.rest.model.patch.Operation;
 import org.dspace.app.rest.model.patch.RemoveOperation;
 import org.dspace.app.rest.model.patch.ReplaceOperation;
@@ -223,8 +224,11 @@ public class DescribeStep extends AbstractProcessingStep {
                         .instanceOf(DESCRIBE_STEP_METADATA_OPERATION_ENTRY, op.getOp());
             String[] split = patchOperation.getAbsolutePath(op.getPath()).split("/");
             if (inputConfig.isFieldPresent(split[0])) {
-                if (!inputConfig.isFieldWriteAllowed(context, split[0])) {
-                    throw new AuthorizeException("The form does not allow the current user to change " + split[0]);
+                checkWriteAllowed(context, inputConfig, split[0]);
+                if (op instanceof MoveOperation) {
+                    // A move changes the order of the values of the field in "from"
+                    String from = ((MoveOperation) op).getFrom();
+                    checkWriteAllowed(context, inputConfig, patchOperation.getAbsolutePath(from).split("/")[0]);
                 }
                 patchOperation.perform(context, currentRequest, source, op);
                 String mappedToIfNotDefault = this.getMappedToIfNotDefault(split[0], inputConfig);
@@ -246,6 +250,13 @@ public class DescribeStep extends AbstractProcessingStep {
                 throw new UnprocessableEntityException("The field " + split[0] + " is not present in section "
                                                                                    + inputConfig.getFormName());
             }
+        }
+    }
+
+    private void checkWriteAllowed(Context context, DCInputSet inputConfig, String fieldName)
+            throws AuthorizeException {
+        if (!inputConfig.isFieldWriteAllowed(context, fieldName)) {
+            throw new AuthorizeException("The form does not allow the current user to change " + fieldName);
         }
     }
 

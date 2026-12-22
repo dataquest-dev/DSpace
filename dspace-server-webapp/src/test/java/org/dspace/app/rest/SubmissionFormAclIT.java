@@ -18,6 +18,7 @@ import java.util.Map;
 
 import jakarta.ws.rs.core.MediaType;
 import org.dspace.app.rest.model.patch.AddOperation;
+import org.dspace.app.rest.model.patch.MoveOperation;
 import org.dspace.app.rest.model.patch.Operation;
 import org.dspace.app.rest.model.patch.RemoveOperation;
 import org.dspace.app.rest.test.AbstractControllerIntegrationTest;
@@ -49,7 +50,7 @@ public class SubmissionFormAclIT extends AbstractControllerIntegrationTest {
 
     @Test
     public void submitterCannotSetAdminOnlyField() throws Exception {
-        WorkspaceItem witem = createSubmittersItem(null);
+        WorkspaceItem witem = createSubmittersItem();
 
         patchAsSubmitter(witem, new AddOperation(FIELD_PATH, List.of(Map.of("value", "yes"))))
                 .andExpect(status().isForbidden());
@@ -71,6 +72,16 @@ public class SubmissionFormAclIT extends AbstractControllerIntegrationTest {
     }
 
     @Test
+    public void submitterCannotMoveValuesOfAdminOnlyField() throws Exception {
+        WorkspaceItem witem = createSubmittersItem("yes", "no");
+
+        patchAsSubmitter(witem, new MoveOperation("/sections/traditionalpageone/dc.title/0", FIELD_PATH + "/1"))
+                .andExpect(status().isForbidden());
+
+        assertHasCMDI(witem, "yes");
+    }
+
+    @Test
     public void removingSectionKeepsAdminOnlyField() throws Exception {
         WorkspaceItem witem = createSubmittersItem("yes");
 
@@ -83,7 +94,7 @@ public class SubmissionFormAclIT extends AbstractControllerIntegrationTest {
 
     @Test
     public void adminCanSetAdminOnlyField() throws Exception {
-        WorkspaceItem witem = createSubmittersItem(null);
+        WorkspaceItem witem = createSubmittersItem();
 
         getClient(getAuthToken(admin.getEmail(), password))
                 .perform(patch("/api/submission/workspaceitems/" + witem.getID())
@@ -95,13 +106,13 @@ public class SubmissionFormAclIT extends AbstractControllerIntegrationTest {
         assertHasCMDI(witem, "yes");
     }
 
-    private WorkspaceItem createSubmittersItem(String hasCMDI) {
+    private WorkspaceItem createSubmittersItem(String... hasCMDI) {
         context.turnOffAuthorisationSystem();
         context.setCurrentUser(eperson);
         WorkspaceItemBuilder builder = WorkspaceItemBuilder.createWorkspaceItem(context, collection)
                 .withTitle("Item with an admin only field");
-        if (hasCMDI != null) {
-            builder.withMetadata("local", "hasCMDI", null, hasCMDI);
+        for (String value : hasCMDI) {
+            builder.withMetadata("local", "hasCMDI", null, value);
         }
         WorkspaceItem witem = builder.build();
         context.restoreAuthSystemState();
