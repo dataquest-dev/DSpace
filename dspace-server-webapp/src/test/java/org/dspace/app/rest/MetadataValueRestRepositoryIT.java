@@ -82,22 +82,13 @@ public class MetadataValueRestRepositoryIT extends AbstractControllerIntegration
     }
 
     @Test
-    public void findAll() throws Exception {
-        // Get title metadata from the item
-        MetadataValue titleMetadataValue = this.getTitleMetadataValue();
+    public void findAllIsNotAllowed() throws Exception {
+        getClient().perform(get("/api/core/metadatavalues"))
+                .andExpect(status().isMethodNotAllowed());
 
-        getClient().perform(get("/api/core/metadatavalues")
-                        .param("size", String.valueOf(100)))
-                .andExpect(status().isOk())
-                .andExpect(content().contentType(contentType))
-                .andExpect(jsonPath("$._embedded.metadatavalues", Matchers.hasItem(
-                        MetadataValueMatcher.matchMetadataValueByKeys(titleMetadataValue.getValue(),
-                                titleMetadataValue.getLanguage(), titleMetadataValue.getAuthority(),
-                                titleMetadataValue.getConfidence(), titleMetadataValue.getPlace()))
-                ))
-                .andExpect(jsonPath("$._links.self.href",
-                        Matchers.containsString("/api/core/metadatavalues")))
-                .andExpect(jsonPath("$.page.size", is(100)));
+        String token = getAuthToken(admin.getEmail(), password);
+        getClient(token).perform(get("/api/core/metadatavalues"))
+                .andExpect(status().isMethodNotAllowed());
     }
 
     @Test
@@ -117,10 +108,6 @@ public class MetadataValueRestRepositoryIT extends AbstractControllerIntegration
 
     @Test
     public void searchMethodsExist() throws Exception {
-
-        getClient().perform(get("/api/core/metadatavalues"))
-                .andExpect(jsonPath("$._links.search.href", notNullValue()));
-
         getClient().perform(get("/api/core/metadatavalues/search"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType(contentType))
