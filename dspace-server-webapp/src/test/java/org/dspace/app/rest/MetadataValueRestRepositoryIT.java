@@ -8,12 +8,9 @@
 package org.dspace.app.rest;
 
 import static org.hamcrest.MatcherAssert.assertThat;
-import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.is;
-import static org.hamcrest.Matchers.lessThanOrEqualTo;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -23,7 +20,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.Arrays;
-import java.util.stream.Collectors;
 
 import org.apache.commons.lang3.StringUtils;
 import org.dspace.app.rest.matcher.MetadataValueMatcher;
@@ -375,10 +371,9 @@ public class MetadataValueRestRepositoryIT extends AbstractControllerIntegration
             ReflectionTestUtils.setField(metadataValueRestRepository, "searchService", searchService);
         }
 
-        ArgumentCaptor<DiscoverQuery> queries = ArgumentCaptor.forClass(DiscoverQuery.class);
-        verify(searchServiceMock, atLeastOnce()).search(any(Context.class), queries.capture());
-        assertThat(queries.getAllValues().stream().map(DiscoverQuery::getMaxResults).collect(Collectors.toList()),
-                everyItem(lessThanOrEqualTo(500)));
+        ArgumentCaptor<DiscoverQuery> query = ArgumentCaptor.forClass(DiscoverQuery.class);
+        verify(searchServiceMock).search(any(Context.class), query.capture());
+        assertThat(query.getValue().getMaxResults(), is(500));
     }
 
     private MetadataValue getTitleMetadataValue() {
