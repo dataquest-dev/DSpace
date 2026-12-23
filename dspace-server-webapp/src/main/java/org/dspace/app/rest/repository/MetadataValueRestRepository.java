@@ -70,6 +70,12 @@ public class MetadataValueRestRepository extends DSpaceRestRepository<MetadataVa
     private static final String NULL = "null";
 
     /**
+     * How many matching items are loaded at most to compose the suggestions. Values that are only in other
+     * items show up once the search value is more specific.
+     */
+    private static final int MAX_SEARCHED_ITEMS = 500;
+
+    /**
      * Endpoint for the search in the {@link MetadataValue} objects by the metadataField and various values.
      *
      * @param schemaName    an exact match of the prefix of the metadata schema (e.g. "dc", "dcterms", "eperson")
@@ -77,8 +83,8 @@ public class MetadataValueRestRepository extends DSpaceRestRepository<MetadataVa
      * @param qualifierName an exact match of the field's qualifier (e.g. "author", "alternative")
      * @param searchValue   searching value in the {@link MetadataValue} object
      * @param pageable      the pagination options
-     * @return List of {@link MetadataValueWrapperRest} objects representing all {@link MetadataValue} objects
-     * that match the given params
+     * @return List of {@link MetadataValueWrapperRest} objects representing the {@link MetadataValue} objects
+     * that match the given params, taken from at most {@code MAX_SEARCHED_ITEMS} matching items
      */
     @SearchRestMethod(name = "byValue")
     public Page<MetadataValueWrapperRest> findByValue(@Parameter(value = "schema", required = true) String schemaName,
@@ -113,14 +119,8 @@ public class MetadataValueRestRepository extends DSpaceRestRepository<MetadataVa
         }
 
         List<MetadataValueWrapper> metadataValueWrappers = new ArrayList<>();
-        // Perform a search, but only retrieve the total count of results, not the actual objects
-        DiscoverResult searchResult = createAndRunDiscoverResult(context, metadataField, searchValue, 0);
-        long totalResultsLong = searchResult.getTotalSearchResults();
-        // Safe conversion from long to int
-        int totalResults =  (totalResultsLong > Integer.MAX_VALUE) ?
-                Integer.MAX_VALUE : (int) totalResultsLong;
-        // Perform the search again, this time retrieving the actual results based on the total count
-        searchResult = createAndRunDiscoverResult(context, metadataField, searchValue, totalResults);
+        DiscoverResult searchResult =
+                createAndRunDiscoverResult(context, metadataField, searchValue, MAX_SEARCHED_ITEMS);
         for (IndexableObject object : searchResult.getIndexableObjects()) {
             if (object instanceof IndexableItem) {
                 // Get the item which has the metadata with the search value

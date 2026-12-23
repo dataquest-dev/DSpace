@@ -7,8 +7,13 @@
  */
 package org.dspace.app.rest;
 
+import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -18,6 +23,7 @@ import java.util.Arrays;
 
 import org.apache.commons.lang3.StringUtils;
 import org.dspace.app.rest.matcher.MetadataValueMatcher;
+import org.dspace.app.rest.repository.MetadataValueRestRepository;
 import org.dspace.app.rest.test.AbstractControllerIntegrationTest;
 import org.dspace.builder.CollectionBuilder;
 import org.dspace.builder.CommunityBuilder;
@@ -27,10 +33,16 @@ import org.dspace.content.Item;
 import org.dspace.content.MetadataValue;
 import org.dspace.content.service.ItemService;
 import org.dspace.content.service.MetadataFieldService;
+import org.dspace.core.Context;
+import org.dspace.discovery.DiscoverQuery;
+import org.dspace.discovery.DiscoverResult;
+import org.dspace.discovery.SearchService;
 import org.hamcrest.Matchers;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.util.ReflectionTestUtils;
 
 public class MetadataValueRestRepositoryIT extends AbstractControllerIntegrationTest {
 
@@ -56,6 +68,12 @@ public class MetadataValueRestRepositoryIT extends AbstractControllerIntegration
 
     @Autowired
     private MetadataFieldService metadataFieldService;
+
+    @Autowired
+    private SearchService searchService;
+
+    @Autowired
+    private MetadataValueRestRepository metadataValueRestRepository;
 
     @Before
     public void setup() throws Exception {
@@ -335,6 +353,28 @@ public class MetadataValueRestRepositoryIT extends AbstractControllerIntegration
                 .andExpect(jsonPath("$.page.totalElements", is(1)));
     }
 
+    @Test
+    public void findByValueLoadsLimitedNumberOfItems() throws Exception {
+        DiscoverResult searchResult = new DiscoverResult();
+        searchResult.setTotalSearchResults(1_000_000);
+        SearchService searchServiceMock = mock(SearchService.class);
+        when(searchServiceMock.search(any(Context.class), any(DiscoverQuery.class))).thenReturn(searchResult);
+
+        ReflectionTestUtils.setField(metadataValueRestRepository, "searchService", searchServiceMock);
+        try {
+            getClient().perform(get(SEARCH_BYVALUE_ENDPOINT)
+                            .param("schema", SCHEMA)
+                            .param("element", ELEMENT)
+                            .param("searchValue", AUTHOR))
+                    .andExpect(status().isOk());
+        } finally {
+            ReflectionTestUtils.setField(metadataValueRestRepository, "searchService", searchService);
+        }
+
+        ArgumentCaptor<DiscoverQuery> query = ArgumentCaptor.forClass(DiscoverQuery.class);
+        verify(searchServiceMock).search(any(Context.class), query.capture());
+        assertThat(query.getValue().getMaxResults(), is(500));
+    }
 
     private MetadataValue getTitleMetadataValue() {
         return itemService.getMetadataByMetadataString(publicItem,
