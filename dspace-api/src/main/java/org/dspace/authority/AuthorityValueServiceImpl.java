@@ -12,7 +12,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.Logger;
@@ -41,8 +40,6 @@ public class AuthorityValueServiceImpl implements AuthorityValueService {
 
     @Autowired(required = true)
     protected AuthorityTypes authorityTypes;
-
-    private static final Pattern ORCID_ID = Pattern.compile("\\d{4}-\\d{4}-\\d{4}-\\d{3}[\\dX]");
 
     protected AuthorityValueServiceImpl() {
 
@@ -79,20 +76,10 @@ public class AuthorityValueServiceImpl implements AuthorityValueService {
         return nextValue;
     }
 
-    /**
-     * The authority a value without one takes from those of its exact name: the first one; with
-     * {@link SolrAuthority#DISABLE_AUTOASSIGN_PROPERTY} the first that carries no ORCID iD, since
-     * the same name is not the same person. {@code null}: none, a new authority is made.
-     */
-    protected AuthorityValue reusable(List<AuthorityValue> byValue) {
-        if (byValue == null || byValue.isEmpty()) {
-            return null;
-        }
-        if (!autoassignDisabled()) {
-            return byValue.get(0);
-        }
-        for (AuthorityValue value : byValue) {
-            if (!carriesOrcid(value)) {
+    // the first authority of the exact name that a value without one may take; null: a new one
+    private static AuthorityValue reusable(List<AuthorityValue> byValue) {
+        for (AuthorityValue value : byValue == null ? List.<AuthorityValue>of() : byValue) {
+            if (reusableByName(value)) {
                 return value;
             }
         }
@@ -100,20 +87,20 @@ public class AuthorityValueServiceImpl implements AuthorityValueService {
     }
 
     /**
-     * An ORCID authority: keyed by the iD itself, as an importer sends it, or of the ORCID type.
+     * Whether a value without an authority may take {@code value} for its name alone: not when
+     * {@link SolrAuthority#DISABLE_AUTOASSIGN_PROPERTY} is set and {@code value} carries an ORCID iD
+     * (its id is one, as an importer keys it, or it is an ORCID authority with one), since the
+     * same name is not the same person. Also used by the indexer's cache.
      */
-    protected boolean carriesOrcid(AuthorityValue value) {
-        return ORCID_ID.matcher(StringUtils.defaultString(value.getId())).matches()
-            || value instanceof Orcidv3AuthorityValue
-               && StringUtils.isNotBlank(((Orcidv3AuthorityValue) value).getOrcid_id());
-    }
-
-    /**
-     * Whether {@link SolrAuthority#DISABLE_AUTOASSIGN_PROPERTY} is set: no ORCID by name alone.
-     */
-    protected boolean autoassignDisabled() {
-        return DSpaceServicesFactory.getInstance().getConfigurationService()
-                                    .getBooleanProperty(SolrAuthority.DISABLE_AUTOASSIGN_PROPERTY, false);
+    public static boolean reusableByName(AuthorityValue value) {
+        if (!DSpaceServicesFactory.getInstance().getConfigurationService()
+                                  .getBooleanProperty(SolrAuthority.DISABLE_AUTOASSIGN_PROPERTY, false)) {
+            return true;
+        }
+        boolean keyedByIdentifier = StringUtils.defaultString(value.getId())
+                                               .matches(Orcidv3AuthorityValue.ORCID_ID_SYNTAX);
+        return !keyedByIdentifier && !(value instanceof Orcidv3AuthorityValue
+                                       && StringUtils.isNotBlank(((Orcidv3AuthorityValue) value).getOrcid_id()));
     }
 
     protected AuthorityValue generateRaw(String authorityKey, String content, String field) {

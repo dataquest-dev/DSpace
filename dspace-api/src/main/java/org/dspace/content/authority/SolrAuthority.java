@@ -53,7 +53,6 @@ public class SolrAuthority implements ChoiceAuthority {
 
     private static final Logger log = LogManager.getLogger(SolrAuthority.class);
 
-    /** No ORCID is attached to an author by name alone; read here and by AuthorityValueServiceImpl. */
     public static final String DISABLE_AUTOASSIGN_PROPERTY = "orcid.authority.disable-autoassign";
 
     protected final AuthorityValueService authorityValueService
@@ -212,10 +211,6 @@ public class SolrAuthority implements ChoiceAuthority {
         return getMatches(text, start, limit, locale, true);
     }
 
-    /**
-     * Returns nothing when {@code orcid.authority.disable-autoassign} is set. That covers batch ingest
-     * and the REST lookup with {@code exact=true}, which resolves a stored value to an entry.
-     */
     @Override
     public Choices getBestMatch(String text, String locale) {
         if (configurationService.getBooleanProperty(DISABLE_AUTOASSIGN_PROPERTY, false)) {

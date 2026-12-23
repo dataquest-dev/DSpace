@@ -12,29 +12,36 @@ import static org.junit.Assert.assertNotEquals;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
 
+import org.dspace.AbstractDSpaceTest;
 import org.dspace.authority.orcid.Orcidv3AuthorityValue;
+import org.dspace.content.authority.SolrAuthority;
 import org.dspace.core.Context;
+import org.dspace.services.ConfigurationService;
+import org.dspace.services.factory.DSpaceServicesFactory;
+import org.junit.After;
 import org.junit.Test;
 
 /**
  * How {@link AuthorityValueServiceImpl#generate} reuses an authority of the same name for a value
  * without one (the authority consumer indexing an archived item).
  */
-public class AuthorityValueServiceImplTest {
+public class AuthorityValueServiceImplTest extends AbstractDSpaceTest {
 
     private static final String NAME = "Bollini, Andrea";
     private static final String FIELD = "dc_contributor_author";
     private static final String IDENTIFIER = "0000-0002-9029-1854";
 
-    /** The index holds {@code found} for any exact value; the switch is {@code disabled}. */
+    private final ConfigurationService configurationService =
+        DSpaceServicesFactory.getInstance().getConfigurationService();
+
+    /** The index holds {@code found} for any exact value. */
     private static class Index extends AuthorityValueServiceImpl {
         private final List<AuthorityValue> found;
-        private final boolean disabled;
 
-        Index(boolean disabled, AuthorityValue... found) {
+        Index(AuthorityValue... found) {
             this.found = Arrays.asList(found);
-            this.disabled = disabled;
         }
 
         @Override
@@ -48,11 +55,15 @@ public class AuthorityValueServiceImplTest {
             value.setValue(content);
             return value;
         }
+    }
 
-        @Override
-        protected boolean autoassignDisabled() {
-            return disabled;
-        }
+    @After
+    public void restoreSwitch() {
+        configurationService.setProperty(SolrAuthority.DISABLE_AUTOASSIGN_PROPERTY, false);
+    }
+
+    private void disableAutoassign() {
+        configurationService.setProperty(SolrAuthority.DISABLE_AUTOASSIGN_PROPERTY, true);
     }
 
     private static AuthorityValue person(String id) {
@@ -74,33 +85,39 @@ public class AuthorityValueServiceImplTest {
         return index.generate(null, null, NAME, FIELD).getId();
     }
 
+    /** A new authority: a UUID, and not the one found. */
+    private static void assertFresh(String id, String found) {
+        assertEquals(id, UUID.fromString(id).toString());
+        assertNotEquals(found, id);
+    }
+
+    /** Switch off: the first authority of the exact name, an ORCID one too (upstream). */
     @Test
     public void reusesTheFirstOfTheSameNameByDefault() {
-        // upstream: the first authority of the exact name, an ORCID one too
-        assertEquals(IDENTIFIER, generated(new Index(false, person(IDENTIFIER), person("u-1"))));
+        assertEquals(IDENTIFIER, generated(new Index(person(IDENTIFIER), person("u-1"))));
     }
 
+    /** Switch on: an authority keyed by an iD (also one ending in X) is not reused by name. */
     @Test
     public void neverTakesAnAuthorityKeyedByAnOrcidIdWhenDisabled() {
-        String id = generated(new Index(true, person(IDENTIFIER)));
-        assertNotEquals(IDENTIFIER, id);
+        disableAutoassign();
+        assertFresh(generated(new Index(person(IDENTIFIER))), IDENTIFIER);
+        assertFresh(generated(new Index(person("0000-0002-1694-233X"))), "0000-0002-1694-233X");
     }
 
+    /** Switch on: an ORCID authority keyed by a UUID is not reused by name. */
     @Test
     public void neverTakesAnOrcidAuthorityWhenDisabled() {
-        String id = generated(new Index(true, orcid("u-2", IDENTIFIER)));
-        assertNotEquals("u-2", id);
+        disableAutoassign();
+        String found = UUID.randomUUID().toString();
+        assertFresh(generated(new Index(orcid(found, IDENTIFIER))), found);
     }
 
+    /** Switch on: the first authority of the name without an iD is reused. */
     @Test
     public void reusesAnAuthorityWithoutOrcidWhenDisabled() {
-        assertEquals("u-1", generated(new Index(true, person(IDENTIFIER), orcid("u-2", IDENTIFIER),
+        disableAutoassign();
+        assertEquals("u-1", generated(new Index(person(IDENTIFIER), orcid("u-2", IDENTIFIER),
                                                 person("u-1"))));
-    }
-
-    @Test
-    public void anIdentifierWithAnXIsAnOrcidId() {
-        assertNotEquals("0000-0002-1694-233X",
-                        generated(new Index(true, person("0000-0002-1694-233X"))));
     }
 }
