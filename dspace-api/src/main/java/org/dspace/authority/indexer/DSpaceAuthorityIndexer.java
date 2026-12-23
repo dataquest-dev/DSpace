@@ -16,6 +16,7 @@ import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.Logger;
 import org.dspace.authority.AuthorityValue;
+import org.dspace.authority.AuthorityValueServiceImpl;
 import org.dspace.authority.service.AuthorityValueService;
 import org.dspace.authorize.AuthorizeException;
 import org.dspace.content.Item;
@@ -101,6 +102,9 @@ public class DSpaceAuthorityIndexer implements AuthorityIndexerInterface, Initia
                     // This is a value currently without an authority. So query
                     // the cache, if an authority is found for the exact value.
                     value = cache.get(content);
+                    if (value != null && !AuthorityValueServiceImpl.reusableByName(value)) {
+                        value = null; // a namesake's ORCID: not by name alone
+                    }
                 }
                 if (value == null) {
                     value = getAuthorityValue(context, metadataField, content,authorityKey);

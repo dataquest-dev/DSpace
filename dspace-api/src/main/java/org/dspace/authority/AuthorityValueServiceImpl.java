@@ -18,10 +18,12 @@ import org.apache.logging.log4j.Logger;
 import org.apache.solr.client.solrj.SolrQuery;
 import org.apache.solr.client.solrj.response.QueryResponse;
 import org.apache.solr.common.SolrDocument;
+import org.dspace.authority.orcid.Orcidv3AuthorityValue;
 import org.dspace.authority.service.AuthorityValueService;
 import org.dspace.content.authority.SolrAuthority;
 import org.dspace.core.Context;
 import org.dspace.core.LogHelper;
+import org.dspace.services.factory.DSpaceServicesFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
@@ -55,9 +57,9 @@ public class AuthorityValueServiceImpl implements AuthorityValueService {
             if (StringUtils.isBlank(authorityKey)) {
                 // An existing metadata without authority is being indexed
                 // If there is an exact match in the index, reuse it before adding a new one.
-                List<AuthorityValue> byValue = findByExactValue(context, field, content);
-                if (byValue != null && !byValue.isEmpty()) {
-                    authorityKey = byValue.get(0).getId();
+                AuthorityValue byValue = reusable(findByExactValue(context, field, content));
+                if (byValue != null) {
+                    authorityKey = byValue.getId();
                 } else {
                     authorityKey = UUID.randomUUID().toString();
                 }
@@ -72,6 +74,33 @@ public class AuthorityValueServiceImpl implements AuthorityValueService {
         }
 
         return nextValue;
+    }
+
+    // the first authority of the exact name that a value without one may take; null: a new one
+    private static AuthorityValue reusable(List<AuthorityValue> byValue) {
+        for (AuthorityValue value : byValue == null ? List.<AuthorityValue>of() : byValue) {
+            if (reusableByName(value)) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Whether a value without an authority may take {@code value} for its name alone: not when
+     * {@link SolrAuthority#DISABLE_AUTOASSIGN_PROPERTY} is set and {@code value} carries an ORCID iD
+     * (its id is one, as an importer keys it, or it is an ORCID authority with one), since the
+     * same name is not the same person. Also used by the indexer's cache.
+     */
+    public static boolean reusableByName(AuthorityValue value) {
+        if (!DSpaceServicesFactory.getInstance().getConfigurationService()
+                                  .getBooleanProperty(SolrAuthority.DISABLE_AUTOASSIGN_PROPERTY, false)) {
+            return true;
+        }
+        boolean keyedByIdentifier = StringUtils.defaultString(value.getId())
+                                               .matches(Orcidv3AuthorityValue.ORCID_ID_SYNTAX);
+        return !keyedByIdentifier && !(value instanceof Orcidv3AuthorityValue
+                                       && StringUtils.isNotBlank(((Orcidv3AuthorityValue) value).getOrcid_id()));
     }
 
     protected AuthorityValue generateRaw(String authorityKey, String content, String field) {
