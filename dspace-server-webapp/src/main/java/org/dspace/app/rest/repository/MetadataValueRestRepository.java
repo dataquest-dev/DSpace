@@ -83,8 +83,8 @@ public class MetadataValueRestRepository extends DSpaceRestRepository<MetadataVa
      * @param qualifierName an exact match of the field's qualifier (e.g. "author", "alternative")
      * @param searchValue   searching value in the {@link MetadataValue} object
      * @param pageable      the pagination options
-     * @return List of {@link MetadataValueWrapperRest} objects representing all {@link MetadataValue} objects
-     * that match the given params
+     * @return List of {@link MetadataValueWrapperRest} objects representing the {@link MetadataValue} objects
+     * that match the given params, taken from at most {@code MAX_SEARCHED_ITEMS} matching items
      */
     @SearchRestMethod(name = "byValue")
     public Page<MetadataValueWrapperRest> findByValue(@Parameter(value = "schema", required = true) String schemaName,
