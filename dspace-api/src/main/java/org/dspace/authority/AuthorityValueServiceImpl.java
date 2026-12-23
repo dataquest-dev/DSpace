@@ -12,16 +12,19 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.Logger;
 import org.apache.solr.client.solrj.SolrQuery;
 import org.apache.solr.client.solrj.response.QueryResponse;
 import org.apache.solr.common.SolrDocument;
+import org.dspace.authority.orcid.Orcidv3AuthorityValue;
 import org.dspace.authority.service.AuthorityValueService;
 import org.dspace.content.authority.SolrAuthority;
 import org.dspace.core.Context;
 import org.dspace.core.LogHelper;
+import org.dspace.services.factory.DSpaceServicesFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
@@ -39,6 +42,8 @@ public class AuthorityValueServiceImpl implements AuthorityValueService {
     @Autowired(required = true)
     protected AuthorityTypes authorityTypes;
 
+    private static final Pattern ORCID_ID = Pattern.compile("\\d{4}-\\d{4}-\\d{4}-\\d{3}[\\dX]");
+
     protected AuthorityValueServiceImpl() {
 
     }
@@ -55,9 +60,9 @@ public class AuthorityValueServiceImpl implements AuthorityValueService {
             if (StringUtils.isBlank(authorityKey)) {
                 // An existing metadata without authority is being indexed
                 // If there is an exact match in the index, reuse it before adding a new one.
-                List<AuthorityValue> byValue = findByExactValue(context, field, content);
-                if (byValue != null && !byValue.isEmpty()) {
-                    authorityKey = byValue.get(0).getId();
+                AuthorityValue byValue = reusable(findByExactValue(context, field, content));
+                if (byValue != null) {
+                    authorityKey = byValue.getId();
                 } else {
                     authorityKey = UUID.randomUUID().toString();
                 }
@@ -72,6 +77,43 @@ public class AuthorityValueServiceImpl implements AuthorityValueService {
         }
 
         return nextValue;
+    }
+
+    /**
+     * The authority a value without one takes from those of its exact name: the first one; with
+     * {@link SolrAuthority#DISABLE_AUTOASSIGN_PROPERTY} the first that carries no ORCID iD, since
+     * the same name is not the same person. {@code null}: none, a new authority is made.
+     */
+    protected AuthorityValue reusable(List<AuthorityValue> byValue) {
+        if (byValue == null || byValue.isEmpty()) {
+            return null;
+        }
+        if (!autoassignDisabled()) {
+            return byValue.get(0);
+        }
+        for (AuthorityValue value : byValue) {
+            if (!carriesOrcid(value)) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * An ORCID authority: keyed by the iD itself, as an importer sends it, or of the ORCID type.
+     */
+    protected boolean carriesOrcid(AuthorityValue value) {
+        return ORCID_ID.matcher(StringUtils.defaultString(value.getId())).matches()
+            || value instanceof Orcidv3AuthorityValue
+               && StringUtils.isNotBlank(((Orcidv3AuthorityValue) value).getOrcid_id());
+    }
+
+    /**
+     * Whether {@link SolrAuthority#DISABLE_AUTOASSIGN_PROPERTY} is set: no ORCID by name alone.
+     */
+    protected boolean autoassignDisabled() {
+        return DSpaceServicesFactory.getInstance().getConfigurationService()
+                                    .getBooleanProperty(SolrAuthority.DISABLE_AUTOASSIGN_PROPERTY, false);
     }
 
     protected AuthorityValue generateRaw(String authorityKey, String content, String field) {

@@ -53,7 +53,8 @@ public class SolrAuthority implements ChoiceAuthority {
 
     private static final Logger log = LogManager.getLogger(SolrAuthority.class);
 
-    private static final String DISABLE_AUTOASSIGN_PROPERTY = "orcid.authority.disable-autoassign";
+    /** No ORCID is attached to an author by name alone; read here and by AuthorityValueServiceImpl. */
+    public static final String DISABLE_AUTOASSIGN_PROPERTY = "orcid.authority.disable-autoassign";
 
     protected final AuthorityValueService authorityValueService
             = AuthorityServiceFactory.getInstance().getAuthorityValueService();
