@@ -25,9 +25,9 @@ public class DateUtils {
 
     private static Logger log = LogManager.getLogger(DateUtils.class);
 
-    // 2008, 2008-01, 2008-01-01 or 2008-01-01T00:00:00, what is missing is the first possible value, in UTC
+    // 2008, 2008-01, 2008-01-01 or 2008-01-01T00:00, what is missing is the first possible value, in UTC
     private static final DateTimeFormatter INCOMPLETE_DATE = new DateTimeFormatterBuilder()
-        .appendPattern("uuuu[-MM[-dd['T'HH:mm:ss]]]")
+        .appendPattern("uuuu[-MM[-dd['T'HH[:mm[:ss[.SSS]]]]]]")
         .parseDefaulting(ChronoField.MONTH_OF_YEAR, 1)
         .parseDefaulting(ChronoField.DAY_OF_MONTH, 1)
         .parseDefaulting(ChronoField.HOUR_OF_DAY, 0)
