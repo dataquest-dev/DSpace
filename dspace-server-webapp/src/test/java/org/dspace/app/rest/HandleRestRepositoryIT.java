@@ -45,6 +45,7 @@ import org.dspace.content.Community;
 import org.dspace.content.DSpaceObject;
 import org.dspace.content.Item;
 import org.dspace.content.MetadataValue;
+import org.dspace.content.Site;
 import org.dspace.content.factory.ContentServiceFactory;
 import org.dspace.content.service.CollectionService;
 import org.dspace.content.service.ItemService;
@@ -734,6 +735,9 @@ public class HandleRestRepositoryIT extends AbstractControllerIntegrationTest {
         for (DSpaceObject dso : suffixes.keySet()) {
             assertEquals(List.of(LOCALHOST_URL + OLD_PREFIX + suffixes.get(dso)), this.getIdentifiers(dso, "other"));
         }
+        Site site = ContentServiceFactory.getInstance().getSiteService().findSite(context);
+        assertEquals(NEW_PREFIX + "/0", site.getHandle());
+        assertEquals(List.of(), this.getIdentifiers(site, "uri"));
         this.cleanHandles();
     }
 
