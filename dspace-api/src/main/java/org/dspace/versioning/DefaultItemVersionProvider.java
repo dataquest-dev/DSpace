@@ -10,7 +10,6 @@ package org.dspace.versioning;
 import java.io.IOException;
 import java.sql.SQLException;
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -45,6 +44,7 @@ public class DefaultItemVersionProvider extends AbstractVersionProvider implemen
 
     Logger log = org.apache.logging.log4j.LogManager.getLogger(DefaultItemVersionProvider.class);
     private static final String UNTITLED = "Untitled"; // Default title for items without a name
+    private static final String VERSION_DATE = " \\(\\d{4}-\\d{2}-\\d{2}\\)$";
     private static final List<String> LINK_QUALIFIERS = List.of("replaces", "isreplacedby");
 
     @Autowired(required = true)
@@ -196,21 +196,31 @@ public class DefaultItemVersionProvider extends AbstractVersionProvider implemen
             // are added to the previous item in the VersionRestRepository.
             manageRelationMetadata(c, itemNew, previousItem);
 
-            DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd");
-            String formattedDate = LocalDate.now().format(formatter);
-            String itemName = itemNew.getName();
-            if (itemName == null) {
-                itemName = UNTITLED;
-            }
-            String titleWithDate = itemName + " (" + formattedDate + ")";
-            // Set the item's title with the formatted date appended
-            itemService.setMetadataSingleValue(c, itemNew, MetadataSchemaEnum.DC.getName(),
-                    "title", null, Item.ANY, titleWithDate);
+            addDateToTitles(c, itemNew, previousItem);
 
             itemService.update(c, itemNew);
             return itemNew;
         } catch (IOException | SQLException | AuthorizeException e) {
             throw new RuntimeException(e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Add the date of today to all titles of the new version. It replaces the date at the end of the title, except
+     * when the previous item is the first version, there the date is from the author.
+     */
+    private void addDateToTitles(Context c, Item itemNew, Item previousItem) throws SQLException {
+        String date = " (" + LocalDate.now() + ")";
+        boolean replaceDate = versioningService.getVersion(c, previousItem).getVersionNumber() != 1;
+
+        List<MetadataValue> titles =
+            itemService.getMetadata(itemNew, MetadataSchemaEnum.DC.getName(), "title", null, Item.ANY);
+        if (titles.isEmpty()) {
+            itemService.addMetadata(c, itemNew, MetadataSchemaEnum.DC.getName(), "title", null, null, UNTITLED + date);
+        }
+        for (MetadataValue title : titles) {
+            String value = replaceDate ? title.getValue().replaceFirst(VERSION_DATE, "") : title.getValue();
+            title.setValue(value + date);
         }
     }
 

@@ -169,7 +169,6 @@ public class ClarinLicenseServiceImpl implements ClarinLicenseService {
 
     @Override
     public void clearLicenseMetadataFromItem(Context context, Item item) throws SQLException {
-        itemService.clearMetadata(context, item, "dc", "rights", "holder", Item.ANY);
         itemService.clearMetadata(context, item,"dc", "rights", "uri", Item.ANY);
         itemService.clearMetadata(context, item, "dc", "rights", null, Item.ANY);
         itemService.clearMetadata(context, item, "dc", "rights", "label", Item.ANY);
