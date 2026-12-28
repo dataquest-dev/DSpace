@@ -19,6 +19,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
+import java.io.SequenceInputStream;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -295,16 +296,22 @@ public class SubmissionUploadRollbackIT extends AbstractControllerIntegrationTes
         int bitstreams = bitstreamService.countTotal(context);
         MockMultipartFile brokenFile = new MockMultipartFile("file", "broken.txt", "text/plain", CONTENT) {
             @Override
-            public InputStream getInputStream() throws IOException {
-                throw new InterruptedIOException("The connection was lost");
+            public InputStream getInputStream() {
+                // It breaks after the first byte, when the server already has a record of the file
+                return new SequenceInputStream(new ByteArrayInputStream(CONTENT), new InputStream() {
+                    @Override
+                    public int read() throws IOException {
+                        throw new InterruptedIOException("The connection was lost");
+                    }
+                });
             }
         };
 
         int uploadStatus = getClient(getAuthToken(user.getEmail(), password))
                 .perform(multipart(path).file(brokenFile)).andReturn().getResponse().getStatus();
 
-        assertEquals("status of the upload", 422, uploadStatus);
         assertEquals("bitstreams in the database", bitstreams, bitstreamService.countTotal(context));
+        assertEquals("status of the upload", 422, uploadStatus);
         assertFiles(item, files);
     }
 
