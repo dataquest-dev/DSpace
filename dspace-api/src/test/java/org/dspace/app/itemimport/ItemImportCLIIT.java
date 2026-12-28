@@ -12,6 +12,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -20,6 +21,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
@@ -28,6 +30,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import org.apache.commons.io.file.PathUtils;
+import org.apache.commons.lang3.ArrayUtils;
 import org.dspace.AbstractIntegrationTestWithDatabase;
 import org.dspace.app.itemimport.factory.ItemImportServiceFactory;
 import org.dspace.app.itemimport.service.ItemImportService;
@@ -50,6 +53,7 @@ import org.dspace.content.factory.ClarinServiceFactory;
 import org.dspace.content.factory.ContentServiceFactory;
 import org.dspace.content.service.ItemService;
 import org.dspace.content.service.RelationshipService;
+import org.dspace.content.service.WorkspaceItemService;
 import org.dspace.content.service.clarin.ClarinLicenseLabelService;
 import org.dspace.content.service.clarin.ClarinLicenseResourceMappingService;
 import org.dspace.content.service.clarin.ClarinLicenseService;
@@ -76,6 +80,8 @@ public class ItemImportCLIIT extends AbstractIntegrationTestWithDatabase {
     private static final String personTitle = "Person Test";
 
     private ItemService itemService = ContentServiceFactory.getInstance().getItemService();
+    private WorkspaceItemService workspaceItemService =
+            ContentServiceFactory.getInstance().getWorkspaceItemService();
     private RelationshipService relationshipService = ContentServiceFactory.getInstance().getRelationshipService();
     private ConfigurationService configurationService = DSpaceServicesFactory.getInstance().getConfigurationService();
     private IdentifierService identifierService = IdentifierServiceFactory.getInstance().getIdentifierService();
@@ -218,6 +224,245 @@ public class ItemImportCLIIT extends AbstractIntegrationTestWithDatabase {
         Exception e = assertThrows(Exception.class, () -> perfomImportScript(args));
         assertThat(ExceptionUtils.getRootCause(e).getMessage(), containsString("no license is named Unknown Licence"));
         assertFalse(itemService.findByMetadataField(context, "dc", "title", null, publicationTitle).hasNext());
+    }
+
+    @Test
+    public void importSkipsOnlyItemWithUnknownLicense() throws Exception {
+        createImportedLicense();
+        Path safDir = createSafWithOneUnknownLicense();
+        Path mapFile = Path.of(tempDir + "/mapfile.out");
+
+        Exception e = assertThrows(Exception.class, () -> perfomImportScript(importArgs("-a", safDir, mapFile)));
+        assertThat(e.getMessage(), containsString("item_001"));
+        assertThat(e.getMessage(), containsString("no license is named Unknown Licence"));
+
+        assertItemWithLicensedFile("Title 0");
+        assertFalse(isInRepository("Title 1"));
+        assertItemWithLicensedFile("Title 2");
+        assertEquals(0, workspaceItemService.findAll(context).size());
+        assertEquals(List.of("item_000 " + findItemByTitle("Title 0").getHandle(),
+                "item_002 " + findItemByTitle("Title 2").getHandle()), Files.readAllLines(mapFile));
+    }
+
+    @Test
+    public void resumeImportsItemSkippedForUnknownLicense() throws Exception {
+        createImportedLicense();
+        Path safDir = createSafWithOneUnknownLicense();
+        Path mapFile = Path.of(tempDir + "/mapfile.out");
+        assertThrows(Exception.class, () -> perfomImportScript(importArgs("-a", safDir, mapFile)));
+        Item firstItem = findItemByTitle("Title 0");
+
+        addItemToSaf(safDir, "item_001", "Title 1", "Imported Licence", "PUB");
+        String[] args = ArrayUtils.add(importArgs("-a", safDir, mapFile), "-R");
+        perfomImportScript(args);
+
+        assertItemWithLicensedFile("Title 1");
+        assertEquals(firstItem.getID(), findItemByTitle("Title 0").getID());
+        assertEquals(3, Files.readAllLines(mapFile).size());
+    }
+
+    @Test
+    public void resumeAddsOnlyMissingRelationships() throws Exception {
+        assertResumeAddsOnlyMissingRelationships();
+    }
+
+    @Test
+    public void resumeAddsOnlyMissingRelationshipsWithWorkflow() throws Exception {
+        assertResumeAddsOnlyMissingRelationships("-w");
+    }
+
+    private void assertResumeAddsOnlyMissingRelationships(String... options) throws Exception {
+        createImportedLicense();
+        Path safDir = createSafWithOneUnknownLicense();
+        setEntityTypeInSaf(safDir, "item_000", "Publication");
+        setEntityTypeInSaf(safDir, "item_001", "Person");
+        setEntityTypeInSaf(safDir, "item_002", "Person");
+        Files.writeString(safDir.resolve("item_000/relationships"),
+                "relation.isAuthorOfPublication folderName:item_001\n" +
+                "relation.isAuthorOfPublication folderName:item_002");
+        Path mapFile = Path.of(tempDir + "/mapfile.out");
+        String[] args = ArrayUtils.addAll(importArgs("-a", safDir, mapFile), options);
+        assertThrows(Exception.class, () -> perfomImportScript(args));
+        assertEquals(1, relationshipService.findByItem(context, findItemByTitle("Title 0")).size());
+
+        addItemToSaf(safDir, "item_001", "Title 1", "Imported Licence", "PUB");
+        perfomImportScript(ArrayUtils.add(args, "-R"));
+
+        assertEquals(2, relationshipService.findByItem(context, findItemByTitle("Title 0")).size());
+    }
+
+    @Test
+    public void resumeSkipsImportedFolderWithSpaceInItsName() throws Exception {
+        createImportedLicense();
+        Path safDir = Files.createDirectory(Path.of(tempDir + "/test"));
+        addItemToSaf(safDir, "item 000", "Title 0", "Imported Licence", "PUB");
+        addItemToSaf(safDir, "item 001", "Title 1", "Unknown Licence", "PUB");
+        Path mapFile = Path.of(tempDir + "/mapfile.out");
+        assertThrows(Exception.class, () -> perfomImportScript(importArgs("-a", safDir, mapFile)));
+
+        addItemToSaf(safDir, "item 001", "Title 1", "Imported Licence", "PUB");
+        perfomImportScript(ArrayUtils.add(importArgs("-a", safDir, mapFile), "-R"));
+
+        Iterator<Item> items = itemService.findByMetadataField(context, "dc", "title", null, "Title 0");
+        items.next();
+        assertFalse("the item is imported again", items.hasNext());
+        assertItemWithLicensedFile("Title 1");
+    }
+
+    @Test
+    public void importFindsLicenseNameInCollectionTemplate() throws Exception {
+        createImportedLicense();
+        createTemplateItem(null, "Imported Licence");
+        Path safDir = Files.createDirectory(Path.of(tempDir + "/test"));
+        addItemToSaf(safDir, "item_000", "Title 0", null, "PUB");
+
+        perfomImportScript(ArrayUtils.add(importArgs("-a", safDir, Path.of(tempDir + "/mapfile.out")), "-p"));
+
+        assertItemWithLicensedFile("Title 0");
+    }
+
+    @Test
+    public void importSkipsOnlyItemWithUnknownLicenseAndLabelInCollectionTemplate() throws Exception {
+        createImportedLicense();
+        createTemplateItem("label", "PUB");
+        Path safDir = Files.createDirectory(Path.of(tempDir + "/test"));
+        addItemToSaf(safDir, "item_000", "Title 0", "Imported Licence", null);
+        addItemToSaf(safDir, "item_001", "Title 1", "Unknown Licence", null);
+        String[] args = ArrayUtils.add(importArgs("-a", safDir, Path.of(tempDir + "/mapfile.out")), "-p");
+
+        Exception e = assertThrows(Exception.class, () -> perfomImportScript(args));
+        assertThat(e.getMessage(), containsString("Skipped items: item_001"));
+        assertItemWithLicensedFile("Title 0");
+        assertFalse(isInRepository("Title 1"));
+    }
+
+    @Test
+    public void replaceImportsItemWithoutFilesLikeAdd() throws Exception {
+        createImportedLicense();
+        Path safDir = Files.createDirectory(Path.of(tempDir + "/test"));
+        addItemToSaf(safDir, "item_000", "Title 0", "Imported Licence", "PUB");
+        Files.writeString(safDir.resolve("item_000/contents"), "");
+        Path mapFile = Path.of(tempDir + "/mapfile.out");
+        perfomImportScript(importArgs("-a", safDir, mapFile));
+        Item addedItem = findItemByTitle("Title 0");
+
+        perfomImportScript(importArgs("-r", safDir, mapFile));
+
+        assertNotEquals(addedItem.getID(), findItemByTitle("Title 0").getID());
+    }
+
+    @Test
+    public void testRunReportsUnknownLicense() throws Exception {
+        createImportedLicense();
+        Path safDir = createSafWithOneUnknownLicense();
+        String[] args = ArrayUtils.add(importArgs("-a", safDir, Path.of(tempDir + "/mapfile.out")), "-v");
+
+        Exception e = assertThrows(Exception.class, () -> perfomImportScript(args));
+        assertThat(e.getMessage(), containsString("item_001"));
+        assertThat(e.getMessage(), containsString("no license is named Unknown Licence"));
+        assertFalse(isInRepository("Title 0"));
+    }
+
+    @Test
+    public void importSkipsRelationshipToItemWithUnknownLicense() throws Exception {
+        assertRelationshipToSkippedItemIsLeftOut("folderName:item_001");
+    }
+
+    @Test
+    public void importSkipsRelationshipByMetadataToItemWithUnknownLicense() throws Exception {
+        assertRelationshipToSkippedItemIsLeftOut("dc.title:Title 1");
+    }
+
+    @Test
+    public void ambiguousRelationshipStopsImportWithSkippedItem() throws Exception {
+        createImportedLicense();
+        context.turnOffAuthorisationSystem();
+        ItemBuilder.createItem(context, collection).withTitle("Same title").build();
+        ItemBuilder.createItem(context, collection).withTitle("Same title").build();
+        context.restoreAuthSystemState();
+        Path safDir = createSafWithOneUnknownLicense();
+        Files.writeString(safDir.resolve("item_000/relationships"),
+                "relation.isAuthorOfPublication dc.title:Same title");
+
+        Exception e = assertThrows(Exception.class, () -> perfomImportScript(
+                importArgs("-a", safDir, Path.of(tempDir + "/mapfile.out"))));
+        assertThat(e.getMessage(), containsString("Ambiguous reference"));
+    }
+
+    private void assertRelationshipToSkippedItemIsLeftOut(String skippedItem) throws Exception {
+        createImportedLicense();
+        Path safDir = createSafWithOneUnknownLicense();
+        Files.writeString(safDir.resolve("item_000/relationships"),
+                "relation.isAuthorOfPublication " + skippedItem);
+
+        Exception e = assertThrows(Exception.class, () -> perfomImportScript(
+                importArgs("-a", safDir, Path.of(tempDir + "/mapfile.out"))));
+        assertThat(e.getMessage(), containsString("no license is named Unknown Licence"));
+        assertItemWithLicensedFile("Title 0");
+        assertEquals(0, relationshipService.findByItem(context, findItemByTitle("Title 0")).size());
+    }
+
+    @Test
+    public void replaceKeepsItemWithUnknownLicense() throws Exception {
+        createImportedLicense();
+        Path safDir = createSafWithOneUnknownLicense();
+        context.turnOffAuthorisationSystem();
+        List<String> mapLines = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            Item item = ItemBuilder.createItem(context, collection).withTitle("Old Title " + i).build();
+            mapLines.add("item_00" + i + " " + item.getHandle());
+        }
+        context.restoreAuthSystemState();
+        Item keptItem = findItemByTitle("Old Title 1");
+        String keptHandle = keptItem.getHandle();
+        Path mapFile = Files.write(Path.of(tempDir + "/mapfile.out"), mapLines);
+
+        Exception e = assertThrows(Exception.class, () -> perfomImportScript(importArgs("-r", safDir, mapFile)));
+        assertThat(e.getMessage(), containsString("item_001"));
+        assertThat(e.getMessage(), containsString("no license is named Unknown Licence"));
+
+        assertItemWithLicensedFile("Title 0");
+        assertItemWithLicensedFile("Title 2");
+        assertFalse(isInRepository("Title 1"));
+        assertEquals(keptItem.getID(), findItemByTitle("Old Title 1").getID());
+        assertEquals(keptHandle, findItemByTitle("Old Title 1").getHandle());
+        assertFalse(Files.exists(safDir.resolve("item_001/handle")));
+        assertEquals(mapLines, Files.readAllLines(mapFile));
+    }
+
+    @Test
+    public void replaceImportsItemWithFreeTextRightsLikeAdd() throws Exception {
+        createImportedLicense();
+        Path safDir = Files.createDirectory(Path.of(tempDir + "/test"));
+        addItemToSaf(safDir, "item_000", "Title 0", "Free text", null);
+        Path mapFile = Path.of(tempDir + "/mapfile.out");
+        perfomImportScript(importArgs("-a", safDir, mapFile));
+        Item addedItem = findItemByTitle("Title 0");
+        String handle = addedItem.getHandle();
+        assertFreeTextRights(addedItem);
+
+        perfomImportScript(importArgs("-r", safDir, mapFile));
+        Item replacedItem = findItemByTitle("Title 0");
+        assertNotEquals(addedItem.getID(), replacedItem.getID());
+        assertEquals(handle, replacedItem.getHandle());
+        assertFreeTextRights(replacedItem);
+    }
+
+    @Test
+    public void testRunOfReplaceChangesNothing() throws Exception {
+        createImportedLicense();
+        Path safDir = createSafWithOneUnknownLicense();
+        addItemToSaf(safDir, "item_001", "Title 1", "Imported Licence", "PUB");
+        Path mapFile = Path.of(tempDir + "/mapfile.out");
+        perfomImportScript(importArgs("-a", safDir, mapFile));
+        Item addedItem = findItemByTitle("Title 0");
+        List<String> mapLines = Files.readAllLines(mapFile);
+
+        perfomImportScript(ArrayUtils.add(importArgs("-r", safDir, mapFile), "-v"));
+        assertEquals(addedItem.getID(), findItemByTitle("Title 0").getID());
+        assertItemWithLicensedFile("Title 0");
+        assertFalse(Files.exists(safDir.resolve("item_000/handle")));
+        assertEquals(mapLines, Files.readAllLines(mapFile));
     }
 
     @Test
@@ -802,6 +1047,68 @@ public class ItemImportCLIIT extends AbstractIntegrationTestWithDatabase {
         Files.writeString(Path.of(itemDir + "/contents"), "file1.txt");
         Files.writeString(Path.of(itemDir + "/file1.txt"), "TEST TEST TEST");
         return safDir;
+    }
+
+    private Path createSafWithOneUnknownLicense() throws IOException {
+        Path safDir = Files.createDirectory(Path.of(tempDir + "/test"));
+        addItemToSaf(safDir, "item_000", "Title 0", "Imported Licence", "PUB");
+        addItemToSaf(safDir, "item_001", "Title 1", "Unknown Licence", "PUB");
+        addItemToSaf(safDir, "item_002", "Title 2", "Imported Licence", "PUB");
+        return safDir;
+    }
+
+    private void addItemToSaf(Path safDir, String folder, String title, String licenseName, String licenseLabel)
+            throws IOException {
+        Path itemDir = Files.createDirectories(safDir.resolve(folder));
+        Files.writeString(itemDir.resolve("dublin_core.xml"),
+                "<dublin_core>\n" +
+                "    <dcvalue element=\"title\" qualifier=\"none\">" + title + "</dcvalue>\n" +
+                (licenseName == null ? "" : "    <dcvalue element=\"rights\" qualifier=\"none\">" + licenseName
+                        + "</dcvalue>\n") +
+                (licenseLabel == null ? "" : "    <dcvalue element=\"rights\" qualifier=\"label\">" + licenseLabel
+                        + "</dcvalue>\n") +
+                "</dublin_core>");
+        Files.writeString(itemDir.resolve("contents"), "file1.txt");
+        Files.writeString(itemDir.resolve("file1.txt"), "TEST TEST TEST");
+    }
+
+    private void createTemplateItem(String rightsQualifier, String value) throws Exception {
+        context.turnOffAuthorisationSystem();
+        collection = context.reloadEntity(collection);
+        Item templateItem = itemService.createTemplateItem(context, collection);
+        itemService.addMetadata(context, templateItem, "dc", "rights", rightsQualifier, null, value);
+        itemService.update(context, templateItem);
+        context.commit();
+        context.restoreAuthSystemState();
+    }
+
+    private void setEntityTypeInSaf(Path safDir, String folder, String entityType) throws IOException {
+        Files.writeString(safDir.resolve(folder).resolve("metadata_dspace.xml"),
+                "<dublin_core schema=\"dspace\">\n" +
+                "    <dcvalue element=\"entity\" qualifier=\"type\">" + entityType + "</dcvalue>\n" +
+                "</dublin_core>");
+    }
+
+    private String[] importArgs(String command, Path safDir, Path mapFile) {
+        return new String[] { "import", command, "-e", admin.getEmail(), "-c", collection.getID().toString(),
+                "-s", safDir.toString(), "-m", mapFile.toString() };
+    }
+
+    private boolean isInRepository(String title) throws Exception {
+        return itemService.findByMetadataField(context, "dc", "title", null, title).hasNext();
+    }
+
+    private void assertItemWithLicensedFile(String title) throws Exception {
+        assertTrue(title + " is not imported", isInRepository(title));
+        Bitstream bitstream = findItemByTitle(title).getBundles("ORIGINAL").get(0).getBitstreams().get(0);
+        assertEquals(1, clarinLicenseResourceMappingService.findByBitstreamUUID(context, bitstream.getID()).size());
+    }
+
+    private void assertFreeTextRights(Item item) throws Exception {
+        assertEquals("Free text", itemService.getMetadataFirstValue(item, "dc", "rights", null, Item.ANY));
+        assertEquals(0, itemService.getMetadata(item, "dc", "rights", "label", Item.ANY).size());
+        Bitstream bitstream = item.getBundles("ORIGINAL").get(0).getBitstreams().get(0);
+        assertEquals(0, clarinLicenseResourceMappingService.findByBitstreamUUID(context, bitstream.getID()).size());
     }
 
     private void perfomImportScript(String[] args)

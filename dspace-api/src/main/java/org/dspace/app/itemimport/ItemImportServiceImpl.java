@@ -41,6 +41,7 @@ import java.util.Arrays;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -209,6 +210,9 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
     //remember which folder item was imported from
     Map<String, Item> itemFolderMap = null;
 
+    // folders of the items with an unknown license and the reason
+    private Map<String, String> skippedItems = new LinkedHashMap<>();
+
     @Override
     public void afterPropertiesSet() throws Exception {
         tempWorkDir = configurationService.getProperty("org.dspace.app.batchitemimport.work.dir");
@@ -268,6 +272,7 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
             // mode
 
             itemFolderMap = new HashMap<>();
+            skippedItems = new LinkedHashMap<>();
 
             logDebug("Adding items from directory: " + sourceDir);
             logDebug("Generating mapfile: " + mapFile);
@@ -305,9 +310,7 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
                     logInfo("Skipping import of " + dircontents[i]);
 
                     //we still need the item in the map for relationship linking
-                    String skippedHandle = skipItems.get(dircontents[i]);
-                    Item skippedItem = (Item) handleService.resolveToObject(c, skippedHandle);
-                    itemFolderMap.put(dircontents[i], skippedItem);
+                    itemFolderMap.put(dircontents[i], resolveItem(c, skipItems.get(dircontents[i])));
 
                 } else {
                     List<Collection> clist;
@@ -326,6 +329,10 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
                         }
                     } else {
                         clist = mycollections;
+                    }
+
+                    if (skipUnknownLicense(c, clist, sourceDir, dircontents[i], template)) {
+                        continue;
                     }
 
                     Item item = addItem(c, clist, sourceDir, dircontents[i], mapOut, template);
@@ -383,7 +390,13 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
                         //find referenced item
                         Item relationItem = resolveRelatedItem(c, itemIdentifier);
                         if (null == relationItem) {
-                            throw new Exception("Could not find item for " + itemIdentifier);
+                            if (skippedItems.isEmpty()) {
+                                throw new Exception("Could not find item for " + itemIdentifier);
+                            }
+                            // it is probably one of the skipped items
+                            logError("No relationship (type: " + relationshipType + ") from " + folderName + " to " +
+                                itemIdentifier + ", because the related item was not found.");
+                            continue;
                         }
 
                         addRelationship(c, item, relationItem, relationshipType);
@@ -442,6 +455,11 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
             rightItem = item;
         }
 
+        if (isResume && hasRelationship(c, leftItem, rightItem, foundRelationshipType)) {
+            // added before the import was resumed
+            return;
+        }
+
         // Create the relationship, appending to the end
         Relationship persistedRelationship = relationshipService.create(
             c, leftItem, rightItem, foundRelationshipType, -1, -1
@@ -450,6 +468,12 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
 
         logInfo("\tAdded relationship (type: " + relationshipType + ") from " +
             leftItem.getHandle() + " to " + rightItem.getHandle());
+    }
+
+    private boolean hasRelationship(Context c, Item leftItem, Item rightItem, RelationshipType relationshipType)
+            throws SQLException {
+        return relationshipService.findByItemAndRelationshipType(c, leftItem, relationshipType).stream()
+            .anyMatch(relationship -> relationship.getRightItem().equals(rightItem));
     }
 
     /**
@@ -612,8 +636,8 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
      * @param c current DSpace session.
      * @param metaKey name of the metadata field to match.
      * @param metaValue value to be matched.
-     * @return the matching Item.
-     * @throws Exception if single item not found.
+     * @return the matching Item, or null.
+     * @throws Exception if more items are found.
      */
     protected Item findItemByMetaValue(Context c, String metaKey, String metaValue) throws Exception {
 
@@ -642,10 +666,6 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
             throw new Exception("Error looking up item by metadata reference: " + metaKey, e);
         }
 
-        if (item == null) {
-            throw new Exception("Item not found by metadata reference: " + metaKey);
-        }
-
         return item;
 
     }
@@ -653,6 +673,8 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
     @Override
     public void replaceItems(Context c, List<Collection> mycollections,
                              String sourceDir, String mapFile, boolean template) throws Exception {
+        skippedItems = new LinkedHashMap<>();
+
         // verify the source directory
         File d = new java.io.File(sourceDir);
 
@@ -671,6 +693,10 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
             String newItemName = mapEntry.getKey();
             String oldHandle = mapEntry.getValue();
 
+            if (skipUnknownLicense(c, mycollections, sourceDir, newItemName, template)) {
+                continue;
+            }
+
             Item oldItem = null;
 
             if (oldHandle.indexOf('/') != -1) {
@@ -680,6 +706,11 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
                 oldItem = (Item) handleService.resolveToObject(c, oldHandle);
             } else {
                 oldItem = itemService.findByIdOrLegacyId(c, oldHandle);
+            }
+
+            if (isTest) {
+                addItem(c, mycollections, sourceDir, newItemName, null, template);
+                continue;
             }
 
             /* Rather than exposing public item methods to change handles --
@@ -719,7 +750,11 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
                 continue;
             }
 
-            final ClarinLicense license = clarinLicenseService.findByName(c, licenseName);
+            final ClarinLicense license = clarinLicenseService.findByItem(c, newItem);
+            if (Objects.isNull(license)) {
+                // dc.rights is a free text, the item stays as addItem made it
+                continue;
+            }
             for (Bundle bundle : newItem.getBundles(CONTENT_BUNDLE_NAME)) {
                 for (Bitstream b : bundle.getBitstreams()) {
                     this.clarinLicenseResourceMappingService.detachLicenses(c, b);
@@ -731,7 +766,9 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
             itemService.clearMetadata(c, newItem, "dc", "rights", "label", Item.ANY);
             itemService.addMetadata(c, newItem, "dc", "rights", "label", Item.ANY,
                     license.getNonExtendedClarinLicenseLabel().getLabel());
-            clarinItemService.updateItemFilesMetadata(c, newItem);
+            if (!newItem.getBundles(CONTENT_BUNDLE_NAME).isEmpty()) {
+                clarinItemService.updateItemFilesMetadata(c, newItem);
+            }
 
             itemService.update(c, newItem);
             c.uncacheEntity(newItem);
@@ -740,6 +777,8 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
 
     @Override
     public void deleteItems(Context c, String mapFile) throws Exception {
+        skippedItems = new LinkedHashMap<>();
+
         logInfo("Deleting items listed in mapfile: " + mapFile);
 
         // read in the mapfile
@@ -803,14 +842,7 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
             myitem = wi.getItem();
         }
 
-        // normalize and validate path to make sure itemname doesn't contain path traversal
-        Path itemPath = new File(path + File.separatorChar + itemname + File.separatorChar)
-            .toPath().normalize();
-        if (!itemPath.startsWith(path)) {
-            throw new IOException("Illegal item metadata path: '" + itemPath);
-        }
-        // Normalization chops off the last separator, and we need to put it back
-        String itemPathDir = itemPath.toString() + File.separatorChar;
+        String itemPathDir = getItemPathDir(path, itemname);
 
         // now fill out dublin core for item
         loadMetadata(c, myitem, itemPathDir);
@@ -886,6 +918,17 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
         return myitem;
     }
 
+    private String getItemPathDir(String path, String itemname) throws IOException {
+        // normalize and validate path to make sure itemname doesn't contain path traversal
+        Path itemPath = new File(path + File.separatorChar + itemname + File.separatorChar)
+            .toPath().normalize();
+        if (!itemPath.startsWith(path)) {
+            throw new IOException("Illegal item metadata path: '" + itemPath);
+        }
+        // Normalization chops off the last separator, and we need to put it back
+        return itemPath.toString() + File.separatorChar;
+    }
+
     // remove, given the actual item
     protected void deleteItem(Context c, Item myitem) throws Exception {
         if (!isTest) {
@@ -932,25 +975,13 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
             String line;
 
             while ((line = is.readLine()) != null) {
-                String myFile;
-                String myHandle;
-
-                // a line should be archive filename<whitespace>handle
-                StringTokenizer st = new StringTokenizer(line);
-
-                if (st.hasMoreTokens()) {
-                    myFile = st.nextToken();
-                } else {
+                // a line should be archive filename<whitespace>handle, the filename can have spaces
+                String[] fileAndHandle = line.trim().split("\\s+(?=\\S+$)");
+                if (fileAndHandle.length != 2) {
                     throw new Exception("Bad mapfile line:\n" + line);
                 }
 
-                if (st.hasMoreTokens()) {
-                    myHandle = st.nextToken();
-                } else {
-                    throw new Exception("Bad mapfile line:\n" + line);
-                }
-
-                myHash.put(myFile, myHandle);
+                myHash.put(fileAndHandle[0], fileAndHandle[1]);
             }
         } finally {
             if (is != null) {
@@ -959,6 +990,66 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
         }
 
         return myHash;
+    }
+
+    /**
+     * Skip an item when the repository does not have the license from its metadata. It is checked before
+     * the item is created or its old version is deleted, so nothing has to be reverted. Without a license label
+     * dc.rights is a free text and the item is not skipped.
+     *
+     * @param c             the context
+     * @param mycollections the collections of the item
+     * @param sourceDir     the directory with the item directories
+     * @param itemname      the name of the item directory
+     * @param template      whether the item gets the metadata of the collection template
+     * @return true if the item is skipped
+     * @throws Exception if the metadata files cannot be read
+     */
+    private boolean skipUnknownLicense(Context c, List<Collection> mycollections, String sourceDir, String itemname,
+                                       boolean template) throws Exception {
+        Item templateItem = template ? mycollections.get(0).getTemplateItem() : null;
+        String itemPathDir = getItemPathDir(sourceDir, itemname);
+        List<Document> documents = new ArrayList<>();
+        documents.add(loadXML(itemPathDir + "dublin_core.xml"));
+        for (File file : new File(itemPathDir).listFiles(metadataFileFilter)) {
+            documents.add(loadXML(file.getAbsolutePath()));
+        }
+
+        List<String> names = getRights(templateItem, documents, null);
+        List<String> labels = getRights(templateItem, documents, "label");
+        if (labels.isEmpty() || Objects.nonNull(clarinLicenseService.findByNameOrLink(c,
+                names.isEmpty() ? null : names.get(0), getRights(templateItem, documents, "uri")))) {
+            return false;
+        }
+
+        String reason = names.isEmpty() ? "it has a license label, but no dc.rights"
+            : "no license is named " + names.get(0);
+        skippedItems.put(itemname, reason);
+        logError("Skipping item " + itemname + ": " + reason);
+        return true;
+    }
+
+    private List<String> getRights(Item templateItem, List<Document> documents, String qualifier)
+        throws XPathExpressionException {
+        List<String> values = new ArrayList<>();
+        if (templateItem != null) {
+            itemService.getMetadata(templateItem, "dc", "rights", qualifier, Item.ANY)
+                .forEach(metadataValue -> values.add(metadataValue.getValue()));
+        }
+        XPath xPath = XPathFactory.newInstance().newXPath();
+        String qualifierCondition = qualifier == null ? "not(@qualifier) or @qualifier='' or @qualifier='none'"
+            : "@qualifier='" + qualifier + "'";
+        for (Document document : documents) {
+            NodeList nodes = (NodeList) xPath.evaluate("/dublin_core[not(@schema) or @schema='dc']" +
+                "/dcvalue[@element='rights'][" + qualifierCondition + "]", document, XPathConstants.NODESET);
+            for (int i = 0; i < nodes.getLength(); i++) {
+                String value = StringUtils.trimToNull(getStringValue(nodes.item(i)));
+                if (value != null) {
+                    values.add(value);
+                }
+            }
+        }
+        return values;
     }
 
     /**
@@ -2513,6 +2604,11 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
     @Override
     public void setHandler(DSpaceRunnableHandler handler) {
         this.handler = handler;
+    }
+
+    @Override
+    public Map<String, String> getSkippedItems() {
+        return skippedItems;
     }
 
     private void logInfo(String message) {

@@ -10,6 +10,7 @@ package org.dspace.app.itemimport.service;
 import java.io.File;
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 
 import jakarta.mail.MessagingException;
 import org.dspace.app.itemimport.BatchUpload;
@@ -249,4 +250,11 @@ public interface ItemImportService {
      * @param handler
      */
     public void setHandler(DSpaceRunnableHandler handler);
+
+    /**
+     * Get the items which the last run did not import because the repository does not have their license.
+     *
+     * @return the name of the item directory and the reason
+     */
+    public Map<String, String> getSkippedItems();
 }
