@@ -389,16 +389,21 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
                             continue;
                         }
 
-                        if (skippedItems.containsKey(itemIdentifier.replaceFirst("^(folderName|rowName):", ""))) {
-                            logError("No relationship (type: " + relationshipType + ") from " + folderName + " to " +
-                                itemIdentifier + ", because the related item was skipped.");
-                            continue;
-                        }
-
                         //find referenced item
-                        Item relationItem = resolveRelatedItem(c, itemIdentifier);
-                        if (null == relationItem) {
-                            throw new Exception("Could not find item for " + itemIdentifier);
+                        Item relationItem;
+                        try {
+                            relationItem = resolveRelatedItem(c, itemIdentifier);
+                            if (null == relationItem) {
+                                throw new Exception("Could not find item for " + itemIdentifier);
+                            }
+                        } catch (Exception e) {
+                            if (skippedItems.isEmpty()) {
+                                throw e;
+                            }
+                            // it is probably one of the skipped items
+                            logError("No relationship (type: " + relationshipType + ") from " + folderName + " to " +
+                                itemIdentifier + ". " + e.getMessage());
+                            continue;
                         }
 
                         addRelationship(c, item, relationItem, relationshipType);
