@@ -9,6 +9,7 @@ package org.dspace.app.rest;
 
 import static com.jayway.jsonpath.JsonPath.read;
 import static com.jayway.jsonpath.matchers.JsonPathMatchers.hasJsonPath;
+import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.nullValue;
@@ -4251,6 +4252,40 @@ public class ResourcePolicyRestRepositoryIT extends AbstractControllerIntegratio
                 .perform(get("/api/authz/resourcepolicies/search/embargo?hasEndDate=true"))
                 .andExpect(jsonPath("$.page.totalElements", is(baselineCount + 3)));
                 // rpWithEndDate + rpWithEndDate2 + rpWithBothDates
+    }
+
+    @Test
+    public void findEmbargoWithoutStartDate() throws Exception {
+        setupEmbargoTestData();
+        int expected = resourcePolicyService.countAll(context) - resourcePolicyService.countByDate(context, true, null);
+
+        getClient(getAuthToken(admin.getEmail(), password))
+                .perform(get("/api/authz/resourcepolicies/search/embargo?hasStartDate=false&size=100"))
+                .andExpect(jsonPath("$._embedded.resourcepolicies[*].startDate", everyItem(nullValue())))
+                .andExpect(jsonPath("$.page.totalElements", is(expected)));
+    }
+
+    @Test
+    public void findEmbargoWithoutEndDate() throws Exception {
+        setupEmbargoTestData();
+        int expected = resourcePolicyService.countAll(context) - resourcePolicyService.countByDate(context, null, true);
+
+        getClient(getAuthToken(admin.getEmail(), password))
+                .perform(get("/api/authz/resourcepolicies/search/embargo?hasEndDate=false&size=100"))
+                .andExpect(jsonPath("$._embedded.resourcepolicies[*].endDate", everyItem(nullValue())))
+                .andExpect(jsonPath("$.page.totalElements", is(expected)));
+    }
+
+    @Test
+    public void findEmbargoWithEndDateAndWithoutStartDate() throws Exception {
+        int baselineCount = resourcePolicyService.countByDate(context, false, true);
+
+        setupEmbargoTestData();
+
+        getClient(getAuthToken(admin.getEmail(), password))
+                .perform(get("/api/authz/resourcepolicies/search/embargo?hasStartDate=false&hasEndDate=true"))
+                .andExpect(jsonPath("$.page.totalElements", is(baselineCount + 2)));
+                // rpWithEndDate + rpWithEndDate2
     }
 
     @Test

@@ -36,6 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.io.InputStream;
 import java.nio.charset.Charset;
 import java.time.Period;
+import java.util.List;
 import java.util.UUID;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -1285,6 +1286,20 @@ public class DiscoveryRestControllerIT extends AbstractControllerIntegrationTest
             SortOptionMatcher.sortOptionMatcher(
                 "dc.date.issued", DiscoverySortFieldConfiguration.SORT_ORDER.desc.name())
                    )));
+    }
+
+    @Test
+    public void sortOptionsHaveBothDirectionsInEveryViewTest() throws Exception {
+        for (String configuration : List.of("community", "collection", "workspace", "workflow", "workflowAdmin",
+                                            "supervision", "administrativeView", "undiscoverable",
+                                            "default-relationships", "publication", "publication-relationships")) {
+            getClient().perform(get("/api/discover/search").param("configuration", configuration))
+                       .andExpect(status().isOk())
+                       .andExpect(jsonPath("$.sortOptions[?(@.name == 'dc.title')].sortOrder",
+                                           containsInAnyOrder("asc", "desc")))
+                       .andExpect(jsonPath("$.sortOptions[?(@.name == 'dc.date.issued')].sortOrder",
+                                           containsInAnyOrder("asc", "desc")));
+        }
     }
 
     @Test
