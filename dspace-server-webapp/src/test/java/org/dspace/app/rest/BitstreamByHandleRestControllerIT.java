@@ -24,6 +24,7 @@ import org.apache.commons.io.IOUtils;
 import org.dspace.app.rest.test.AbstractControllerIntegrationTest;
 import org.dspace.authorize.service.AuthorizeService;
 import org.dspace.builder.BitstreamBuilder;
+import org.dspace.builder.BitstreamFormatBuilder;
 import org.dspace.builder.BundleBuilder;
 import org.dspace.builder.CollectionBuilder;
 import org.dspace.builder.CommunityBuilder;
@@ -840,6 +841,25 @@ public class BitstreamByHandleRestControllerIT extends AbstractControllerIntegra
                 .andExpect(status().isUnauthorized())
                 .andExpect(header().doesNotExist(HttpHeaders.CONTENT_RANGE))
                 .andExpect(content().string(""));
+    }
+
+    @Test
+    public void downloadBitstreamWithoutMimeTypeByHandle() throws Exception {
+        Bitstream bitstream = createBitstream("content");
+        Item item = bitstream.getBundles().get(0).getItems().get(0);
+        for (String mimeType : new String[] {null, "", " "}) {
+            context.turnOffAuthorisationSystem();
+            bitstream = context.reloadEntity(bitstream);
+            bitstream.setFormat(context, BitstreamFormatBuilder.createBitstreamFormat(context)
+                .withShortDescription("Format with MIME type '" + mimeType + "'").withMimeType(mimeType).build());
+            bitstreamService.update(context, bitstream);
+            context.restoreAuthSystemState();
+
+            getClient().perform(get(ENDPOINT_BASE + "/" + item.getHandle() + "/range.txt"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "application/octet-stream;charset=UTF-8"))
+                .andExpect(content().string("content"));
+        }
     }
 
     private Bitstream createBitstream(String bitstreamContent) throws Exception {
