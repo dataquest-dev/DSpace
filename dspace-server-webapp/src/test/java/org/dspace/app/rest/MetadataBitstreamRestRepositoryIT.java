@@ -33,6 +33,7 @@ import org.dspace.app.util.Util;
 import org.dspace.authorize.AuthorizeException;
 import org.dspace.authorize.service.AuthorizeService;
 import org.dspace.builder.BitstreamBuilder;
+import org.dspace.builder.BitstreamFormatBuilder;
 import org.dspace.builder.ClarinLicenseBuilder;
 import org.dspace.builder.ClarinLicenseLabelBuilder;
 import org.dspace.builder.CollectionBuilder;
@@ -177,6 +178,25 @@ public class MetadataBitstreamRestRepositoryIT extends AbstractControllerIntegra
                         .value(Matchers.containsInAnyOrder(Matchers.containsString(url))));
 
         assertTrue("Expects preview content created and stored.", previewContentService.hasPreview(context, bts));
+    }
+
+    @Test
+    public void primaryFileWithoutMimeTypeIsListedAndItemHasNoThumbnail() throws Exception {
+        context.turnOffAuthorisationSystem();
+        bts.setFormat(context, BitstreamFormatBuilder.createBitstreamFormat(context)
+                .withShortDescription("Format without MIME type").build());
+        bitstreamService.update(context, bts);
+        bts.getBundles().get(0).setPrimaryBitstreamID(bts);
+        bundleService.create(context, publicItem, "THUMBNAIL");
+        context.restoreAuthSystemState();
+
+        getClient().perform(get("/api/core/items/" + publicItem.getID() + "/thumbnail"))
+                .andExpect(status().isNoContent());
+        getClient().perform(get(METADATABITSTREAM_SEARCH_BY_HANDLE_ENDPOINT)
+                        .param("handle", publicItem.getHandle())
+                        .param("fileGrpType", FILE_GRP_TYPE))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$._embedded.metadatabitstreams[*].name").value(Matchers.contains("Bitstream")));
     }
 
     @Test

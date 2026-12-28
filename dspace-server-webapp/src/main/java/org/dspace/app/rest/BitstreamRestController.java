@@ -50,6 +50,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.rest.webmvc.ResourceNotFoundException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PostAuthorize;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -172,7 +173,7 @@ public class BitstreamRestController {
         // Get bitstream metadata
         Long lastModified = bitstreamService.getLastModified(bit);
         BitstreamFormat format = bit.getFormat(context);
-        String mimetype = format.getMIMEType();
+        String mimetype = StringUtils.defaultIfBlank(format.getMIMEType(), MediaType.APPLICATION_OCTET_STREAM_VALUE);
         String name = getBitstreamName(bit, format);
         if (StringUtils.isBlank(request.getHeader("Range"))) {
             //We only log a download request when serving a request without Range header. This is because
@@ -357,7 +358,8 @@ public class BitstreamRestController {
      */
     private boolean checkFormatForContentDispositionInline(BitstreamFormat format) {
         // Undefined or Unknown formats should ALWAYS be downloaded for additional security.
-        if (format == null || format.getSupportLevel() == BitstreamFormat.UNKNOWN) {
+        if (format == null || format.getSupportLevel() == BitstreamFormat.UNKNOWN
+            || StringUtils.isBlank(format.getMIMEType())) {
             return false;
         }
 
