@@ -10,12 +10,9 @@ package org.dspace.versioning;
 import java.io.IOException;
 import java.sql.SQLException;
 import java.time.LocalDate;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.stream.Collectors;
 
-import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.Logger;
 import org.dspace.authorize.AuthorizeException;
 import org.dspace.authorize.ResourcePolicy;
@@ -47,6 +44,7 @@ public class DefaultItemVersionProvider extends AbstractVersionProvider implemen
 
     Logger log = org.apache.logging.log4j.LogManager.getLogger(DefaultItemVersionProvider.class);
     private static final String UNTITLED = "Untitled"; // Default title for items without a name
+    private static final String VERSION_DATE = " \\(\\d{4}-\\d{2}-\\d{2}\\)$";
     private static final List<String> LINK_QUALIFIERS = List.of("replaces", "isreplacedby");
 
     @Autowired(required = true)
@@ -198,16 +196,7 @@ public class DefaultItemVersionProvider extends AbstractVersionProvider implemen
             // are added to the previous item in the VersionRestRepository.
             manageRelationMetadata(c, itemNew, previousItem);
 
-            DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd");
-            String formattedDate = LocalDate.now().format(formatter);
-            String itemName = getNameWithoutVersionDate(c, previousItem, formatter);
-            if (itemName == null) {
-                itemName = UNTITLED;
-            }
-            String titleWithDate = itemName + " (" + formattedDate + ")";
-            // Set the item's title with the formatted date appended
-            itemService.setMetadataSingleValue(c, itemNew, MetadataSchemaEnum.DC.getName(),
-                    "title", null, Item.ANY, titleWithDate);
+            addDateToTitles(c, itemNew, previousItem);
 
             itemService.update(c, itemNew);
             return itemNew;
@@ -217,15 +206,22 @@ public class DefaultItemVersionProvider extends AbstractVersionProvider implemen
     }
 
     /**
-     * The name of the item without the date added when the item was made as a new version.
+     * Add the date of today to all titles of the new version. Every version except the first one has such a date
+     * already, so it is replaced.
      */
-    private String getNameWithoutVersionDate(Context c, Item item, DateTimeFormatter formatter) throws SQLException {
-        Version version = versioningService.getVersion(c, item);
-        if (version.getVersionNumber() == 1) {
-            return item.getName();
+    private void addDateToTitles(Context c, Item itemNew, Item previousItem) throws SQLException {
+        String date = " (" + LocalDate.now() + ")";
+        boolean replaceDate = versioningService.getVersion(c, previousItem).getVersionNumber() != 1;
+
+        List<MetadataValue> titles =
+            itemService.getMetadata(itemNew, MetadataSchemaEnum.DC.getName(), "title", null, Item.ANY);
+        if (titles.isEmpty()) {
+            itemService.addMetadata(c, itemNew, MetadataSchemaEnum.DC.getName(), "title", null, null, UNTITLED + date);
         }
-        LocalDate versionDate = LocalDate.ofInstant(version.getVersionDate(), ZoneId.systemDefault());
-        return StringUtils.removeEnd(item.getName(), " (" + formatter.format(versionDate) + ")");
+        for (MetadataValue title : titles) {
+            String value = replaceDate ? title.getValue().replaceFirst(VERSION_DATE, "") : title.getValue();
+            title.setValue(value + date);
+        }
     }
 
     /**
