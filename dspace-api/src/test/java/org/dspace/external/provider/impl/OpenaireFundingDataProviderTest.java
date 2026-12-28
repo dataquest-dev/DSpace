@@ -171,6 +171,20 @@ public class OpenaireFundingDataProviderTest extends AbstractDSpaceTest {
     }
 
     @Test
+    public void testProjectWithoutTitleHasAName() throws Exception {
+        OpenaireFundingDataProvider provider = provider("{'results': ["
+                + "{'code': 'ANR-25-CFFS-0056', 'title': null, 'acronym': 'EMBRACE'},"
+                + "{'code': '3/2002/396', 'title': null, 'acronym': null}]}");
+
+        List<ExternalDataObject> projects = provider.searchExternalDataObjects("EMBRACE", 0, 10);
+
+        assertEquals("EMBRACE", projects.get(0).getValue());
+        assertEquals("EMBRACE", projects.get(0).getDisplayValue());
+        assertMetadata(projects.get(0), "dc", "title", null, "EMBRACE");
+        assertMetadata(projects.get(1), "dc", "title", null, "3/2002/396");
+    }
+
+    @Test
     public void testQueryIsPlainText() throws Exception {
         OpenaireFundingDataProvider provider = provider(null);
 
