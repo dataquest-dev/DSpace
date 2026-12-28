@@ -65,9 +65,9 @@ public class OpenaireFundingDataProvider extends AbstractExternalDataProvider {
     private static final int LIMIT_MAX = 100;
 
     /**
-     * Openaire reads these as operators and refuses the ones that are not complete
+     * Openaire reads these words as operators, unless they are in quotes
      */
-    private static final Pattern OPERATORS = Pattern.compile("[\"()]|\\b(AND|OR|NOT)\\b");
+    private static final Pattern OPERATORS = Pattern.compile("(?<!\\S)(AND|OR|NOT|\\S*[()]\\S*)(?!\\S)");
 
     /**
      * Source identifier (defined in beans)
@@ -125,8 +125,12 @@ public class OpenaireFundingDataProvider extends AbstractExternalDataProvider {
      * @return Openaire Response, null if there is nothing to search or Openaire does not answer
      */
     private JsonNode searchByQuery(String query, int page, int size) {
-        String text = StringUtils.normalizeSpace(OPERATORS.matcher(query).replaceAll(" "));
-        return text.isEmpty() ? null : connector.searchProjectByKeywords(page, size, encodeValue(text));
+        String text = StringUtils.normalizeSpace(query.replace('"', ' '));
+        if (text.isEmpty()) {
+            return null;
+        }
+        text = OPERATORS.matcher(text).replaceAll("\"$1\"");
+        return connector.searchProjectByKeywords(page, size, encodeValue(text));
     }
 
     private List<ExternalDataObject> getProjects(JsonNode response) {
