@@ -295,10 +295,19 @@ public class ItemImportCLIIT extends AbstractIntegrationTestWithDatabase {
 
     @Test
     public void importSkipsRelationshipToItemWithUnknownLicense() throws Exception {
+        assertRelationshipToSkippedItemIsLeftOut("folderName:item_001");
+    }
+
+    @Test
+    public void importSkipsRelationshipByMetadataToItemWithUnknownLicense() throws Exception {
+        assertRelationshipToSkippedItemIsLeftOut("dc.title:Title 1");
+    }
+
+    private void assertRelationshipToSkippedItemIsLeftOut(String skippedItem) throws Exception {
         createImportedLicense();
         Path safDir = createSafWithOneUnknownLicense();
         Files.writeString(safDir.resolve("item_000/relationships"),
-                "relation.isAuthorOfPublication folderName:item_001");
+                "relation.isAuthorOfPublication " + skippedItem);
 
         Exception e = assertThrows(Exception.class, () -> perfomImportScript(
                 importArgs("-a", safDir, Path.of(tempDir + "/mapfile.out"))));
