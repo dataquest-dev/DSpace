@@ -185,9 +185,10 @@ public class AuthorizeServiceImpl implements AuthorizeService {
         // This function throws exception if the authorization fails - if it is not reported, the license
         // restrictions are OK
         //
-        // the license confirmation is excluded when bitstream is edited,
+        // the license confirmation is excluded when bitstream is edited or deleted,
         // or when user has admin permission on bitstream object
-        if (o.getType() == Constants.BITSTREAM && action != Constants.WRITE && !isAdmin(c, o)) {
+        if (o.getType() == Constants.BITSTREAM && action != Constants.WRITE && action != Constants.DELETE
+                && !isAdmin(c, o)) {
             authorizationBitstreamUtils.authorizeBitstream(c, (Bitstream) o);
         }
         // CLARIN

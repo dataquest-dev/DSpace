@@ -8,7 +8,6 @@
 package org.dspace.app.rest.submit.step.validation;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.sql.SQLException;
 import java.util.List;
 
@@ -19,9 +18,11 @@ import org.dspace.content.Bitstream;
 import org.dspace.content.Bundle;
 import org.dspace.content.Item;
 import org.dspace.content.MetadataValue;
+import org.dspace.content.factory.ClarinServiceFactory;
 import org.dspace.content.factory.ContentServiceFactory;
-import org.dspace.content.service.BitstreamService;
+import org.dspace.content.service.BundleService;
 import org.dspace.content.service.ItemService;
+import org.dspace.content.service.clarin.ClarinLicenseResourceMappingService;
 import org.dspace.core.Constants;
 import org.dspace.core.Context;
 
@@ -34,8 +35,10 @@ public class CMDIFileBundleMaintainer {
 
     private static final String hasCMDYesOptionValue = "true";
 
-    private static BitstreamService bitstreamService = ContentServiceFactory.getInstance().getBitstreamService();
+    private static BundleService bundleService = ContentServiceFactory.getInstance().getBundleService();
     private static ItemService itemService = ContentServiceFactory.getInstance().getItemService();
+    private static ClarinLicenseResourceMappingService clarinLicenseResourceMappingService =
+            ClarinServiceFactory.getInstance().getClarinLicenseResourceMappingService();
 
     private CMDIFileBundleMaintainer() {}
 
@@ -72,28 +75,13 @@ public class CMDIFileBundleMaintainer {
 
                 // change bundle only for cmdi file
                 List<Bundle> targetBundles = itemService.getBundles(item, targetBundle);
-                InputStream inputStream = bitstreamService.retrieve(context, bitstream);
-
-                // Create a new Bitstream
-                Bitstream source = null;
-
-                if (targetBundles.size() < 1) {
-                    source = itemService.createSingleBitstream(context, inputStream, item, targetBundle);
-                } else {
-                    // we have a bundle already, just add bitstream
-                    source = bitstreamService.create(context, targetBundles.get(0), inputStream);
+                Bundle target = targetBundles.isEmpty() ? bundleService.create(context, item, targetBundle)
+                        : targetBundles.get(0);
+                bundleService.moveBitstreamToBundle(context, target, bitstream);
+                if (Constants.METADATA_BUNDLE_NAME.equals(targetBundle)) {
+                    // only the files in the ORIGINAL bundle have a license
+                    clarinLicenseResourceMappingService.detachLicenses(context, bitstream);
                 }
-
-                source.setName(context, bitstream.getName());
-                source.setSource(context, bitstream.getSource());
-                source.setFormat(context, bitstream.getFormat(context));
-
-                // add the bitstream to the right bundle
-                bitstreamService.update(context, source);
-                itemService.update(context, item);
-
-                // remove the bitstream from the bundle where it shouldn't be
-                bitstreamService.delete(context, bitstream);
             }
         }
     }

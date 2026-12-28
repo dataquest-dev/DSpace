@@ -17,11 +17,8 @@ import org.dspace.app.rest.model.patch.LateObjectEvaluator;
 import org.dspace.authorize.ResourcePolicy;
 import org.dspace.authorize.service.ResourcePolicyService;
 import org.dspace.content.Bitstream;
-import org.dspace.content.Bundle;
 import org.dspace.content.InProgressSubmission;
 import org.dspace.content.Item;
-import org.dspace.content.service.ItemService;
-import org.dspace.core.Constants;
 import org.dspace.core.Context;
 import org.dspace.core.ProvenanceService;
 import org.dspace.submit.model.UploadConfiguration;
@@ -34,10 +31,6 @@ import org.springframework.beans.factory.annotation.Autowired;
  * @author Luigi Andrea Pascarelli (luigiandrea.pascarelli at 4science.it)
  */
 public class BitstreamResourcePolicyAddPatchOperation extends AddPatchOperation<AccessConditionDTO> {
-
-
-    @Autowired
-    ItemService itemService;
 
     @Autowired
     ProvenanceService provenanceService;
@@ -57,34 +50,25 @@ public class BitstreamResourcePolicyAddPatchOperation extends AddPatchOperation<
         String[] splitPath = path.split("/");
         Item item = source.getItem();
 
-        List<Bundle> bundle = itemService.getBundles(item, Constants.CONTENT_BUNDLE_NAME);
+        Bitstream bitstream = UploadedFileUtils.findByIndex(source.getItem(), splitAbsPath[1]);
 
         UploadConfiguration uploadConfig = uploadConfigurationService.getMap().get(splitPath[2]);
-        for (Bundle bb : bundle) {
-            int idx = 0;
-            for (Bitstream bitstream : bb.getBitstreams()) {
-                if (idx == Integer.parseInt(splitAbsPath[1])) {
+        List<AccessConditionDTO> newAccessConditions = new ArrayList<AccessConditionDTO>();
+        if (splitAbsPath.length == 3) {
+            resourcePolicyService.removePolicies(context, bitstream, ResourcePolicy.TYPE_CUSTOM);
+            newAccessConditions = evaluateArrayObject((LateObjectEvaluator) value);
+        } else if (splitAbsPath.length == 4) {
+            // contains "-", call index-based accessConditions it make not sense
+            newAccessConditions.add(evaluateSingleObject((LateObjectEvaluator) value));
+        }
 
-                    List<AccessConditionDTO> newAccessConditions = new ArrayList<AccessConditionDTO>();
-                    if (splitAbsPath.length == 3) {
-                        resourcePolicyService.removePolicies(context, bitstream, ResourcePolicy.TYPE_CUSTOM);
-                        newAccessConditions = evaluateArrayObject((LateObjectEvaluator) value);
-                    } else if (splitAbsPath.length == 4) {
-                        // contains "-", call index-based accessConditions it make not sense
-                        newAccessConditions.add(evaluateSingleObject((LateObjectEvaluator) value));
-                    }
-
-                    if (CollectionUtils.isNotEmpty(newAccessConditions)) {
-                        BitstreamResourcePolicyUtils.findApplyResourcePolicy(context, uploadConfig, bitstream,
-                                                                             newAccessConditions);
-                        String name;
-                        for (AccessConditionDTO newAccessCondition : newAccessConditions) {
-                            name = newAccessCondition.getName();
-                            provenanceService.setBitstreamPolicies(context, bitstream, item, name);
-                        }
-                    }
-                }
-                idx++;
+        if (CollectionUtils.isNotEmpty(newAccessConditions)) {
+            BitstreamResourcePolicyUtils.findApplyResourcePolicy(context, uploadConfig, bitstream,
+                                                                 newAccessConditions);
+            String name;
+            for (AccessConditionDTO newAccessCondition : newAccessConditions) {
+                name = newAccessCondition.getName();
+                provenanceService.setBitstreamPolicies(context, bitstream, item, name);
             }
         }
     }

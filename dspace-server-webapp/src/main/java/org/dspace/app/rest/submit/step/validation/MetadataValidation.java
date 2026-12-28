@@ -173,7 +173,7 @@ public class MetadataValidation extends AbstractValidation {
                     }
                     if (((input.isRequired() && mdv.size() == 0) && input.isVisible(DCInput.SUBMISSION_SCOPE)
                             && !valuesRemoved)
-                            || !isValidComplexDefinitionMetadata(input, mdv)) {
+                            || isRequiredComplexFieldEmpty(input, mdv)) {
                         // Is the input required for *this* type? In other words, are we looking at a required
                         // input that is also allowed for this document type
                         if (input.isAllowedFor(documentTypeValueList)) {
@@ -182,6 +182,15 @@ public class MetadataValidation extends AbstractValidation {
                             addError(errors, ERROR_VALIDATION_REQUIRED, "/"
                                     + WorkspaceItemRestRepository.OPERATION_PATH_SECTIONS + "/" + config.getId() + "/" +
                                     input.getFieldName());
+                        }
+                    }
+                    if (input.isAllowedFor(documentTypeValueList)) {
+                        for (MetadataValue value : mdv) {
+                            if (isIncompleteComplexRow(input, value)) {
+                                addError(errors, ERROR_VALIDATION_REQUIRED, "/"
+                                        + WorkspaceItemRestRepository.OPERATION_PATH_SECTIONS + "/" + config.getId()
+                                        + "/" + input.getFieldName() + "/" + value.getPlace());
+                            }
                         }
                     }
                     if (LOCAL_METADATA_HAS_CMDI.equals(fieldName)) {
@@ -202,43 +211,33 @@ public class MetadataValidation extends AbstractValidation {
     }
 
     /**
-     * Check if the metadata values for a complex definition input are valid.
-     * Valid if:
-     * - the complex input field is required and all required nested input fields are filled in.
-     * - the complex input field is not required, if there is a valued in the nested input field - all required nested
-     *      input fields must be filled in.
-     * - the complex input field is not required, and none of the nested input fields are required.
+     * A required complex field needs at least one row with a value.
      */
-    private boolean isValidComplexDefinitionMetadata(DCInput input, List<MetadataValue> mdv) {
-        // The input is not a complex definition - do not validate it
-        if (!input.getInputType().equals("complex")) {
-            return true;
-        }
+    private boolean isRequiredComplexFieldEmpty(DCInput input, List<MetadataValue> mdv) {
+        return isComplex(input) && input.isRequired() && mdv.stream().allMatch(this::isEmptyComplexRow);
+    }
 
-        // Get the complex definition nested inputs
-        Map<String, Map<String, String>> complexDefinitionInputs = input.getComplexDefinition().getInputs();
+    /**
+     * If any nested input field of the row is filled in, all its required nested input fields must be filled in.
+     */
+    private boolean isIncompleteComplexRow(DCInput input, MetadataValue row) {
+        return isComplex(input) && !isEmptyComplexRow(row)
+                && !checkAllRequiredInputFieldsAreFilledIn(input.getComplexDefinition().getInputs(), row);
+    }
 
-        // Check valid state of the complex definition input when it is required
-        if (input.isRequired()) {
-            // There are no values in the complex input field
-            if (CollectionUtils.isEmpty(mdv)) {
-                return false;
-            }
-        } else {
-            // The complex input field is not required
-            if (CollectionUtils.isEmpty(mdv)) {
-                // There are no values in the complex input field
-                return true;
-            }
-        }
-        return checkAllRequiredInputFieldsAreFilledIn(complexDefinitionInputs, mdv);
+    private boolean isComplex(DCInput input) {
+        return "complex".equals(input.getInputType());
+    }
+
+    private boolean isEmptyComplexRow(MetadataValue row) {
+        return StringUtils.isBlank(StringUtils.remove(row.getValue(), DCInput.ComplexDefinitions.getSeparator()));
     }
 
     /**
      * Check if all required nested input fields are filled in.
      */
     private boolean checkAllRequiredInputFieldsAreFilledIn(Map<String, Map<String, String>> complexDefinitionInputs,
-                                                        List<MetadataValue> mdv) {
+                                                        MetadataValue row) {
         // If any of the nested input fields are filled in - all required nested input fields must be filled in
         int complexDefinitionIndex = -1;
         // Go through all nested input fields
@@ -256,7 +255,7 @@ public class MetadataValidation extends AbstractValidation {
 
             // Load filled in values of the nested input field
             List<String> filledInputValues = new ArrayList<>(Arrays.asList(
-                    mdv.get(0).getValue().split(DCInput.ComplexDefinitions.getSeparator(),-1)));
+                    row.getValue().split(DCInput.ComplexDefinitions.getSeparator(),-1)));
 
             // Check if the required nested input field is filled in. It is valid if there is a value in the nested
             // input. A value sent over REST can have fewer parts than the definition.

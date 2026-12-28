@@ -15,13 +15,9 @@ import org.dspace.app.rest.model.MetadataValueRest;
 import org.dspace.app.rest.model.patch.LateObjectEvaluator;
 import org.dspace.app.rest.utils.BitstreamMetadataValuePathUtils;
 import org.dspace.content.Bitstream;
-import org.dspace.content.Bundle;
 import org.dspace.content.InProgressSubmission;
-import org.dspace.content.Item;
 import org.dspace.content.MetadataValue;
 import org.dspace.content.service.BitstreamService;
-import org.dspace.content.service.ItemService;
-import org.dspace.core.Constants;
 import org.dspace.core.Context;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.util.Assert;
@@ -36,9 +32,6 @@ public class BitstreamMetadataValueReplacePatchOperation extends MetadataValueRe
     @Autowired
     BitstreamService bitstreamService;
 
-    @Autowired
-    ItemService itemService;
-
     // this is wired in the pring-dspace-core-services.xml
     BitstreamMetadataValuePathUtils bitstreamMetadataValuePathUtils;
 
@@ -51,17 +44,8 @@ public class BitstreamMetadataValueReplacePatchOperation extends MetadataValueRe
         String absolutePath = getAbsolutePath(path);
         String[] split = absolutePath.split("/");
         bitstreamMetadataValuePathUtils.validate(stepId, absolutePath);
-        Item item = source.getItem();
-        List<Bundle> bundle = itemService.getBundles(item, Constants.CONTENT_BUNDLE_NAME);
-        for (Bundle bb : bundle) {
-            int idx = 0;
-            for (Bitstream b : bb.getBitstreams()) {
-                if (idx == Integer.parseInt(split[1])) {
-                    replace(context, b, split, value);
-                }
-                idx++;
-            }
-        }
+        Bitstream b = UploadedFileUtils.findByIndex(source.getItem(), split[1]);
+        replace(context, b, split, value);
     }
 
     private void replace(Context context, Bitstream b, String[] split, Object value)

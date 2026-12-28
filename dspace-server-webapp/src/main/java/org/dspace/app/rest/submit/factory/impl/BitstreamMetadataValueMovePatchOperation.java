@@ -7,17 +7,11 @@
  */
 package org.dspace.app.rest.submit.factory.impl;
 
-import java.util.List;
-
 import jakarta.servlet.http.HttpServletRequest;
 import org.dspace.app.rest.utils.BitstreamMetadataValuePathUtils;
 import org.dspace.content.Bitstream;
-import org.dspace.content.Bundle;
 import org.dspace.content.InProgressSubmission;
-import org.dspace.content.Item;
 import org.dspace.content.service.BitstreamService;
-import org.dspace.content.service.ItemService;
-import org.dspace.core.Constants;
 import org.dspace.core.Context;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -33,9 +27,6 @@ public class BitstreamMetadataValueMovePatchOperation extends MetadataValueMoveP
     @Autowired
     BitstreamService bitstreamService;
 
-    @Autowired
-    ItemService itemService;
-
     // this is wired in the pring-dspace-core-services.xml
     BitstreamMetadataValuePathUtils bitstreamMetadataValuePathUtils;
 
@@ -48,28 +39,19 @@ public class BitstreamMetadataValueMovePatchOperation extends MetadataValueMoveP
         String absolutePath = getAbsolutePath(path);
         String[] splitTo = absolutePath.split("/");
         bitstreamMetadataValuePathUtils.validate(stepId, absolutePath);
-        Item item = source.getItem();
-        List<Bundle> bundle = itemService.getBundles(item, Constants.CONTENT_BUNDLE_NAME);
-        for (Bundle bb : bundle) {
-            int idx = 0;
-            for (Bitstream b : bb.getBitstreams()) {
-                if (idx == Integer.parseInt(splitTo[1])) {
+        Bitstream b = UploadedFileUtils.findByIndex(source.getItem(), splitTo[1]);
+        String evalFrom = getAbsolutePath(from);
+        String[] splitFrom = evalFrom.split("/");
+        String metadata = splitFrom[3];
 
-                    String evalFrom = getAbsolutePath(from);
-                    String[] splitFrom = evalFrom.split("/");
-                    String metadata = splitFrom[3];
+        if (splitTo.length > 4) {
+            String stringTo = splitTo[4];
+            if (splitFrom.length > 4) {
+                String stringFrom = splitFrom[4];
 
-                    if (splitTo.length > 4) {
-                        String stringTo = splitTo[4];
-                        if (splitFrom.length > 4) {
-                            String stringFrom = splitFrom[4];
-
-                            int intTo = Integer.parseInt(stringTo);
-                            int intFrom = Integer.parseInt(stringFrom);
-                            moveValue(context, b, metadata, intFrom, intTo);
-                        }
-                    }
-                }
+                int intTo = Integer.parseInt(stringTo);
+                int intFrom = Integer.parseInt(stringFrom);
+                moveValue(context, b, metadata, intFrom, intTo);
             }
         }
     }
