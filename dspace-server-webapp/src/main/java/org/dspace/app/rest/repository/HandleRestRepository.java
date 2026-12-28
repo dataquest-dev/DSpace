@@ -17,6 +17,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -325,7 +326,9 @@ public class HandleRestRepository extends  DSpaceRestRepository<HandleRest, Inte
                                      String newPrefix, boolean archive) throws AuthorizeException, SQLException {
         try {
             List<Handle> handles = handleClarinService.findAll(context);
-            Set<String> existingHandles = handles.stream().map(Handle::getHandle).collect(Collectors.toSet());
+            // The database does not allow two handles that differ only by case
+            Set<String> existingHandles = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+            handles.forEach(handle -> existingHandles.add(handle.getHandle()));
             List<Handle> handlesToChange = new ArrayList<>();
             for (Handle handleObject : handles) {
                 if (!StringUtils.startsWith(handleObject.getHandle(), oldPrefix + "/")) {
