@@ -22,4 +22,13 @@ public class DateUtilsTest {
         String formatted = DateUtils.format(date);
         assertEquals("2025-10-09T18:53:58Z", formatted);
     }
+
+    @Test
+    public void incompleteDateIsItsFirstMoment() {
+        assertEquals(Instant.parse("2010-05-03T10:20:30Z"), DateUtils.parse("2010-05-03T10:20:30Z"));
+        assertEquals(Instant.parse("2010-05-03T10:20:30Z"), DateUtils.parse("2010-05-03T10:20:30"));
+        assertEquals(Instant.parse("2010-05-03T00:00:00Z"), DateUtils.parse("2010-05-03"));
+        assertEquals(Instant.parse("2010-05-01T00:00:00Z"), DateUtils.parse("2010-05"));
+        assertEquals(Instant.parse("2010-01-01T00:00:00Z"), DateUtils.parse("2010"));
+    }
 }

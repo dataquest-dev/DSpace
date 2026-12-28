@@ -14,6 +14,7 @@ import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -34,7 +35,11 @@ import com.lyncode.xoai.dataprovider.xml.xoaiconfig.ContextConfiguration;
 import org.dspace.app.rest.test.AbstractControllerIntegrationTest;
 import org.dspace.builder.CollectionBuilder;
 import org.dspace.builder.CommunityBuilder;
+import org.dspace.builder.ItemBuilder;
+import org.dspace.content.Collection;
 import org.dspace.content.Community;
+import org.dspace.content.Item;
+import org.dspace.content.service.ItemService;
 import org.dspace.services.ConfigurationService;
 import org.dspace.xoai.services.api.EarliestDateResolver;
 import org.dspace.xoai.services.api.cache.XOAICacheService;
@@ -63,6 +68,8 @@ public class OAIpmhIT extends AbstractControllerIntegrationTest {
 
     @Autowired
     private ConfigurationService configurationService;
+    @Autowired
+    private ItemService itemService;
 
     // All OAI-PMH paths that we test against
     private final String ROOT_PATH = "/oai/";
@@ -175,6 +182,39 @@ public class OAIpmhIT extends AbstractControllerIntegrationTest {
                    // Expect earliestDatestamp to be "now", i.e. current date, (as mocked above)
                    .andExpect(xpath("OAI-PMH/Identify/earliestDatestamp")
                                   .string(baseDateProvider.format(java.util.Date.from(nowToNearestSecond))))
+        ;
+    }
+
+    @Test
+    public void earliestDatestampMayComeFromAYear() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Community community = CommunityBuilder.createCommunity(context).build();
+        Collection collection = CollectionBuilder.createCollection(context, community).build();
+        Item item = ItemBuilder.createItem(context, collection).build();
+        itemService.clearMetadata(context, item, "dc", "date", "available", Item.ANY);
+        itemService.addMetadata(context, item, "dc", "date", "available", null, "2010");
+        itemService.update(context, item);
+        context.restoreAuthSystemState();
+
+        getClient().perform(get(DEFAULT_CONTEXT).param("verb", "Identify"))
+                   .andExpect(status().isOk())
+                   .andExpect(xpath("OAI-PMH/Identify/earliestDatestamp").string("2010-01-01T00:00:00Z"))
+        ;
+    }
+
+    @Test
+    public void invalidAcceptHeaderShouldGiveBadRequestError() throws Exception {
+        getClient().perform(get(DEFAULT_CONTEXT).param("verb", "Identify").header("Accept", "nonsense"))
+                   .andExpect(status().isBadRequest())
+        ;
+    }
+
+    @Test
+    public void unexpectedErrorShouldGiveInternalServerError() throws Exception {
+        doThrow(new IllegalArgumentException("Broken configuration")).when(xoaiManagerResolver).getManager();
+
+        getClient().perform(get(DEFAULT_CONTEXT).param("verb", "Identify"))
+                   .andExpect(status().isInternalServerError())
         ;
     }
 
