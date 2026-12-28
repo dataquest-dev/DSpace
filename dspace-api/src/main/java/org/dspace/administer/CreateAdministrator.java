@@ -9,6 +9,7 @@ package org.dspace.administer;
 
 import java.io.Console;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 
 import org.apache.commons.cli.CommandLine;
@@ -319,13 +320,18 @@ public final class CreateAdministrator {
         groupService.addMember(context, admins, eperson);
         groupService.update(context, admins);
 
-        if (clarinUserRegistrationService.findByEPersonUUID(context, eperson.getID()).isEmpty()) {
+        List<ClarinUserRegistration> registrations =
+            clarinUserRegistrationService.findByEPersonUUID(context, eperson.getID());
+        if (registrations.isEmpty()) {
             ClarinUserRegistration clarinUserRegistration = new ClarinUserRegistration();
             clarinUserRegistration.setOrganization(organization);
             clarinUserRegistration.setConfirmation(true);
             clarinUserRegistration.setEmail(eperson.getEmail());
             clarinUserRegistration.setPersonID(eperson.getID());
             clarinUserRegistrationService.create(context, clarinUserRegistration);
+        } else {
+            System.out.println("The user is already registered, the organization stays "
+                + registrations.get(0).getOrganization() + ".");
         }
 
         context.complete();
