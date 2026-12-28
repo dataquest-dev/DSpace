@@ -241,6 +241,10 @@ public class ItemVersionLinker extends DSpaceRunnable<ItemVersionLinkerConfigura
         itemService.clearMetadata(context, item, "dc", "relation", "replaces", Item.ANY);
         itemService.addMetadata(context, item, "dc", "relation", "replaces", null, previousItemHandleRef);
 
+        // the search and OAI index only the items that are updated
+        itemService.update(context, previousItem);
+        itemService.update(context, item);
+
         handler.logInfo(String.format("Item '%s' has become a new version (version %d) of item '%s'.",
                 itemID, newVersionNumber, previousItemID));
     }
@@ -269,6 +273,7 @@ public class ItemVersionLinker extends DSpaceRunnable<ItemVersionLinkerConfigura
 
         // remove "dc.relation.replaces" metadata, if any exists
         itemService.clearMetadata(context, item, "dc", "relation", "replaces", Item.ANY);
+        itemService.update(context, item);
 
         VersionHistory versionHistory = version.getVersionHistory();
         Version previousVersion = versionHistoryService.getPrevious(context, version.getVersionHistory(), version);
@@ -286,6 +291,7 @@ public class ItemVersionLinker extends DSpaceRunnable<ItemVersionLinkerConfigura
 
             if (!metadataValuesToRemove.isEmpty()) {
                 itemService.removeMetadataValues(context, previousVersion.getItem(), metadataValuesToRemove);
+                itemService.update(context, previousVersion.getItem());
             }
 
             if (isFirstVersion(context, versionHistory, previousVersion)) {
