@@ -63,6 +63,11 @@ public final class CreateAdministrator {
     protected ClarinUserRegistrationService clarinUserRegistrationService;
 
     /**
+     * The terminal, or null when the command runs without one, for example in a script
+     */
+    protected Console console = System.console();
+
+    /**
      * For invoking via the command line. If called with no command line arguments,
      * it will negotiate with the user for the administrator details
      *
@@ -150,8 +155,6 @@ public final class CreateAdministrator {
      */
     protected void negotiateAdministratorDetails(CommandLine line)
             throws Exception {
-        Console console = System.console();
-
         System.out.println("Creating an initial administrator account");
 
         String email = line.getOptionValue('e');
