@@ -9,6 +9,7 @@ package org.dspace.app.rest;
 
 import static java.nio.charset.Charset.defaultCharset;
 import static org.apache.commons.io.IOUtils.toInputStream;
+import static org.hamcrest.MatcherAssert.assertThat;
 import static org.springframework.data.rest.webmvc.RestMediaTypes.TEXT_URI_LIST_VALUE;
 import static org.springframework.http.MediaType.parseMediaType;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -267,25 +268,35 @@ public class ProvenanceServiceIT extends AbstractControllerIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON_PATCH_JSON))
                 .andExpect(status().isOk());
 
-        objectCheck(itemService.find(context, item.getID()), ProvenanceExpectedMessages.REMOVE_ITEM_MTD.getTemplate());
+        assertOneDeleteMessage(ProvenanceExpectedMessages.REMOVE_ITEM_MTD.getTemplate());
+    }
+
+    @Test
+    public void removeWholeItemMetadataFieldTest() throws Exception {
+        patchMetadata("/api/core/items/" + item.getID(), new RemoveOperation("/metadata/dc.title"));
+
+        assertOneDeleteMessage(ProvenanceExpectedMessages.REMOVE_ITEM_MTD.getTemplate());
     }
 
     @Test
     public void removeBitstreamMetadataTest() throws Exception {
         Bitstream bitstream = createBitstream(item, "test");
+        bitstream.setDescription(context, "test");
 
-        String adminToken = getAuthToken(admin.getEmail(), password);
-        List<Operation> ops = new ArrayList<>();
-        AddOperation addOperation = new AddOperation("/metadata/dc.description", "test");
-        ops.add(addOperation);
-        String patchBody = getPatchContent(ops);
-        getClient(adminToken).perform(patch("/api/core/bitstreams/" + bitstream.getID())
-                        .content(patchBody)
-                        .contentType(MediaType.APPLICATION_JSON_PATCH_JSON))
-                .andExpect(status().isOk());
-        objectCheck(itemService.find(context, item.getID()),
-                ProvenanceExpectedMessages.REMOVE_BITSTREAM_MTD.getTemplate());
+        patchMetadata("/api/core/bitstreams/" + bitstream.getID(), new RemoveOperation("/metadata/dc.description/0"));
 
+        assertOneDeleteMessage(ProvenanceExpectedMessages.REMOVE_BITSTREAM_MTD.getTemplate());
+        deleteBitstream(bitstream);
+    }
+
+    @Test
+    public void removeWholeBitstreamMetadataFieldTest() throws Exception {
+        Bitstream bitstream = createBitstream(item, "test");
+        bitstream.setDescription(context, "test");
+
+        patchMetadata("/api/core/bitstreams/" + bitstream.getID(), new RemoveOperation("/metadata/dc.description"));
+
+        assertOneDeleteMessage(ProvenanceExpectedMessages.REMOVE_BITSTREAM_MTD.getTemplate());
         deleteBitstream(bitstream);
     }
 
@@ -303,7 +314,7 @@ public class ProvenanceServiceIT extends AbstractControllerIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON_PATCH_JSON))
                 .andExpect(status().isOk());
         objectCheck(itemService.find(context, item.getID()),
-                ProvenanceExpectedMessages.REMOVE_BITSTREAM_MTD.getTemplate());
+                ProvenanceExpectedMessages.ADD_BITSTREAM_MTD.getTemplate());
     }
 
     @Test
@@ -456,6 +467,22 @@ public class ProvenanceServiceIT extends AbstractControllerIntegrationTest {
         if (!contain) {
             Assert.fail("Metadata provenance do not contain expected data: " + expectedMessage);
         }
+    }
+
+    private void patchMetadata(String url, Operation operation) throws Exception {
+        getClient(getAuthToken(admin.getEmail(), password)).perform(patch(url)
+                        .content(getPatchContent(List.of(operation)))
+                        .contentType(MediaType.APPLICATION_JSON_PATCH_JSON))
+                .andExpect(status().isOk());
+    }
+
+    private void assertOneDeleteMessage(String expectedMessage) throws Exception {
+        List<String> messages = itemService.getMetadata(itemService.find(context, item.getID()),
+                        "dc", "description", "provenance", Item.ANY).stream()
+                .map(value -> provenanceMetadataModified(value.getValue()))
+                .filter(message -> message.contains(" was deleted "))
+                .toList();
+        assertThat(messages, Matchers.contains(Matchers.containsString(expectedMessage)));
     }
 
     private Bundle createBundle(Item item, String bundleName) throws SQLException, AuthorizeException {
