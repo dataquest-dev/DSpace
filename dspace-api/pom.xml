@@ -851,7 +851,7 @@
             <scope>test</scope>
         </dependency>
 
-        <!-- required for openaire api integration -->
+        <!-- kept for the javax JAXB libraries it brings, xoai uses them -->
         <dependency>
             <groupId>eu.openaire</groupId>
             <artifactId>funders-model</artifactId>
