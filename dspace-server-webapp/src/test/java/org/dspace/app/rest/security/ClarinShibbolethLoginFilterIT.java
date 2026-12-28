@@ -49,10 +49,13 @@ import org.dspace.app.rest.projection.DefaultProjection;
 import org.dspace.app.rest.test.AbstractControllerIntegrationTest;
 import org.dspace.app.rest.utils.Utils;
 import org.dspace.app.util.Util;
+import org.dspace.builder.ClarinUserRegistrationBuilder;
 import org.dspace.builder.EPersonBuilder;
 import org.dspace.builder.GroupBuilder;
 import org.dspace.content.Item;
+import org.dspace.content.clarin.ClarinUserRegistration;
 import org.dspace.content.clarin.ClarinVerificationToken;
+import org.dspace.content.service.clarin.ClarinUserRegistrationService;
 import org.dspace.content.service.clarin.ClarinVerificationTokenService;
 import org.dspace.core.Context;
 import org.dspace.core.I18nUtil;
@@ -91,6 +94,9 @@ public class ClarinShibbolethLoginFilterIT extends AbstractControllerIntegration
 
     @Autowired
     ClarinVerificationTokenService clarinVerificationTokenService;
+
+    @Autowired
+    ClarinUserRegistrationService clarinUserRegistrationService;
 
     @Autowired
     EPersonService ePersonService;
@@ -1125,6 +1131,35 @@ public class ClarinShibbolethLoginFilterIT extends AbstractControllerIntegration
 
         assertEquals(Util.formatNetId("new-netid", IDP_TEST_EPERSON),
                 ePersonService.find(context, localUser.getID()).getNetid());
+        assertTrue(registrationsOf(localUser).isEmpty());
+    }
+
+    // The account can be older than the first Shibboleth login of its owner.
+    @Test
+    public void accountFoundByNetIdGetsOneRegistration() throws Exception {
+        loginClarinEperson();
+        loginClarinEperson();
+
+        List<ClarinUserRegistration> registrations = registrationsOf(clarinEperson);
+        assertEquals(1, registrations.size());
+        assertEquals(IDP_TEST_EPERSON, registrations.get(0).getOrganization());
+        assertEquals(clarinEperson.getEmail(), registrations.get(0).getEmail());
+    }
+
+    @Test
+    public void loginKeepsTheOrganizationOfTheRegistration() throws Exception {
+        context.turnOffAuthorisationSystem();
+        ClarinUserRegistrationBuilder.createClarinUserRegistration(context)
+                .withEPersonID(clarinEperson.getID())
+                .withOrganization("Different IdP")
+                .build();
+        context.restoreAuthSystemState();
+
+        loginClarinEperson();
+
+        List<ClarinUserRegistration> registrations = registrationsOf(clarinEperson);
+        assertEquals(1, registrations.size());
+        assertEquals("Different IdP", registrations.get(0).getOrganization());
     }
 
     // An IdP that sends no netid creates an account without one, so the next login finds it by e-mail.
@@ -1244,6 +1279,24 @@ public class ClarinShibbolethLoginFilterIT extends AbstractControllerIntegration
                 clarinVerificationTokenService.delete(fresh, row);
             }
             fresh.complete();
+        }
+    }
+
+    private void loginClarinEperson() throws Exception {
+        getClient().perform(get("/api/authn/shibboleth")
+                        .header("Shib-Identity-Provider", IDP_TEST_EPERSON)
+                        .header("SHIB-NETID", NET_ID_TEST_EPERSON)
+                        .header("SHIB-MAIL", clarinEperson.getEmail()))
+                .andExpect(status().isFound())
+                .andExpect(redirectedUrl("http://localhost:4000"));
+    }
+
+    private List<ClarinUserRegistration> registrationsOf(EPerson ePerson) throws Exception {
+        context.turnOffAuthorisationSystem();
+        try {
+            return clarinUserRegistrationService.findByEPersonUUID(context, ePerson.getID());
+        } finally {
+            context.restoreAuthSystemState();
         }
     }
 
