@@ -10,10 +10,12 @@ package org.dspace.versioning;
 import java.io.IOException;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.stream.Collectors;
 
+import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.Logger;
 import org.dspace.authorize.AuthorizeException;
 import org.dspace.authorize.ResourcePolicy;
@@ -198,7 +200,7 @@ public class DefaultItemVersionProvider extends AbstractVersionProvider implemen
 
             DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd");
             String formattedDate = LocalDate.now().format(formatter);
-            String itemName = itemNew.getName();
+            String itemName = getNameWithoutVersionDate(c, previousItem, formatter);
             if (itemName == null) {
                 itemName = UNTITLED;
             }
@@ -212,6 +214,18 @@ public class DefaultItemVersionProvider extends AbstractVersionProvider implemen
         } catch (IOException | SQLException | AuthorizeException e) {
             throw new RuntimeException(e.getMessage(), e);
         }
+    }
+
+    /**
+     * The name of the item without the date added when the item was made as a new version.
+     */
+    private String getNameWithoutVersionDate(Context c, Item item, DateTimeFormatter formatter) throws SQLException {
+        Version version = versioningService.getVersion(c, item);
+        if (version.getVersionNumber() == 1) {
+            return item.getName();
+        }
+        LocalDate versionDate = LocalDate.ofInstant(version.getVersionDate(), ZoneId.systemDefault());
+        return StringUtils.removeEnd(item.getName(), " (" + formatter.format(versionDate) + ")");
     }
 
     /**
