@@ -762,6 +762,18 @@ public class HandleRestRepositoryIT extends AbstractControllerIntegrationTest {
     }
 
     @Test
+    public void patchSetPrefixLeavesHandleThatDiffersFromNewOneOnlyByCase() throws Exception {
+        Handle handle = this.createExternalHandle(OLD_PREFIX + "/corpus");
+        this.createExternalHandle(NEW_PREFIX + "/Corpus");
+        this.configurePrefixes(NEW_PREFIX, NEW_PREFIX);
+
+        this.patchPrefix(OLD_PREFIX, NEW_PREFIX, "false").andExpect(status().isOk());
+
+        assertEquals(OLD_PREFIX + "/corpus", handleClarinService.findByID(context, handle.getID()).getHandle());
+        this.cleanHandles();
+    }
+
+    @Test
     public void patchSetPrefixIsRefusedWhenNewHandleIsArchived() throws Exception {
         String suffix = publicItem.getHandle().substring(OLD_PREFIX.length());
         this.createExternalHandle(NEW_PREFIX + suffix);
