@@ -310,9 +310,7 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
                     logInfo("Skipping import of " + dircontents[i]);
 
                     //we still need the item in the map for relationship linking
-                    String skippedHandle = skipItems.get(dircontents[i]);
-                    Item skippedItem = (Item) handleService.resolveToObject(c, skippedHandle);
-                    itemFolderMap.put(dircontents[i], skippedItem);
+                    itemFolderMap.put(dircontents[i], resolveItem(c, skipItems.get(dircontents[i])));
 
                 } else {
                     List<Collection> clist;
@@ -977,25 +975,13 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
             String line;
 
             while ((line = is.readLine()) != null) {
-                String myFile;
-                String myHandle;
-
-                // a line should be archive filename<whitespace>handle
-                StringTokenizer st = new StringTokenizer(line);
-
-                if (st.hasMoreTokens()) {
-                    myFile = st.nextToken();
-                } else {
+                // a line should be archive filename<whitespace>handle, the filename can have spaces
+                String[] fileAndHandle = line.trim().split("\\s+(?=\\S+$)");
+                if (fileAndHandle.length != 2) {
                     throw new Exception("Bad mapfile line:\n" + line);
                 }
 
-                if (st.hasMoreTokens()) {
-                    myHandle = st.nextToken();
-                } else {
-                    throw new Exception("Bad mapfile line:\n" + line);
-                }
-
-                myHash.put(myFile, myHandle);
+                myHash.put(fileAndHandle[0], fileAndHandle[1]);
             }
         } finally {
             if (is != null) {
