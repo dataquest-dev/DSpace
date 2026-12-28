@@ -38,6 +38,7 @@ import org.dspace.content.Item;
 import org.dspace.content.MetadataValue;
 import org.dspace.content.factory.ContentServiceFactory;
 import org.dspace.content.service.DSpaceObjectService;
+import org.dspace.core.Constants;
 import org.dspace.core.Context;
 import org.dspace.handle.Handle;
 import org.dspace.handle.PIDCommunityConfiguration;
@@ -277,8 +278,8 @@ public class HandleRestRepository extends  DSpaceRestRepository<HandleRest, Inte
     }
 
     /**
-     * Replace the link with the old handle in dc.identifier.uri, the other identifiers stay. Without such a link the
-     * new one is added.
+     * Replace the link with the old handle in dc.identifier.uri, the other identifiers stay. An item without such a
+     * link gets the new one.
      *
      * @param context   DSpace context object
      * @param dso       object with the handle
@@ -304,7 +305,7 @@ public class HandleRestRepository extends  DSpaceRestRepository<HandleRest, Inte
                 dsoService.addMetadata(context, dso, "dc", "identifier", "other", null, oldLink);
             }
         }
-        if (!replaced) {
+        if (!replaced && dso.getType() == Constants.ITEM) {
             dsoService.addMetadata(context, dso, "dc", "identifier", "uri", null, newLink);
         }
         dsoService.update(context, dso);
