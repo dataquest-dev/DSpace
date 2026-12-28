@@ -157,6 +157,15 @@ public class AuthorizationBitstreamUtils {
     }
 
     /**
+     * Whether the Clarin license of the bitstream, its own or the one of its ORIGINAL source file, lets an anonymous
+     * user download it.
+     */
+    public boolean licenseAllowsAnonymous(Context context, Bitstream bitstream) throws SQLException {
+        return licenseAllowsAnonymous(clarinLicenseResourceMappingService.findByBitstreamUUID(context,
+                getLicenseSource(context, bitstream).getID()));
+    }
+
+    /**
      * Whether a Clarin license applies to the bitstream, its own or the one of its ORIGINAL source file.
      */
     public boolean hasClarinLicense(Context context, Bitstream bitstream) throws SQLException {
