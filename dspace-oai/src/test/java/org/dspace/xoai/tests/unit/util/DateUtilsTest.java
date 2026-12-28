@@ -27,6 +27,9 @@ public class DateUtilsTest {
     public void incompleteDateIsItsFirstMoment() {
         assertEquals(Instant.parse("2010-05-03T10:20:30Z"), DateUtils.parse("2010-05-03T10:20:30Z"));
         assertEquals(Instant.parse("2010-05-03T10:20:30Z"), DateUtils.parse("2010-05-03T10:20:30"));
+        assertEquals(Instant.parse("2010-05-03T10:20:30Z"), DateUtils.parse("2010-05-03T10:20:30.000"));
+        assertEquals(Instant.parse("2010-05-03T10:20:00Z"), DateUtils.parse("2010-05-03T10:20"));
+        assertEquals(Instant.parse("2010-05-03T10:00:00Z"), DateUtils.parse("2010-05-03T10"));
         assertEquals(Instant.parse("2010-05-03T00:00:00Z"), DateUtils.parse("2010-05-03"));
         assertEquals(Instant.parse("2010-05-01T00:00:00Z"), DateUtils.parse("2010-05"));
         assertEquals(Instant.parse("2010-01-01T00:00:00Z"), DateUtils.parse("2010"));
