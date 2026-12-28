@@ -343,7 +343,8 @@ public final class CreateAdministrator {
         System.out.println("The user " + eperson.getEmail() + " already exists. After this command:");
         System.out.println("  name: " + first + " " + last + " (now " + eperson.getFullName() + ")");
         System.out.println("  language: " + language + " (now " + eperson.getLanguage() + ")");
-        System.out.println("  password: " + (pw == null ? "the same as now" : "the new one"));
+        System.out.println("  password: " + (pw != null ? "the new one"
+            : eperson.hasPasswordSet() ? "the same as now" : "none, use -p to set it"));
         System.out.println("  group: " + Group.ADMIN);
         System.out.print("Do you want to change this user? (y or n): ");
         System.out.flush();
