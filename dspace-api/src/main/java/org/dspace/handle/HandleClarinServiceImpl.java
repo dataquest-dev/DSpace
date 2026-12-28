@@ -236,35 +236,6 @@ public class HandleClarinServiceImpl implements HandleClarinService {
                 "handle_id=" + handleObject.getID()));
     }
 
-    @Override
-    public void setPrefix(Context context, String newPrefix, String oldPrefix) throws SQLException,
-            AuthorizeException {
-        // Check authorisation: Only admins may create DC types
-        if (!authorizeService.isAdmin(context)) {
-            throw new AuthorizeException(
-                    "Only administrators may modify the handle registry");
-        }
-        // Control, if are new and old prefix entered
-        if (StringUtils.isBlank(newPrefix) || StringUtils.isBlank(oldPrefix)) {
-            throw new NullPointerException("Cannot set prefix. Required fields are empty.");
-        }
-        // Get handle prefix
-        String prefix = handleService.getPrefix();
-        // Set prefix only if not equal to old prefix
-        if (Objects.equals(prefix, oldPrefix)) {
-            // Return value says if set prefix was successful
-            if (!(configurationService.setProperty("handle.prefix", newPrefix))) {
-                // Prefix has not changed
-                throw new RuntimeException("error while trying to set handle prefix");
-            }
-        } else {
-            throw new RuntimeException("Cannot set prefix. Entered prefix does not match with ");
-        }
-
-        log.info(LogHelper.getHeader(context, "set_handle_prefix",
-                "old_prefix=" + oldPrefix + " new_prefix=" + newPrefix));
-    }
-
     /* Created for LINDAT/CLARIAH-CZ (UFAL) */
     @Override
     public boolean isInternalResource(Handle handle) {

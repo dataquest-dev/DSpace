@@ -144,16 +144,6 @@ public interface HandleClarinService {
                       String newUrl)
             throws SQLException, AuthorizeException;
 
-    /**
-     * Set handle prefix.
-     *
-     * @param context             DSpace context object
-     * @param newPrefix           new prefix
-     * @throws SQLException       if database error
-     * @throws AuthorizeException if authorization error
-     */
-    public void setPrefix(Context context, String newPrefix, String oldPrefix) throws SQLException, AuthorizeException;
-
     /* Created for LINDAT/CLARIAH-CZ (UFAL) */
     /**
      * Control, if handle is internal resource.

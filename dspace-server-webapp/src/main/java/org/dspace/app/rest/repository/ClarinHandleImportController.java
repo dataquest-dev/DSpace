@@ -79,6 +79,9 @@ public class ClarinHandleImportController {
             handle = handleClarinService.createHandle(context, handleRest.getHandle());
             //set handle attributes
             handle.setResourceTypeId(handleRest.getResourceTypeID());
+            handle.setUrl(handleRest.getUrl());
+            handle.setDead(handleRest.getDead());
+            handle.setDeadSince(handleRest.getDeadSince());
             // Save created handle
             handleClarinService.save(context, handle);
         } catch (SQLException e) {
