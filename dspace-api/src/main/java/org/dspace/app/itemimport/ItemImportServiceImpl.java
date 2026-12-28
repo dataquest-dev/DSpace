@@ -333,7 +333,7 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
                         clist = mycollections;
                     }
 
-                    if (skipUnknownLicense(c, sourceDir, dircontents[i], false)) {
+                    if (skipUnknownLicense(c, sourceDir, dircontents[i])) {
                         continue;
                     }
 
@@ -688,8 +688,7 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
             String newItemName = mapEntry.getKey();
             String oldHandle = mapEntry.getValue();
 
-            // the license is needed also for an item without a license label, see below
-            if (skipUnknownLicense(c, sourceDir, newItemName, true)) {
+            if (skipUnknownLicense(c, sourceDir, newItemName)) {
                 continue;
             }
 
@@ -702,6 +701,11 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
                 oldItem = (Item) handleService.resolveToObject(c, oldHandle);
             } else {
                 oldItem = itemService.findByIdOrLegacyId(c, oldHandle);
+            }
+
+            if (isTest) {
+                addItem(c, mycollections, sourceDir, newItemName, null, template);
+                continue;
             }
 
             /* Rather than exposing public item methods to change handles --
@@ -742,6 +746,10 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
             }
 
             final ClarinLicense license = clarinLicenseService.findByItem(c, newItem);
+            if (Objects.isNull(license)) {
+                // dc.rights is a free text, the item stays as addItem made it
+                continue;
+            }
             for (Bundle bundle : newItem.getBundles(CONTENT_BUNDLE_NAME)) {
                 for (Bitstream b : bundle.getBitstreams()) {
                     this.clarinLicenseResourceMappingService.detachLicenses(c, b);
@@ -991,17 +999,16 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
 
     /**
      * Skip an item when the repository does not have the license from its metadata files. It is checked before
-     * the item is created or its old version is deleted, so nothing has to be reverted.
+     * the item is created or its old version is deleted, so nothing has to be reverted. Without a license label
+     * dc.rights is a free text and the item is not skipped.
      *
-     * @param c            the context
-     * @param sourceDir    the directory with the item directories
-     * @param itemname     the name of the item directory
-     * @param withoutLabel check also a license name without a license label
+     * @param c         the context
+     * @param sourceDir the directory with the item directories
+     * @param itemname  the name of the item directory
      * @return true if the item is skipped
      * @throws Exception if the metadata files cannot be read
      */
-    private boolean skipUnknownLicense(Context c, String sourceDir, String itemname, boolean withoutLabel)
-        throws Exception {
+    private boolean skipUnknownLicense(Context c, String sourceDir, String itemname) throws Exception {
         String itemPathDir = getItemPathDir(sourceDir, itemname);
         List<Document> documents = new ArrayList<>();
         documents.add(loadXML(itemPathDir + "dublin_core.xml"));
@@ -1011,8 +1018,7 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
 
         List<String> names = getRights(documents, "not(@qualifier) or @qualifier='' or @qualifier='none'");
         List<String> labels = getRights(documents, "@qualifier='label'");
-        boolean hasLicense = !labels.isEmpty() || (withoutLabel && !names.isEmpty());
-        if (!hasLicense || Objects.nonNull(clarinLicenseService.findByNameOrLink(c,
+        if (labels.isEmpty() || Objects.nonNull(clarinLicenseService.findByNameOrLink(c,
                 names.isEmpty() ? null : names.get(0), getRights(documents, "@qualifier='uri'")))) {
             return false;
         }
