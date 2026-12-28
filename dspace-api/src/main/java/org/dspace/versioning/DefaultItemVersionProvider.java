@@ -206,8 +206,8 @@ public class DefaultItemVersionProvider extends AbstractVersionProvider implemen
     }
 
     /**
-     * Add the date of today to all titles of the new version. Every version except the first one has such a date
-     * already, so it is replaced.
+     * Add the date of today to all titles of the new version. It replaces the date at the end of the title, except
+     * when the previous item is the first version, there the date is from the author.
      */
     private void addDateToTitles(Context c, Item itemNew, Item previousItem) throws SQLException {
         String date = " (" + LocalDate.now() + ")";
