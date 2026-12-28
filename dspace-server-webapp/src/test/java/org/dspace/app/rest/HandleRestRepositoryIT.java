@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -41,7 +42,10 @@ import org.dspace.builder.CommunityBuilder;
 import org.dspace.builder.ItemBuilder;
 import org.dspace.content.Collection;
 import org.dspace.content.Community;
+import org.dspace.content.DSpaceObject;
 import org.dspace.content.Item;
+import org.dspace.content.MetadataValue;
+import org.dspace.content.factory.ContentServiceFactory;
 import org.dspace.content.service.CollectionService;
 import org.dspace.content.service.ItemService;
 import org.dspace.handle.Handle;
@@ -50,10 +54,12 @@ import org.dspace.handle.service.HandleClarinService;
 import org.dspace.handle.service.HandleService;
 import org.dspace.services.ConfigurationService;
 import org.hamcrest.Matchers;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
 
 /**
  * Integration tests for the {@link org.dspace.app.rest.repository.HandleRestRepository}
@@ -65,6 +71,10 @@ public class HandleRestRepositoryIT extends AbstractControllerIntegrationTest {
     private static final String AUTHOR = "Test author name";
     private static final String HANDLES_ENDPOINT = "/api/core/handles/";
     private static final String LOCALHOST_URL = "http://localhost:4000/handle/";
+    private static final String OLD_PREFIX = "123456789";
+    private static final String NEW_PREFIX = "987654321";
+    private static final String DOI = "https://doi.org/10.1234/abc";
+    private static final String OTHER_LINK = "https://example.org/11234/1";
 
     private JsonNodeFactory jsonNodeFactory = new JsonNodeFactory(true);
 
@@ -101,6 +111,12 @@ public class HandleRestRepositoryIT extends AbstractControllerIntegrationTest {
                 .build();
 
         context.restoreAuthSystemState();
+    }
+
+    @After
+    public void restoreConfiguration() {
+        configurationService.setProperty("handle.prefix", OLD_PREFIX);
+        this.restoreCommunityConfiguration();
     }
 
     @Test
@@ -454,7 +470,7 @@ public class HandleRestRepositoryIT extends AbstractControllerIntegrationTest {
         getClient(adminToken).perform(patch(HANDLES_ENDPOINT + handle.getID())
                         .content(patchBody)
                         .contentType(MediaType.APPLICATION_JSON_PATCH_JSON))
-                .andExpect(status().is(500));
+                .andExpect(status().is(422));
         this.cleanHandles();
     }
 
@@ -484,6 +500,7 @@ public class HandleRestRepositoryIT extends AbstractControllerIntegrationTest {
     public void patchSetPrefixWithoutArchive() throws  Exception {
         Handle internalHandle = publicItem.getHandles().get(0);
         Handle externalHandle = this.createExternalHandle("987");
+        this.configurePrefixes(NEW_PREFIX, NEW_PREFIX);
 
         List<Operation> ops = new ArrayList<Operation>();
         LinkedHashMap<String, TextNode> values = new LinkedHashMap<>();
@@ -564,6 +581,7 @@ public class HandleRestRepositoryIT extends AbstractControllerIntegrationTest {
         Handle externalHandle1 = this.createExternalHandle("987");
         //External handle with current prefix
         Handle externalHandle2 = this.createExternalHandle("123456789/100");
+        this.configurePrefixes(NEW_PREFIX, NEW_PREFIX);
         List<Operation> ops = new ArrayList<Operation>();
         LinkedHashMap<String, TextNode> values = new LinkedHashMap<>();
         values.put("oldPrefix", jsonNodeFactory.textNode("123456789"));
@@ -646,6 +664,196 @@ public class HandleRestRepositoryIT extends AbstractControllerIntegrationTest {
 
         this.cleanHandles();
         this.restoreCommunityConfiguration();
+    }
+
+    @Test
+    public void patchUpdateHandleReplacesOnlyItsLink() throws Exception {
+        this.addIdentifiers(publicItem);
+        String oldLink = LOCALHOST_URL + publicItem.getHandle();
+
+        this.patchHandle(publicItem, "/updateHandle", Map.of("handle", "123/a", "url", "null", "archive", "true"))
+            .andExpect(status().isOk());
+
+        assertEquals(List.of(DOI, LOCALHOST_URL + "123/a", OTHER_LINK), this.getIdentifiers(publicItem, "uri"));
+        assertEquals(List.of(oldLink), this.getIdentifiers(publicItem, "other"));
+        this.cleanHandles();
+    }
+
+    @Test
+    public void patchUpdateHandleWithoutChangeKeepsMetadata() throws Exception {
+        this.addIdentifiers(publicItem);
+        String handle = publicItem.getHandle();
+
+        this.patchHandle(publicItem, "/updateHandle", Map.of("handle", handle, "url", "null", "archive", "true"))
+            .andExpect(status().isOk());
+
+        assertEquals(List.of(DOI, LOCALHOST_URL + handle, OTHER_LINK), this.getIdentifiers(publicItem, "uri"));
+        assertEquals(List.of(), this.getIdentifiers(publicItem, "other"));
+        this.cleanHandles();
+    }
+
+    @Test
+    public void patchSetPrefixReplacesOnlyLinksOfHandles() throws Exception {
+        this.addIdentifiers(publicItem);
+        Map<DSpaceObject, String> suffixes = new LinkedHashMap<>();
+        for (DSpaceObject dso : List.of(publicItem, col, parentCommunity)) {
+            suffixes.put(dso, dso.getHandle().substring(OLD_PREFIX.length()));
+        }
+        this.configurePrefixes(NEW_PREFIX, NEW_PREFIX);
+
+        this.patchPrefix(OLD_PREFIX, NEW_PREFIX, "true").andExpect(status().isOk());
+
+        assertEquals(List.of(DOI, LOCALHOST_URL + NEW_PREFIX + suffixes.get(publicItem), OTHER_LINK),
+            this.getIdentifiers(publicItem, "uri"));
+        for (DSpaceObject dso : List.of(col, parentCommunity)) {
+            assertEquals(List.of(LOCALHOST_URL + NEW_PREFIX + suffixes.get(dso)), this.getIdentifiers(dso, "uri"));
+        }
+        for (DSpaceObject dso : suffixes.keySet()) {
+            assertEquals(List.of(LOCALHOST_URL + OLD_PREFIX + suffixes.get(dso)), this.getIdentifiers(dso, "other"));
+        }
+        this.cleanHandles();
+    }
+
+    @Test
+    public void patchSetPrefixKeepsWholeSuffix() throws Exception {
+        Handle handle = this.createExternalHandle(OLD_PREFIX + "/a/b");
+        this.configurePrefixes(NEW_PREFIX, NEW_PREFIX);
+
+        this.patchPrefix(OLD_PREFIX, NEW_PREFIX, "false").andExpect(status().isOk());
+
+        assertEquals(NEW_PREFIX + "/a/b", handleClarinService.findByID(context, handle.getID()).getHandle());
+        this.cleanHandles();
+    }
+
+    @Test
+    public void patchSetPrefixIsRefusedWithOldPrefixInConfiguration() throws Exception {
+        this.assertPrefixIsNotConfigured(OLD_PREFIX, OLD_PREFIX);
+        this.assertPrefixIsNotConfigured(NEW_PREFIX, OLD_PREFIX);
+        this.assertPrefixIsNotConfigured(OLD_PREFIX, NEW_PREFIX);
+        this.cleanHandles();
+    }
+
+    @Test
+    public void patchSetPrefixIsRefusedWithoutNewPrefixInConfiguration() throws Exception {
+        this.assertPrefixIsNotConfigured("11234", "11372");
+        this.cleanHandles();
+    }
+
+    @Test
+    public void patchSetPrefixIsNotRefusedBecauseOfOtherPrefixes() throws Exception {
+        String suffix = publicItem.getHandle().substring(OLD_PREFIX.length());
+        this.configurePrefixes("11234", "11372", NEW_PREFIX);
+
+        this.patchPrefix(OLD_PREFIX, NEW_PREFIX, "false").andExpect(status().isOk());
+
+        assertEquals(NEW_PREFIX + suffix, itemService.find(context, publicItem.getID()).getHandle());
+        this.cleanHandles();
+    }
+
+    @Test
+    public void patchSetPrefixIsRefusedForEpicPrefix() throws Exception {
+        String handle = publicItem.getHandle();
+        this.configurePrefixes("11234", "11372");
+        configurationService.setProperty("lr.pid.community.configurations",
+            "community=*, prefix=" + NEW_PREFIX + ", type=epic, canonical_prefix=http://hdl.handle.net/");
+        PIDConfiguration.getInstance().reloadPidCommunityConfigurations();
+
+        this.patchPrefix(OLD_PREFIX, NEW_PREFIX, "false")
+            .andExpect(status().is(422))
+            .andExpect(status().reason("The prefix was not changed. " + NEW_PREFIX + " is an ePIC prefix, " +
+                "its handles are registered in the ePIC service."));
+
+        assertEquals(handle, itemService.find(context, publicItem.getID()).getHandle());
+        this.cleanHandles();
+    }
+
+    @Test
+    public void patchSetPrefixIsRefusedForUnknownOldPrefix() throws Exception {
+        this.configurePrefixes(NEW_PREFIX, NEW_PREFIX);
+
+        this.patchPrefix("12345", NEW_PREFIX, "false")
+            .andExpect(status().is(422))
+            .andExpect(status().reason("The prefix was not changed. No handle has the prefix 12345."));
+        this.cleanHandles();
+    }
+
+    @Test
+    public void newObjectsGetNewPrefixAfterPrefixIsChanged() throws Exception {
+        this.configurePrefixes(NEW_PREFIX, NEW_PREFIX);
+        this.patchPrefix(OLD_PREFIX, NEW_PREFIX, "false").andExpect(status().isOk());
+
+        context.turnOffAuthorisationSystem();
+        Collection newCollection = CollectionBuilder.createCollection(context, parentCommunity).build();
+        Item newItem = ItemBuilder.createItem(context, newCollection).build();
+        context.restoreAuthSystemState();
+
+        assertEquals(NEW_PREFIX, newCollection.getHandle().split("/")[0]);
+        assertEquals(NEW_PREFIX, newItem.getHandle().split("/")[0]);
+        this.cleanHandles();
+    }
+
+    private void assertPrefixIsNotConfigured(String handlePrefix, String communityPrefix) throws Exception {
+        String handle = publicItem.getHandle();
+        this.configurePrefixes(handlePrefix, communityPrefix);
+
+        this.patchPrefix(OLD_PREFIX, NEW_PREFIX, "true")
+            .andExpect(status().is(422))
+            .andExpect(status().reason("The prefix was not changed. In local.cfg replace " + OLD_PREFIX + " with " +
+                NEW_PREFIX + " in handle.prefix and lr.pid.community.configurations, restart the server and " +
+                "try again."));
+
+        assertEquals(handle, itemService.find(context, publicItem.getID()).getHandle());
+        assertEquals(List.of(LOCALHOST_URL + handle), this.getIdentifiers(publicItem, "uri"));
+        assertEquals(handlePrefix, handleService.getPrefix());
+    }
+
+    /**
+     * The configuration after a restart of the server. The first community prefix is for all communities.
+     */
+    private void configurePrefixes(String handlePrefix, String... communityPrefixes) {
+        List<String> communityConfigurations = new ArrayList<>();
+        for (String prefix : communityPrefixes) {
+            String community = communityConfigurations.isEmpty() ? "*" : parentCommunity.getID().toString();
+            communityConfigurations.add("community=" + community + ", prefix=" + prefix +
+                ", type=local, canonical_prefix=http://hdl.handle.net/");
+        }
+        configurationService.setProperty("handle.prefix", handlePrefix);
+        configurationService.setProperty("lr.pid.community.configurations", communityConfigurations);
+        PIDConfiguration.getInstance().reloadPidCommunityConfigurations();
+    }
+
+    private ResultActions patchPrefix(String oldPrefix, String newPrefix, String archive) throws Exception {
+        return this.patchHandle(publicItem, "/setPrefix",
+            Map.of("oldPrefix", oldPrefix, "newPrefix", newPrefix, "archive", archive));
+    }
+
+    private ResultActions patchHandle(DSpaceObject dso, String path, Map<String, String> values) throws Exception {
+        Map<String, TextNode> nodes = new LinkedHashMap<>();
+        values.forEach((key, value) -> nodes.put(key, jsonNodeFactory.textNode(value)));
+        return getClient(getAuthToken(admin.getEmail(), password))
+            .perform(patch(HANDLES_ENDPOINT + dso.getHandles().get(0).getID())
+                .content(getPatchContent(List.of(new ReplaceOperation(path, nodes))))
+                .contentType(MediaType.APPLICATION_JSON_PATCH_JSON));
+    }
+
+    /**
+     * Put the link of the handle between two other identifiers.
+     */
+    private void addIdentifiers(Item item) throws Exception {
+        context.turnOffAuthorisationSystem();
+        itemService.clearMetadata(context, item, "dc", "identifier", "uri", Item.ANY);
+        itemService.addMetadata(context, item, "dc", "identifier", "uri", null,
+            List.of(DOI, LOCALHOST_URL + item.getHandle(), OTHER_LINK));
+        itemService.update(context, item);
+        context.commit();
+        context.restoreAuthSystemState();
+    }
+
+    private List<String> getIdentifiers(DSpaceObject dso, String qualifier) throws SQLException {
+        DSpaceObject reloaded = context.reloadEntity(dso);
+        return ContentServiceFactory.getInstance().getDSpaceObjectService(reloaded)
+            .getMetadata(reloaded, "dc", "identifier", qualifier, Item.ANY)
+            .stream().map(MetadataValue::getValue).collect(Collectors.toList());
     }
 
     // Clean handles of all created handles (items, cmmunity, collection, archived handles, external handles...)

@@ -12,6 +12,8 @@ import static org.junit.Assert.assertNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.sql.Timestamp;
+import java.util.Date;
 import java.util.Map;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -62,5 +64,28 @@ public class ClarinHandleImportControllerIT extends AbstractControllerIntegratio
         context.turnOffAuthorisationSystem();
         handleService.delete(context, handle);
         context.restoreAuthSystemState();
+    }
+
+    @Test
+    public void importDeadExternalHandle() throws Exception {
+        String url = "https://example.org/dataset";
+        Date deadSince = new Date(1500000000000L);
+        HandleRest handleRest = new HandleRest();
+        handleRest.setHandle("123456789/135480");
+        handleRest.setUrl(url);
+        handleRest.setDead(true);
+        handleRest.setDeadSince(deadSince);
+
+        getClient(getAuthToken(admin.getEmail(), password)).perform(post("/api/clarin/import/handle")
+                .content(new ObjectMapper().writeValueAsBytes(handleRest))
+                .contentType(contentType))
+            .andExpect(status().isOk());
+
+        Handle handle = handleService.findByHandle(context, handleRest.getHandle());
+        String imported = handle.getUrl() + " " + handle.getDead() + " " + handle.getDeadSince();
+        context.turnOffAuthorisationSystem();
+        handleService.delete(context, handle);
+        context.restoreAuthSystemState();
+        assertEquals(url + " true " + new Timestamp(deadSince.getTime()), imported);
     }
 }

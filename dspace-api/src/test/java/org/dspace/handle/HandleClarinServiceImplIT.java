@@ -8,6 +8,9 @@
 package org.dspace.handle;
 
 import java.sql.SQLException;
+import java.util.Arrays;
+import java.util.List;
+import java.util.stream.Collectors;
 
 import org.dspace.AbstractIntegrationTestWithDatabase;
 import org.dspace.authorize.AuthorizeException;
@@ -107,6 +110,20 @@ public class HandleClarinServiceImplIT extends AbstractIntegrationTestWithDataba
         // should return null
         String receivedUrl = handleClarinService.resolveToURL(context, externalDelimiterHandle.getHandle());
         Assert.assertNull(receivedUrl);
+    }
+
+    @Test
+    public void handlesAreListedById() throws Exception {
+        context.turnOffAuthorisationSystem();
+        HandleBuilder.createExternalHandle(context, "123456789/order-b", EXTERNAL_HANDLE_URL).build();
+        HandleBuilder.createExternalHandle(context, "123456789/order-a", EXTERNAL_HANDLE_URL).build();
+        context.restoreAuthSystemState();
+
+        for (String filter : Arrays.asList(null, "handle:123456789/", "url:external", "resourceTypeId:2")) {
+            List<Integer> ids = handleClarinService.findAll(context, filter).stream()
+                    .map(Handle::getID).collect(Collectors.toList());
+            Assert.assertEquals("filter " + filter, ids.stream().sorted().collect(Collectors.toList()), ids);
+        }
     }
 
     @Test
