@@ -303,6 +303,22 @@ public class ItemImportCLIIT extends AbstractIntegrationTestWithDatabase {
         assertRelationshipToSkippedItemIsLeftOut("dc.title:Title 1");
     }
 
+    @Test
+    public void ambiguousRelationshipStopsImportWithSkippedItem() throws Exception {
+        createImportedLicense();
+        context.turnOffAuthorisationSystem();
+        ItemBuilder.createItem(context, collection).withTitle("Same title").build();
+        ItemBuilder.createItem(context, collection).withTitle("Same title").build();
+        context.restoreAuthSystemState();
+        Path safDir = createSafWithOneUnknownLicense();
+        Files.writeString(safDir.resolve("item_000/relationships"),
+                "relation.isAuthorOfPublication dc.title:Same title");
+
+        Exception e = assertThrows(Exception.class, () -> perfomImportScript(
+                importArgs("-a", safDir, Path.of(tempDir + "/mapfile.out"))));
+        assertThat(e.getMessage(), containsString("Ambiguous reference"));
+    }
+
     private void assertRelationshipToSkippedItemIsLeftOut(String skippedItem) throws Exception {
         createImportedLicense();
         Path safDir = createSafWithOneUnknownLicense();
