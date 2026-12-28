@@ -7,13 +7,17 @@
  */
 package org.dspace.administer;
 
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.io.ByteArrayOutputStream;
 import java.io.Console;
+import java.io.PrintStream;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -142,6 +146,25 @@ public class CreateAdministratorIT extends AbstractIntegrationTestWithDatabase {
 
         assertUser("Admin User", "en", "oldPassword", true);
         assertEquals(1, getOrganizations().size());
+    }
+
+    @Test
+    public void questionSaysThatExistingUserHasNoPassword() throws Exception {
+        context.turnOffAuthorisationSystem();
+        EPersonBuilder.createEPerson(context).withEmail(EMAIL).withNameInMetadata("Jana", "Test").build();
+        context.commit();
+        context.restoreAuthSystemState();
+
+        PrintStream terminal = System.out;
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(output));
+        try {
+            runInTerminal("n", "-e", EMAIL, "-f", "Admin", "-l", "User", "-c", "en");
+        } finally {
+            System.setOut(terminal);
+        }
+
+        assertThat(output.toString(), containsString("password: none"));
     }
 
     @Test
