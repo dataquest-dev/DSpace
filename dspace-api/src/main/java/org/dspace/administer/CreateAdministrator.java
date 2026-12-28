@@ -9,6 +9,7 @@ package org.dspace.administer;
 
 import java.io.Console;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 
 import org.apache.commons.cli.CommandLine;
@@ -61,6 +62,11 @@ public final class CreateAdministrator {
     protected EPersonService ePersonService;
     protected GroupService groupService;
     protected ClarinUserRegistrationService clarinUserRegistrationService;
+
+    /**
+     * The terminal, or null when the command runs without one, for example in a script
+     */
+    protected Console console = System.console();
 
     /**
      * For invoking via the command line. If called with no command line arguments,
@@ -150,14 +156,12 @@ public final class CreateAdministrator {
      */
     protected void negotiateAdministratorDetails(CommandLine line)
             throws Exception {
-        Console console = System.console();
-
         System.out.println("Creating an initial administrator account");
 
         String email = line.getOptionValue('e');
         String firstName = line.getOptionValue('f');
         String lastName = line.getOptionValue('l');
-        String language = I18nUtil.getDefaultLocale().getLanguage();
+        String language = line.getOptionValue('c', I18nUtil.getDefaultLocale().getLanguage());
         String org = line.getOptionValue('o', ClarinUserRegistration.UNKNOWN_USER_REGISTRATION);
         ConfigurationService cfg = DSpaceServicesFactory.getInstance().getConfigurationService();
         boolean flag = line.hasOption('p');
@@ -220,16 +224,17 @@ public final class CreateAdministrator {
             }
 
         }
-        if (!flag) {
+        if (flag) {
+            password = line.getOptionValue("p").toCharArray();
+        } else if (ePersonService.findByEmail(context, email) == null) {
             password = getPassword(console);
             if (password == null) {
                 return;
             }
-        } else {
-            password = line.getOptionValue("p").toCharArray();
         }
         // if we make it to here, we are ready to create an administrator
-        createAdministrator(email, firstName, lastName, language, String.valueOf(password), org);
+        createAdministrator(email, firstName, lastName, language, password == null ? null : String.valueOf(password),
+                org);
     }
 
     private char[] getPassword(Console console) {
@@ -258,14 +263,14 @@ public final class CreateAdministrator {
     }
 
     /**
-     * Create the administrator with the given details. If the user
-     * already exists then they are simply upped to administrator status
+     * Create the administrator with the given details. If the user already exists, they are upped to
+     * administrator status. Their name and language change only when it is confirmed in the terminal.
      *
      * @param email    the email for the user
      * @param first    user's first name
      * @param last     user's last name
      * @param language preferred language
-     * @param pw       desired password
+     * @param pw       desired password, null keeps the password of an existing user
      * @throws Exception if error
      */
     protected void createAdministrator(String email, String first, String last,
@@ -287,32 +292,64 @@ public final class CreateAdministrator {
 
         // check if the email belongs to a registered user,
         // if not create a new user with this email
-        if (eperson == null) {
+        boolean isNew = eperson == null;
+        if (isNew) {
             eperson = ePersonService.create(context);
             eperson.setEmail(email);
             eperson.setCanLogIn(true);
             eperson.setRequireCertificate(false);
             eperson.setSelfRegistered(false);
+        } else if (console == null) {
+            System.out.println("The user " + email + " already exists, the name and the language stay the same.");
+        } else if (!confirmChanges(eperson, first, last, language, pw)) {
+            context.abort();
+            System.out.println("Nothing was changed.");
+            return;
         }
 
-        eperson.setLastName(context, last);
-        eperson.setFirstName(context, first);
-        eperson.setLanguage(context, language);
-        ePersonService.setPassword(eperson, pw);
+        if (isNew || console != null) {
+            eperson.setLastName(context, last);
+            eperson.setFirstName(context, first);
+            eperson.setLanguage(context, language);
+        }
+        if (pw != null) {
+            ePersonService.setPassword(eperson, pw);
+        }
         ePersonService.update(context, eperson);
 
         groupService.addMember(context, admins, eperson);
         groupService.update(context, admins);
 
-        ClarinUserRegistration clarinUserRegistration = new ClarinUserRegistration();
-        clarinUserRegistration.setOrganization(organization);
-        clarinUserRegistration.setConfirmation(true);
-        clarinUserRegistration.setEmail(eperson.getEmail());
-        clarinUserRegistration.setPersonID(eperson.getID());
-        clarinUserRegistrationService.create(context, clarinUserRegistration);
+        List<ClarinUserRegistration> registrations =
+            clarinUserRegistrationService.findByEPersonUUID(context, eperson.getID());
+        if (registrations.isEmpty()) {
+            ClarinUserRegistration clarinUserRegistration = new ClarinUserRegistration();
+            clarinUserRegistration.setOrganization(organization);
+            clarinUserRegistration.setConfirmation(true);
+            clarinUserRegistration.setEmail(eperson.getEmail());
+            clarinUserRegistration.setPersonID(eperson.getID());
+            clarinUserRegistrationService.create(context, clarinUserRegistration);
+        } else {
+            System.out.println("The user is already registered, the organization stays "
+                + registrations.get(0).getOrganization() + ".");
+        }
 
         context.complete();
 
-        System.out.println("Administrator account created");
+        System.out.println(isNew ? "Administrator account created" : "Administrator account updated");
+    }
+
+    private boolean confirmChanges(EPerson eperson, String first, String last, String language, String pw) {
+        System.out.println("The user " + eperson.getEmail() + " already exists. After this command:");
+        System.out.println("  name: " + first + " " + last + " (now " + eperson.getFullName() + ")");
+        System.out.println("  language: " + language + " (now " + eperson.getLanguage() + ")");
+        System.out.println("  password: " + (pw != null ? "the new one"
+            : eperson.hasPasswordSet() ? "the same as now" : "none, use -p to set it"));
+        System.out.println("  group: " + Group.ADMIN);
+        System.out.print("Do you want to change this user? (y or n): ");
+        System.out.flush();
+
+        String answer = console.readLine();
+        return answer != null && answer.trim().toLowerCase().startsWith("y");
     }
 }
