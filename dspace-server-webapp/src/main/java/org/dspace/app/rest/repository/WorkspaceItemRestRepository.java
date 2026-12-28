@@ -86,6 +86,7 @@ import org.dspace.submit.service.SubmissionConfigService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.rest.webmvc.ResourceNotFoundException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Component;
@@ -227,14 +228,23 @@ public class WorkspaceItemRestRepository extends DSpaceRestRepository<WorkspaceI
         Context context = obtainContext();
         WorkspaceItemRest wsi = findOne(context, id);
         WorkspaceItem source = wis.find(context, id);
-        List<ErrorRest> errors = submissionService.uploadFileToInprogressSubmission(context, request, wsi, source,
-                file);
-        wsi = converter.toRest(source, utils.obtainProjection());
 
-        if (!errors.isEmpty()) {
-            wsi.getErrors().addAll(errors);
+        if (source == null) {
+            throw new ResourceNotFoundException("WorkspaceItem with id " + id + " not found");
         }
 
+        List<ErrorRest> errors = submissionService.uploadFileToInprogressSubmission(context, request, wsi, source,
+                file);
+
+        // It may have been deposited while the file was being stored
+        if (wis.findByItem(context, source.getItem()) == null) {
+            throw new ResourceNotFoundException("WorkspaceItem with id " + id + " not found");
+        }
+        if (!errors.isEmpty()) {
+            throw new UnprocessableEntityException("The file could not be stored");
+        }
+
+        wsi = converter.toRest(source, utils.obtainProjection());
         context.commit();
         return wsi;
     }

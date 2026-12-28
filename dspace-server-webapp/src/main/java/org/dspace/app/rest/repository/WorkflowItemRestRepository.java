@@ -212,12 +212,16 @@ public class WorkflowItemRestRepository extends DSpaceRestRepository<WorkflowIte
         this.checkIfEditMetadataAllowedInCurrentStep(context, source);
         List<ErrorRest> errors = submissionService.uploadFileToInprogressSubmission(context, request, wsi, source,
                 file);
-        wsi = converter.toRest(source, utils.obtainProjection());
 
+        // The task may have been finished while the file was being stored
+        if (wis.findByItem(context, source.getItem()) == null) {
+            throw new ResourceNotFoundException("WorkflowItem with id " + id + " not found");
+        }
         if (!errors.isEmpty()) {
-            wsi.getErrors().addAll(errors);
+            throw new UnprocessableEntityException("The file could not be stored");
         }
 
+        wsi = converter.toRest(source, utils.obtainProjection());
         context.commit();
         return wsi;
     }

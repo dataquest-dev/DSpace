@@ -34,6 +34,7 @@ import org.dspace.core.Constants;
 import org.dspace.core.Context;
 import org.dspace.core.HibernateProxyHelper;
 import org.dspace.eperson.EPerson;
+import org.hibernate.annotations.DynamicUpdate;
 
 
 /**
@@ -50,6 +51,8 @@ import org.dspace.eperson.EPerson;
  * @author Martin Hald
  */
 @Entity
+// Save only the changed columns. A slow request must not overwrite what another one has saved, e.g. in_archive.
+@DynamicUpdate
 @Table(name = "item")
 public class Item extends DSpaceObject implements DSpaceObjectLegacySupport {
     /**
