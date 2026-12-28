@@ -387,6 +387,10 @@ The values come from the v7 files:
 In `config.prod.yml` rename `universal` to `ssr` and `defaultLanguage` to `fallbackLanguage`. Remove `matomo`: v9 takes
 its `hostUrl` from `matomo__P__tracker__P__url` in `.env` and its `siteId` from `matomo.request.siteid` in `local.cfg`.
 
+In `local.cfg` remove the `db.dialect` line if there is one, `local.cfg.EXAMPLE` of v7 has it. The right value is in
+`dspace.cfg` of v9. Hibernate 6 does not have the v7 value `PostgreSQL94Dialect`, so `database migrate` would stop with
+`"org.dspace.core.Context.getDBConnection()" is null`.
+
 Two handles must not differ only in case, a migration adds a unique index for that. Run this on the v7 database
 first. If it returns rows, remove one handle of each pair, otherwise the migration stops:
 
