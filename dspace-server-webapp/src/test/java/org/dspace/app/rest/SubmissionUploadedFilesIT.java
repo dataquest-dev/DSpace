@@ -13,6 +13,7 @@ import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
+import static org.junit.Assert.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -189,6 +190,7 @@ public class SubmissionUploadedFilesIT extends AbstractControllerIntegrationTest
 
         patchAsAdmin(witem, new AddOperation(HAS_CMDI, List.of(Map.of("value", "true"))));
         assertSameFileInBundle(witem, cmdi, Constants.METADATA_BUNDLE_NAME);
+        assertTrue(clarinLicenseResourceMappingService.findByBitstreamUUID(context, cmdi.getID()).isEmpty());
 
         patchAsAdmin(witem, new RemoveOperation(HAS_CMDI));
         assertSameFileInBundle(witem, cmdi, Constants.CONTENT_BUNDLE_NAME);
