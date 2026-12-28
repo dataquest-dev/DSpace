@@ -12,7 +12,9 @@ import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.partitioningBy;
 import static java.util.stream.Collectors.toList;
 import static org.apache.commons.lang.StringUtils.EMPTY;
+import static org.dspace.subscriptions.service.DSpaceObjectUpdates.MAX_UPDATES;
 
+import java.text.MessageFormat;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
@@ -37,6 +39,7 @@ import org.apache.logging.log4j.Logger;
 import org.dspace.content.Collection;
 import org.dspace.content.Community;
 import org.dspace.content.DCDate;
+import org.dspace.content.DSpaceObject;
 import org.dspace.content.Item;
 import org.dspace.content.MetadataValue;
 import org.dspace.content.crosswalk.SubscriptionDsoMetadataForEmailCompose;
@@ -78,6 +81,7 @@ public class ContentGenerator implements SubscriptionGenerator<IndexableObject> 
         "org.dspace.subscriptions.ContentGenerator.community-note-prefix";
     private static final String COMMUNITY_NOTE_SUFFIX_KEY =
         "org.dspace.subscriptions.ContentGenerator.community-note-suffix";
+    private static final String MORE_ITEMS_KEY = "org.dspace.subscriptions.ContentGenerator.more-items";
     private static final String LINE_SEPARATOR = System.lineSeparator();
 
     private static <T> Predicate<T> distinctByKey(Function<? super T, ?> keyExtractor) {
@@ -88,7 +92,8 @@ public class ContentGenerator implements SubscriptionGenerator<IndexableObject> 
     @Override
     public void notifyForSubscriptions(Context context, EPerson ePerson,
                                        Map<Community, List<IndexableObject>> commMap,
-                                       Map<Collection, List<IndexableObject>> collMap) {
+                                       Map<Collection, List<IndexableObject>> collMap,
+                                       Map<DSpaceObject, Long> totals) {
         try {
             if (Objects.nonNull(ePerson)) {
                 Locale supportedLocale = I18nUtil.getEPersonLocale(ePerson);
@@ -126,7 +131,7 @@ public class ContentGenerator implements SubscriptionGenerator<IndexableObject> 
                     return;
                 }
                 email.addArgument(intro);
-                email.addArgument(combinedSection);
+                email.addArgument(combinedSection + buildMoreItemsNote(totals, supportedLocale));
                 email.send();
             }
         } catch (Exception e) {
@@ -208,6 +213,18 @@ public class ContentGenerator implements SubscriptionGenerator<IndexableObject> 
             }
             sb.append(LINE_SEPARATOR);
         }
+        return sb.toString();
+    }
+
+    private String buildMoreItemsNote(Map<DSpaceObject, Long> totals, Locale locale) {
+        StringBuilder sb = new StringBuilder();
+        totals.forEach((dso, total) -> {
+            if (total > MAX_UPDATES) {
+                sb.append(MessageFormat.format(I18nUtil.getMessage(MORE_ITEMS_KEY, locale),
+                                               MAX_UPDATES, dso.getName(), total - MAX_UPDATES))
+                    .append(LINE_SEPARATOR);
+            }
+        });
         return sb.toString();
     }
 

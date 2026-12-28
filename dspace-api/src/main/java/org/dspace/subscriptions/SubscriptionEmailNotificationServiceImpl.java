@@ -28,6 +28,7 @@ import org.dspace.content.Community;
 import org.dspace.content.DSpaceObject;
 import org.dspace.content.Item;
 import org.dspace.core.Context;
+import org.dspace.discovery.DiscoverResult;
 import org.dspace.discovery.IndexableObject;
 import org.dspace.eperson.EPerson;
 import org.dspace.eperson.Subscription;
@@ -69,6 +70,7 @@ public class SubscriptionEmailNotificationServiceImpl implements SubscriptionEma
     public void perform(Context context, DSpaceRunnableHandler handler, String subscriptionType, String frequency) {
         Map<DSpaceObject, List<IndexableObject>> communityItemsMap = new HashMap<>();
         Map<DSpaceObject, List<IndexableObject>> collectionsItemsMap = new HashMap<>();
+        Map<DSpaceObject, Long> totalsMap = new HashMap<>();
         EPerson currentEperson = context.getCurrentUser();
         try {
             List<Subscription> subscriptions =
@@ -90,20 +92,24 @@ public class SubscriptionEmailNotificationServiceImpl implements SubscriptionEma
                     }
 
                     if (dSpaceObject.getType() == COMMUNITY) {
-                        List<IndexableObject> indexableCommunityItems = contentUpdates
+                        DiscoverResult updates = contentUpdates
                                 .get(Community.class.getSimpleName().toLowerCase())
                                 .findUpdates(context, dSpaceObject, frequency);
-                        List<IndexableObject> filteredItems = getItems(context, ePerson, indexableCommunityItems);
+                        List<IndexableObject> filteredItems = getItems(context, ePerson,
+                                                                     updates.getIndexableObjects());
                         if (!filteredItems.isEmpty()) {
                             communityItemsMap.put(dSpaceObject, filteredItems);
+                            totalsMap.put(dSpaceObject, updates.getTotalSearchResults());
                         }
                     } else if (dSpaceObject.getType() == COLLECTION) {
-                        List<IndexableObject> indexableCollectionItems = contentUpdates
+                        DiscoverResult updates = contentUpdates
                                 .get(Collection.class.getSimpleName().toLowerCase())
                                 .findUpdates(context, dSpaceObject, frequency);
-                        List<IndexableObject> filteredItems = getItems(context, ePerson, indexableCollectionItems);
+                        List<IndexableObject> filteredItems = getItems(context, ePerson,
+                                                                     updates.getIndexableObjects());
                         if (!filteredItems.isEmpty()) {
                             collectionsItemsMap.put(dSpaceObject, filteredItems);
+                            totalsMap.put(dSpaceObject, updates.getTotalSearchResults());
                         }
                     } else {
                         log.warn("found an invalid DSpace Object type ({}) among subscriptions to send",
@@ -118,14 +124,17 @@ public class SubscriptionEmailNotificationServiceImpl implements SubscriptionEma
                             continue;
                         } else {
                             subscriptionType2generators.get(subscriptionType)
-                                .notifyForSubscriptions(context, ePerson, communityItemsMap, collectionsItemsMap);
+                                .notifyForSubscriptions(context, ePerson, communityItemsMap, collectionsItemsMap,
+                                                        totalsMap);
                             communityItemsMap.clear();
                             collectionsItemsMap.clear();
+                            totalsMap.clear();
                         }
                     } else {
                         //in the end of the iteration
                         subscriptionType2generators.get(subscriptionType)
-                            .notifyForSubscriptions(context, ePerson, communityItemsMap, collectionsItemsMap);
+                            .notifyForSubscriptions(context, ePerson, communityItemsMap, collectionsItemsMap,
+                                                    totalsMap);
                     }
                     iterator++;
                 }

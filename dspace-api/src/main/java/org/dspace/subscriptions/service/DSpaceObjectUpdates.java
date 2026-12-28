@@ -13,7 +13,7 @@ import java.util.List;
 import org.dspace.content.DSpaceObject;
 import org.dspace.content.Item;
 import org.dspace.core.Context;
-import org.dspace.discovery.IndexableObject;
+import org.dspace.discovery.DiscoverResult;
 import org.dspace.discovery.SearchServiceException;
 
 /**
@@ -23,13 +23,15 @@ import org.dspace.discovery.SearchServiceException;
  */
 public interface DSpaceObjectUpdates {
 
+    int MAX_UPDATES = 100;
+
     /**
-     * Send an email to some addresses, concerning a Subscription, using a given dso.
+     * Find the items of the given object that were changed in the last period, the latest first.
      *
      * @param context current DSpace session.
+     * @return at most {@link #MAX_UPDATES} items and the total number of the changed ones
      */
-    @SuppressWarnings("rawtypes")
-    public List<IndexableObject> findUpdates(Context context, DSpaceObject dSpaceObject, String frequency)
+    public DiscoverResult findUpdates(Context context, DSpaceObject dSpaceObject, String frequency)
             throws SearchServiceException;
 
     default List<String> getDefaultFilterQueries() {
