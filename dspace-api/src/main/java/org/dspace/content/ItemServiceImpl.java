@@ -203,7 +203,7 @@ public class ItemServiceImpl extends DSpaceObjectServiceImpl<Item> implements It
             primaryBitstream = originalBundles.get(0).getPrimaryBitstream();
         }
         if (primaryBitstream != null) {
-            if (primaryBitstream.getFormat(context).getMIMEType().equals("text/html")) {
+            if ("text/html".equals(primaryBitstream.getFormat(context).getMIMEType())) {
                 return null;
             }
 

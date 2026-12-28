@@ -205,7 +205,8 @@ public class BitstreamByHandleRestController {
 
             // Retrieve content metadata
             BitstreamFormat format = bitstream.getFormat(context);
-            String mimeType = (format != null) ? format.getMIMEType() : MediaType.APPLICATION_OCTET_STREAM_VALUE;
+            String mimeType = StringUtils.defaultIfBlank(format != null ? format.getMIMEType() : null,
+                    MediaType.APPLICATION_OCTET_STREAM_VALUE);
             String name = StringUtils.isNotBlank(bitstream.getName())
                     ? bitstream.getName() : bitstream.getID().toString();
 
