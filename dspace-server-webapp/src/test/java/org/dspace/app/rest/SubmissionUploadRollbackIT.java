@@ -36,8 +36,10 @@ import org.dspace.content.Collection;
 import org.dspace.content.Item;
 import org.dspace.content.WorkspaceItem;
 import org.dspace.content.service.BitstreamService;
+import org.dspace.content.service.InstallItemService;
 import org.dspace.content.service.ItemService;
 import org.dspace.content.service.WorkspaceItemService;
+import org.dspace.core.Context;
 import org.dspace.eperson.EPerson;
 import org.dspace.services.ConfigurationService;
 import org.dspace.xmlworkflow.storedcomponents.ClaimedTask;
@@ -62,6 +64,8 @@ public class SubmissionUploadRollbackIT extends AbstractControllerIntegrationTes
     private BitstreamService bitstreamService;
     @Autowired
     private ConfigurationService configurationService;
+    @Autowired
+    private InstallItemService installItemService;
     @Autowired
     private ItemService itemService;
     @Autowired
@@ -117,6 +121,22 @@ public class SubmissionUploadRollbackIT extends AbstractControllerIntegrationTes
         Item item = submission.getItem();
 
         int uploadStatus = uploadWhile(admin, WORKSPACE_ITEMS + submission.getID(), () -> deposit(submission));
+
+        assertArchivedWithFiles(item, "first.txt");
+        assertEquals("status of the upload", 404, uploadStatus);
+    }
+
+    /** The upload ends when the deposit has changed the item, but has not committed it yet. */
+    @Test
+    public void uploadEndsBeforeTheCommitOfTheDeposit() throws Exception {
+        WorkspaceItem submission = createSubmission(collection, true);
+        Item item = submission.getItem();
+        CountDownLatch changed = new CountDownLatch(1);
+
+        int uploadStatus = uploadWhile(admin, WORKSPACE_ITEMS + submission.getID(), () -> {
+            CompletableFuture.runAsync(() -> depositWithSlowCommit(submission.getID(), changed));
+            await(changed);
+        });
 
         assertArchivedWithFiles(item, "first.txt");
         assertEquals("status of the upload", 404, uploadStatus);
@@ -208,6 +228,20 @@ public class SubmissionUploadRollbackIT extends AbstractControllerIntegrationTes
                 .perform(post("/api/workflow/workflowitems").contentType(TEXT_URI_LIST_VALUE)
                         .content(WORKSPACE_ITEMS + submission.getID()))
                 .andExpect(status().is2xxSuccessful());
+    }
+
+    private void depositWithSlowCommit(int id, CountDownLatch changed) {
+        try (Context slowContext = new Context()) {
+            slowContext.turnOffAuthorisationSystem();
+            installItemService.installItem(slowContext, workspaceItemService.find(slowContext, id));
+            // A query of items sends the changed item to the database
+            itemService.countTotal(slowContext);
+            changed.countDown();
+            Thread.sleep(3000);
+            slowContext.complete();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /**
