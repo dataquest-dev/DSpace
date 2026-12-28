@@ -121,23 +121,13 @@ public interface ProvenanceService {
     void addMetadata(Context context, DSpaceObject dso, MetadataField metadataField, String metadataValue);
 
     /**
-     * Add a provenance message to the item when metadata is removed
+     * Add one provenance message to the item when metadata of the item or of its bitstream is removed
      *
      * @param context DSpace context object
      * @param dso DSpace object from which the metadata is removed
+     * @param removed the removed metadata values
      */
-    void removeMetadata(Context context, DSpaceObject dso, String schema, String element, String qualifier);
-
-    /**
-     * Add a provenance message to the item when metadata is removed at a given index
-     *
-     * @param context DSpace context object
-     * @param dso DSpace object from which the metadata is removed
-     * @param metadataValues list of metadata values
-     * @param indexInt index at which the metadata is removed
-     */
-    void removeMetadataAtIndex(Context context, DSpaceObject dso, List<MetadataValue> metadataValues,
-                               int indexInt);
+    void removeMetadata(Context context, DSpaceObject dso, List<MetadataValue> removed);
 
     /**
      * Add a provenance message to the item when metadata is replaced, showing both old and new values

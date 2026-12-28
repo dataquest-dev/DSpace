@@ -10,7 +10,7 @@ package org.dspace.app.rest.repository;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Iterator;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -314,25 +314,26 @@ public class SuggestionRestController extends AbstractDSpaceRestRepository {
     }
 
     /**
-     * Search for the specific key in the JSON object. The search is performed on the specific key in the JSON object.
-     * The key is the autocompleteCustom parameter.
+     * Find the keys of the JSON object that contain the searched text. The exact key goes first, then the keys that
+     * start with the text.
      */
     public List<VocabularyEntryRest> searchByKey(JsonNode jsonNode, String searchKey,
                                                  List<VocabularyEntryRest> results) {
-        // Iterate over all fields (keys) in the JSON object
-        Iterator<String> fieldNames = jsonNode.fieldNames();
-        while (fieldNames.hasNext() && results.size() < JSON_SUGGESTIONS_LIMIT) {
-            String key = fieldNames.next();
-
-            // If the key matches or contains the search term (case-insensitive)
-            if (key.toLowerCase().contains(searchKey.toLowerCase())) {
-                // Add key-value pair to the result
-                VocabularyEntryRest vocabularyEntryRest = new VocabularyEntryRest();
-                vocabularyEntryRest.setDisplay(key);
-                vocabularyEntryRest.setValue(jsonNode.get(key).asText());
-                results.add(vocabularyEntryRest);
+        List<String> keys = new ArrayList<>();
+        jsonNode.fieldNames().forEachRemaining(key -> {
+            if (StringUtils.containsIgnoreCase(key, searchKey)) {
+                keys.add(key);
             }
-        }
+        });
+        keys.sort(Comparator.comparing((String key) -> !key.equalsIgnoreCase(searchKey))
+                .thenComparing(key -> !StringUtils.startsWithIgnoreCase(key, searchKey)));
+        keys.stream().limit(JSON_SUGGESTIONS_LIMIT).forEach(key -> {
+            // Add key-value pair to the result
+            VocabularyEntryRest vocabularyEntryRest = new VocabularyEntryRest();
+            vocabularyEntryRest.setDisplay(key);
+            vocabularyEntryRest.setValue(jsonNode.get(key).asText());
+            results.add(vocabularyEntryRest);
+        });
         return results;
     }
 

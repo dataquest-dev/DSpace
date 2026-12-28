@@ -92,6 +92,8 @@ public class ClarinUserMetadataRestController {
 
     private static final List<String> OPTIONAL_METADATA_KEYS = List.of("ORGANIZATION");
 
+    private static final int METADATA_VALUE_MAX_LENGTH = 256;
+
     @Autowired
     ClarinUserMetadataService clarinUserMetadataService;
     @Autowired
@@ -697,7 +699,8 @@ public class ClarinUserMetadataRestController {
     }
 
     /**
-     * Get ClarinUserMetadataRest array from the request body. Throws exception if the request body is empty or invalid.
+     * Get ClarinUserMetadataRest array from the request body. Throws exception if the request body is empty or invalid,
+     * or when a value is too long for the database.
      *
      * @param request request
      * @return ClarinUserMetadataRest array
@@ -713,6 +716,12 @@ public class ClarinUserMetadataRestController {
         if (Objects.isNull(clarinUserMetadataRestArray) ||
                 Arrays.stream(clarinUserMetadataRestArray).anyMatch(Objects::isNull)) {
             throw new DSpaceBadRequestException("Missing or Invalid User Data");
+        }
+        for (ClarinUserMetadataRest clarinUserMetadata : clarinUserMetadataRestArray) {
+            if (StringUtils.length(clarinUserMetadata.getMetadataValue()) > METADATA_VALUE_MAX_LENGTH) {
+                throw new DSpaceBadRequestException("The value of " + clarinUserMetadata.getMetadataKey() +
+                        " is too long, the maximum is " + METADATA_VALUE_MAX_LENGTH + " characters.");
+            }
         }
         return clarinUserMetadataRestArray;
     }

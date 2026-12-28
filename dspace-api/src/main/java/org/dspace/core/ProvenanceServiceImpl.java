@@ -213,50 +213,31 @@ public class ProvenanceServiceImpl implements ProvenanceService {
         }
     }
 
-    public void removeMetadata(Context context, DSpaceObject dso, String schema, String element, String qualifier) {
-        if (dso.getType() != Constants.BITSTREAM) {
+    public void removeMetadata(Context context, DSpaceObject dso, List<MetadataValue> removed) {
+        if (removed.isEmpty()) {
             return;
         }
-        MetadataField oldMtdKey = null;
-        String oldMtdValue = null;
-        List<MetadataValue> mtd = bitstreamService.getMetadata((Bitstream) dso, schema, element, qualifier, Item.ANY);
-        if (CollectionUtils.isEmpty(mtd)) {
-            // Do not add any provenance message when there are no metadata to remove
-            return;
-        }
-        oldMtdKey = mtd.get(0).getMetadataField();
-        oldMtdValue = mtd.get(0).getValue();
-        Bitstream bitstream = (Bitstream) dso;
+        String metadata = removed.stream()
+                .map(value -> messageProvider.getMetadata(
+                        messageProvider.getMetadataField(value.getMetadataField()), value.getValue()))
+                .collect(Collectors.joining(", "));
         try {
-            Item item = findItemByBitstream(context, bitstream);
-            if (Objects.nonNull(item)) {
-                String msg = messageProvider.getMessage(context,
-                        ProvenanceMessageTemplates.BITSTREAM_METADATA.getTemplate(),
-                        messageProvider.getMetadata(messageProvider.getMetadataField(oldMtdKey), oldMtdValue),
-                        "deleted from", messageProvider.getMessage(bitstream));
-                addProvenanceMetadata(context, item, msg);
+            if (dso.getType() == Constants.ITEM) {
+                String msg = messageProvider.getMessage(context, ProvenanceMessageTemplates.ITEM_METADATA.getTemplate(),
+                        metadata, "deleted");
+                addProvenanceMetadata(context, (Item) dso, msg);
+            } else if (dso.getType() == Constants.BITSTREAM) {
+                Bitstream bitstream = (Bitstream) dso;
+                Item item = findItemByBitstream(context, bitstream);
+                if (Objects.nonNull(item)) {
+                    String msg = messageProvider.getMessage(context,
+                            ProvenanceMessageTemplates.BITSTREAM_METADATA.getTemplate(), metadata, "deleted from",
+                            messageProvider.getMessage(bitstream));
+                    addProvenanceMetadata(context, item, msg);
+                }
             }
         } catch (SQLException | AuthorizeException e) {
             log.error("Unable to add new provenance metadata when removing metadata from a dso.", e);
-        }
-
-    }
-
-    public void removeMetadataAtIndex(Context context, DSpaceObject dso, List<MetadataValue> metadataValues,
-                                      int indexInt) {
-        if (dso.getType() != Constants.ITEM) {
-            return;
-        }
-        // Remember removed mtd
-        String oldMtdKey = messageProvider.getMetadataField(metadataValues.get(indexInt).getMetadataField());
-        String oldMtdValue = metadataValues.get(indexInt).getValue();
-        try {
-            String msg = messageProvider.getMessage(context, ProvenanceMessageTemplates.ITEM_METADATA.getTemplate(),
-                    messageProvider.getMetadata(oldMtdKey, oldMtdValue), "deleted");
-            addProvenanceMetadata(context, (Item) dso, msg);
-        } catch (SQLException | AuthorizeException e) {
-            log.error("Unable to add new provenance metadata when removing metadata at a specific index " +
-                    "from a dso", e);
         }
     }
 
