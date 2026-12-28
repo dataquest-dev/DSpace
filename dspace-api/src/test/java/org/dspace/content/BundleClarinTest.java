@@ -430,6 +430,24 @@ public class BundleClarinTest extends AbstractDSpaceObjectTest {
     }
 
     /**
+     * The holder of the rights stays when a file gets the license of the item, also in the new version.
+     */
+    @Test
+    public void newVersionOfItemWithFileKeepsRightsHolder() throws SQLException, AuthorizeException, IOException {
+        context.turnOffAuthorisationSystem();
+        clarinLicenseService.addLicenseMetadataToItem(context, clarinLicense, item);
+        itemService.addMetadata(context, item, "dc", "rights", "holder", Item.ANY, "Holder");
+        this.addFileToBitstream();
+        assertEquals("Holder", itemService.getMetadataFirstValue(item, "dc", "rights", "holder", Item.ANY));
+
+        Item newVersion = VersionServiceFactory.getInstance().getVersionService()
+                .createNewVersion(context, item).getItem();
+        this.assertFilesHaveLicense(newVersion, 1, clarinLicense.getName());
+        assertEquals("Holder", itemService.getMetadataFirstValue(newVersion, "dc", "rights", "holder", Item.ANY));
+        context.restoreAuthSystemState();
+    }
+
+    /**
      * The new version has the license also when the license has no label.
      */
     @Test

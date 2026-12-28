@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
 import java.util.TimeZone;
+import java.util.stream.Collectors;
 
 import org.dspace.AbstractIntegrationTestWithDatabase;
 import org.dspace.builder.CollectionBuilder;
@@ -244,17 +245,38 @@ public class ClarinVersionedHandleIdentifierProviderIT extends AbstractIntegrati
     }
 
     @Test
-    public void testTitleOfNewVersionKeepsDateOfTheAuthor() throws Exception {
+    public void testTitleOfNewVersionHasOneVersionDateWhenItIsNotTheDateOfTheVersion() throws Exception {
         registerProvider(ClarinVersionedHandleIdentifierProvider.class);
         Item itemV1 = ItemBuilder.createItem(context, collection)
                 .withTitle("Corpus")
                 .build();
         Item itemV2 = installNewVersion(itemV1);
-        moveToThePast(itemV2, LocalDate.of(2024, 5, 6), "Corpus (2020-01-01)");
+        // versions moved from CLARIN-DSpace 5 have another date in the title
+        moveToThePast(itemV2, LocalDate.of(2021, 9, 1), "Corpus (2021-11-05)");
 
         Item itemV3 = installNewVersion(itemV2);
 
-        assertThat(itemV3.getName(), equalTo("Corpus (2020-01-01) (" + LocalDate.now() + ")"));
+        assertThat(itemV3.getName(), equalTo("Corpus (" + LocalDate.now() + ")"));
+    }
+
+    @Test
+    public void testNewVersionKeepsTitlesInAllLanguages() throws Exception {
+        registerProvider(ClarinVersionedHandleIdentifierProvider.class);
+        Item itemV1 = ItemBuilder.createItem(context, collection).build();
+        itemService.addMetadata(context, itemV1, "dc", "title", null, "en", "Corpus");
+        itemService.addMetadata(context, itemV1, "dc", "title", null, "cs", "Korpus");
+
+        Item itemV2 = installNewVersion(itemV1);
+        assertThat(getTitles(itemV2), equalTo(List.of("en: Corpus (" + LocalDate.now() + ")",
+                "cs: Korpus (" + LocalDate.now() + ")")));
+
+        Item itemV3 = installNewVersion(itemV2);
+        assertThat(getTitles(itemV3), equalTo(getTitles(itemV2)));
+    }
+
+    private List<String> getTitles(Item item) {
+        return itemService.getMetadata(item, "dc", "title", null, Item.ANY).stream()
+                .map(title -> title.getLanguage() + ": " + title.getValue()).collect(Collectors.toList());
     }
 
     private void moveToThePast(Item item, LocalDate day, String title) throws Exception {

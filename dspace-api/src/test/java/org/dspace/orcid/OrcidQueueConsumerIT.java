@@ -949,6 +949,12 @@ public class OrcidQueueConsumerIT extends AbstractIntegrationTestWithDatabase {
 
     }
 
+    @Test
+    public void testOrcidQueueUpdateWithItemVersioningWhenPreviousVersionStaysArchived() throws Exception {
+        configurationService.setProperty("versioning.unarchive.previous.version", false);
+        testOrcidQueueUpdateWithItemVersioning();
+    }
+
     private void addMetadata(Item item, String schema, String element, String qualifier, String value,
         String authority) throws Exception {
         context.turnOffAuthorisationSystem();

@@ -293,6 +293,29 @@ public class ItemVersionLinkerIT extends AbstractIntegrationTestWithDatabase {
         testDSpaceRunnableHandler.getErrorMessages().clear();
     }
 
+    @Test()
+    public void testLinkUpdatesBothItems() throws Exception {
+        Instant start = Instant.now();
+        runScript(getLinkOptions(item1, item2, admin));
+
+        // only an updated item is indexed again
+        assertTrue(item1.getLastModified().isAfter(start));
+        assertTrue(item2.getLastModified().isAfter(start));
+    }
+
+    @Test()
+    public void testUnlinkUpdatesBothItems() throws Exception {
+        VersionHistory versionHistory = versionHistoryService.create(context);
+        createNewVersion(versionHistory, item1, 1);
+        createNewVersion(versionHistory, item2, 2);
+
+        Instant start = Instant.now();
+        runScript(getUnlinkOptions(item2, admin));
+
+        assertTrue(item1.getLastModified().isAfter(start));
+        assertTrue(item2.getLastModified().isAfter(start));
+    }
+
     private void assertLinkMessages(Item item1, Item item2, int version) throws SQLException {
         assertEquals(0, testDSpaceRunnableHandler.getErrorMessages().size());
         List<String> infoMessages = testDSpaceRunnableHandler.getInfoMessages();
