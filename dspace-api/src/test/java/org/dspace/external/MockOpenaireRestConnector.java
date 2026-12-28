@@ -9,12 +9,12 @@ package org.dspace.external;
 
 import java.io.InputStream;
 
-import eu.openaire.jaxb.helper.OpenAIREHandler;
-import eu.openaire.jaxb.model.Response;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
  * Mock the Openaire rest connector for unit testing<br>
- * will be resolved against static test xml files
+ * will be resolved against static test json files
  * 
  * @author pgraca
  *
@@ -26,9 +26,9 @@ public class MockOpenaireRestConnector extends OpenaireRestConnector {
     }
 
     @Override
-    public Response searchProjectByKeywords(int page, int size, String... keywords) {
+    public JsonNode searchProjectByKeywords(int page, int size, String... keywords) {
         try {
-            return OpenAIREHandler.unmarshal(this.getClass().getResourceAsStream("openaire-projects.xml"));
+            return new ObjectMapper().readTree(this.getClass().getResourceAsStream("openaire-projects.json"));
         } catch (Exception e) {
             e.printStackTrace();
         }
@@ -36,9 +36,9 @@ public class MockOpenaireRestConnector extends OpenaireRestConnector {
     }
 
     @Override
-    public Response searchProjectByIDAndFunder(String projectID, String projectFunder, int page, int size) {
+    public JsonNode searchProjectByIDAndFunder(String projectID, String projectFunder, int page, int size) {
         try {
-            return OpenAIREHandler.unmarshal(this.getClass().getResourceAsStream("openaire-project.xml"));
+            return new ObjectMapper().readTree(this.getClass().getResourceAsStream("openaire-project.json"));
         } catch (Exception e) {
             e.printStackTrace();
         }
@@ -46,9 +46,9 @@ public class MockOpenaireRestConnector extends OpenaireRestConnector {
     }
 
     @Override
-    public Response search(String path, int page, int size) {
+    public JsonNode search(String path, int page, int size) {
         try {
-            return OpenAIREHandler.unmarshal(this.getClass().getResourceAsStream("openaire-no-projects.xml"));
+            return new ObjectMapper().readTree(this.getClass().getResourceAsStream("openaire-no-projects.json"));
         } catch (Exception e) {
             e.printStackTrace();
         }
@@ -57,6 +57,6 @@ public class MockOpenaireRestConnector extends OpenaireRestConnector {
 
     @Override
     public InputStream get(String file, String accessToken) {
-        return this.getClass().getResourceAsStream("openaire-no-projects.xml");
+        return this.getClass().getResourceAsStream("openaire-no-projects.json");
     }
 }

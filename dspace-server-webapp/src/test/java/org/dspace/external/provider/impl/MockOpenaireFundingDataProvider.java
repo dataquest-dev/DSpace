@@ -11,8 +11,8 @@ import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 
-import eu.openaire.jaxb.helper.OpenAIREHandler;
-import eu.openaire.jaxb.model.Response;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.dspace.external.OpenaireRestConnector;
 import org.mockito.AdditionalMatchers;
 import org.mockito.ArgumentMatchers;
@@ -31,11 +31,11 @@ public class MockOpenaireFundingDataProvider extends OpenaireFundingDataProvider
         OpenaireRestConnector restConnector = Mockito.mock(OpenaireRestConnector.class);
 
         when(restConnector.searchProjectByKeywords(ArgumentMatchers.anyInt(), ArgumentMatchers.anyInt(),
-                ArgumentMatchers.startsWith("mushroom"))).thenAnswer(new Answer<Response>() {
-                    public Response answer(InvocationOnMock invocation) {
+                ArgumentMatchers.startsWith("mushroom"))).thenAnswer(new Answer<JsonNode>() {
+                    public JsonNode answer(InvocationOnMock invocation) {
                         try {
-                            return OpenAIREHandler
-                                    .unmarshal(this.getClass().getResourceAsStream("openaire-projects.xml"));
+                            return new ObjectMapper()
+                                    .readTree(this.getClass().getResourceAsStream("openaire-projects.json"));
                         } catch (Exception e) {
                             e.printStackTrace();
                         }
@@ -44,11 +44,11 @@ public class MockOpenaireFundingDataProvider extends OpenaireFundingDataProvider
                 });
 
         when(restConnector.searchProjectByKeywords(ArgumentMatchers.anyInt(), ArgumentMatchers.anyInt(),
-                AdditionalMatchers.not(ArgumentMatchers.startsWith("mushroom")))).thenAnswer(new Answer<Response>() {
-                    public Response answer(InvocationOnMock invocation) {
+                AdditionalMatchers.not(ArgumentMatchers.startsWith("mushroom")))).thenAnswer(new Answer<JsonNode>() {
+                    public JsonNode answer(InvocationOnMock invocation) {
                         try {
-                            return OpenAIREHandler
-                                    .unmarshal(this.getClass().getResourceAsStream("openaire-no-projects.xml"));
+                            return new ObjectMapper()
+                                    .readTree(this.getClass().getResourceAsStream("openaire-no-projects.json"));
                         } catch (Exception e) {
                             e.printStackTrace();
                         }
@@ -57,11 +57,11 @@ public class MockOpenaireFundingDataProvider extends OpenaireFundingDataProvider
                 });
 
         when(restConnector.searchProjectByIDAndFunder(ArgumentMatchers.anyString(), ArgumentMatchers.anyString(),
-                ArgumentMatchers.anyInt(), ArgumentMatchers.anyInt())).thenAnswer(new Answer<Response>() {
-                    public Response answer(InvocationOnMock invocation) {
+                ArgumentMatchers.anyInt(), ArgumentMatchers.anyInt())).thenAnswer(new Answer<JsonNode>() {
+                    public JsonNode answer(InvocationOnMock invocation) {
                         try {
-                            return OpenAIREHandler
-                                    .unmarshal(this.getClass().getResourceAsStream("openaire-project.xml"));
+                            return new ObjectMapper()
+                                    .readTree(this.getClass().getResourceAsStream("openaire-project.json"));
                         } catch (Exception e) {
                             e.printStackTrace();
                         }

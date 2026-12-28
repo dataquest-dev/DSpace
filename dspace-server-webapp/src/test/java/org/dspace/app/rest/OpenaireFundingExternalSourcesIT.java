@@ -90,9 +90,9 @@ public class OpenaireFundingExternalSourcesIT extends AbstractControllerIntegrat
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$._embedded.externalSourceEntries",
                         Matchers.hasItem(ExternalSourceEntryMatcher.matchExternalSourceEntry(
-                                "aW5mbzpldS1yZXBvL2dyYW50QWdyZWVtZW50L05XTy8rLzIzMDAxNDc3MjgvTkw=",
-                                "Master switches of initiation of mushroom formation",
-                                "Master switches of initiation of mushroom formation", "openaireFunding"))));
+                                "aW5mbzpldS1yZXBvL2dyYW50QWdyZWVtZW50L05TRi8rLzYxMTI1NTQvVVM=",
+                                "Respiratory Mechanisms in Cultivated Mushroom",
+                                "Respiratory Mechanisms in Cultivated Mushroom", "openaireFunding"))));
 
     }
 
@@ -104,10 +104,9 @@ public class OpenaireFundingExternalSourcesIT extends AbstractControllerIntegrat
     @Test
     public void findOneOpenaireFundingExternalSourceEntryValueTest() throws Exception {
 
-        // "info:eu-repo/grantAgreement/mock/mock/mock/mock" base64 encoded
-        String projectID = "aW5mbzpldS1yZXBvL2dyYW50QWdyZWVtZW50L0ZDVC81ODc2LVBQQ0RUSS8xMTAwNjIvUFQ=";
-        String projectName = "Portuguese Wild Mushrooms: Chemical characterization and functional study"
-                + " of antiproliferative and proapoptotic properties in cancer cell lines";
+        // "info:eu-repo/grantAgreement/EC/RIA/825460/EU" base64 encoded
+        String projectID = "aW5mbzpldS1yZXBvL2dyYW50QWdyZWVtZW50L0VDL1JJQS84MjU0NjAvRVU=";
+        String projectName = "European Live Translator";
 
         getClient(token).perform(get("/api/integration/externalsources/openaireFunding/entryValues/" + projectID))
                 .andExpect(status().isOk())

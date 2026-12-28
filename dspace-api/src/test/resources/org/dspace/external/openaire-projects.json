@@ -1,0 +1,327 @@
+{
+  "header": {
+    "numFound": 153,
+    "maxScore": 7.5188975,
+    "queryTime": 43,
+    "page": 1,
+    "pageSize": 10
+  },
+  "results": [
+    {
+      "id": "msm_________::ad18970484de5d85537da954e6207f1b",
+      "code": "ME 618",
+      "acronym": null,
+      "title": "Protection of wheat against mushroom disease research.",
+      "websiteUrl": null,
+      "startDate": null,
+      "endDate": null,
+      "callIdentifier": null,
+      "keywords": "protection of wheat from mushroom disease ;protection of wheat against mushroom disease research",
+      "subjects": null,
+      "funding": {
+        "funder": {
+          "id": "msm_________::MSM",
+          "shortname": "MSM",
+          "name": "Ministry of Education, Youth and Sports",
+          "jurisdiction": {
+            "code": "CZ",
+            "label": "Czech Republic"
+          },
+          "pid": null
+        },
+        "level0": {
+          "id": "msm_________::MSM::ME",
+          "description": "ME",
+          "name": "ME"
+        },
+        "level1": null,
+        "level2": null
+      }
+    },
+    {
+      "id": "ukri________::98b50e6e0715fad40627833c7030d3c3",
+      "code": "103679",
+      "acronym": null,
+      "title": "Mushroom Robo-Pic - Development of an autonomous robotic mushroom picking system",
+      "websiteUrl": null,
+      "startDate": "2017-09-30",
+      "endDate": "2019-06-29",
+      "callIdentifier": null,
+      "keywords": null,
+      "subjects": null,
+      "funding": {
+        "funder": {
+          "id": "ukri________::UKRI",
+          "shortname": "UKRI",
+          "name": "UK Research and Innovation",
+          "jurisdiction": {
+            "code": "GB",
+            "label": "United Kingdom"
+          },
+          "pid": null
+        },
+        "level0": {
+          "id": "ukri________::UKRI::ISCF",
+          "description": "ISCF",
+          "name": "ISCF"
+        },
+        "level1": null,
+        "level2": null
+      }
+    },
+    {
+      "id": "corda__h2020::c97f7d6f1ff338991c0ec20b33ddb1e0",
+      "code": "820352",
+      "acronym": "Smartmushroom",
+      "title": "Smart MAnagement of spent mushRoom subsTrate to lead the MUSHROOM sector towards a circular economy",
+      "websiteUrl": null,
+      "startDate": "2018-08-01",
+      "endDate": "2021-01-31",
+      "callIdentifier": "H2020-EIC-FTI-2018-2020",
+      "keywords": null,
+      "subjects": [
+        "Fast Track to Innovation (FTI)"
+      ],
+      "funding": {
+        "funder": {
+          "id": "ec__________::EC",
+          "shortname": "EC",
+          "name": "European Commission",
+          "jurisdiction": {
+            "code": "EU",
+            "label": "European Union"
+          },
+          "pid": null
+        },
+        "level0": {
+          "id": "ec__________::EC::H2020",
+          "description": "Horizon 2020 Framework Programme",
+          "name": "H2020"
+        },
+        "level1": {
+          "id": "ec__________::EC::H2020::IA",
+          "description": "Innovation action",
+          "name": "IA"
+        },
+        "level2": null
+      }
+    },
+    {
+      "id": "ta0_________::3d5d64b5c4aeb062b5542ccd2c7edc10",
+      "code": "TA03020356",
+      "acronym": null,
+      "title": "Development of substrate for cultivation of oyster mushroom with respect to protection against harmful fungi from genus Trichoderma",
+      "websiteUrl": null,
+      "startDate": "2013-01-01",
+      "endDate": "2016-12-31",
+      "callIdentifier": null,
+      "keywords": "protection- oyster mushroom- Trichoderma- biotechnology- bacteria- substrate for cultivation- cultivation- agriculture-",
+      "subjects": null,
+      "funding": {
+        "funder": {
+          "id": "ta0_________::TA0",
+          "shortname": "TA0",
+          "name": "Technology Agency of the Czech Republic",
+          "jurisdiction": {
+            "code": "CZ",
+            "label": "Czech Republic"
+          },
+          "pid": null
+        },
+        "level0": {
+          "id": "ta0_________::TA0::TA",
+          "description": "TA",
+          "name": "TA"
+        },
+        "level1": null,
+        "level2": null
+      }
+    },
+    {
+      "id": "stem________::85c83f36af8532c28d5c27649e237c45",
+      "code": "P42481-1_Energi",
+      "acronym": null,
+      "title": "A new approach for edible mushroom production on recycled fiber rejects and use spent mushroom substrate for heat and electricity production",
+      "websiteUrl": null,
+      "startDate": "2016-08-29",
+      "endDate": "2017-03-31",
+      "callIdentifier": null,
+      "keywords": "Teknik; Engineering and Technology; Maskinteknik; Mechanical Engineering; Energiteknik; Energy Engineering",
+      "subjects": null,
+      "funding": {
+        "funder": {
+          "id": "stem________::STEM",
+          "shortname": "STEM",
+          "name": "The Swedish Energy Agency",
+          "jurisdiction": {
+            "code": "SE",
+            "label": "Sweden"
+          },
+          "pid": null
+        },
+        "level0": {
+          "id": "stem________::STEM::Project grant",
+          "description": "Project grant",
+          "name": "Project grant"
+        },
+        "level1": null,
+        "level2": null
+      }
+    },
+    {
+      "id": "nsf_________::d7662c4a9f68fdb47779c22059390db7",
+      "code": "6217429",
+      "acronym": null,
+      "title": "Mushroom Fungi",
+      "websiteUrl": null,
+      "startDate": "1962-01-01",
+      "endDate": "1965-01-01",
+      "callIdentifier": null,
+      "keywords": null,
+      "subjects": null,
+      "funding": {
+        "funder": {
+          "id": "nsf_________::NSF",
+          "shortname": "NSF",
+          "name": "National Science Foundation",
+          "jurisdiction": {
+            "code": "US",
+            "label": "United States"
+          },
+          "pid": null
+        },
+        "level0": {
+          "id": null,
+          "description": null,
+          "name": null
+        },
+        "level1": null,
+        "level2": null
+      }
+    },
+    {
+      "id": "nsf_________::c5fa29db776dc4f21919e12cbaea37eb",
+      "code": "6112554",
+      "acronym": null,
+      "title": "Respiratory Mechanisms in Cultivated Mushroom",
+      "websiteUrl": null,
+      "startDate": "1961-01-01",
+      "endDate": "1963-01-01",
+      "callIdentifier": null,
+      "keywords": null,
+      "subjects": null,
+      "funding": {
+        "funder": {
+          "id": "nsf_________::NSF",
+          "shortname": "NSF",
+          "name": "National Science Foundation",
+          "jurisdiction": {
+            "code": "US",
+            "label": "United States"
+          },
+          "pid": null
+        },
+        "level0": {
+          "id": null,
+          "description": null,
+          "name": null
+        },
+        "level1": null,
+        "level2": null
+      }
+    },
+    {
+      "id": "ukri________::fef3a5fde99a29ffe177a134bc8c6cbb",
+      "code": "10129355",
+      "acronym": null,
+      "title": "Pembrokeshire Mushroom Company",
+      "websiteUrl": null,
+      "startDate": "2024-09-30",
+      "endDate": "2025-03-30",
+      "callIdentifier": null,
+      "keywords": null,
+      "subjects": null,
+      "funding": {
+        "funder": {
+          "id": "ukri________::UKRI",
+          "shortname": "UKRI",
+          "name": "UK Research and Innovation",
+          "jurisdiction": {
+            "code": "GB",
+            "label": "United Kingdom"
+          },
+          "pid": null
+        },
+        "level0": {
+          "id": "ukri________::UKRI::Innovate UK",
+          "description": "Innovate UK",
+          "name": "Innovate UK"
+        },
+        "level1": null,
+        "level2": null
+      }
+    },
+    {
+      "id": "nwo_________::7ca46c8d613f8af337f94b7fcf6dea40",
+      "code": "07179",
+      "acronym": null,
+      "title": "Control of Verticillium fungicola on mushroom",
+      "websiteUrl": null,
+      "startDate": "2006-10-01",
+      "endDate": "2012-08-10",
+      "callIdentifier": null,
+      "keywords": null,
+      "subjects": null,
+      "funding": {
+        "funder": {
+          "id": "nwo_________::NWO",
+          "shortname": "NWO",
+          "name": "Netherlands Organisation for Scientific Research (NWO)",
+          "jurisdiction": {
+            "code": "NL",
+            "label": "Netherlands"
+          },
+          "pid": null
+        },
+        "level0": {
+          "id": null,
+          "description": null,
+          "name": null
+        },
+        "level1": null,
+        "level2": null
+      }
+    },
+    {
+      "id": "nsf_________::15939f0c633695732cc77ce523b9a75d",
+      "code": "6320777",
+      "acronym": null,
+      "title": "Respiratory Mechanisms  in the Cultivated Mushroom",
+      "websiteUrl": null,
+      "startDate": "1963-01-01",
+      "endDate": "1965-01-01",
+      "callIdentifier": null,
+      "keywords": null,
+      "subjects": null,
+      "funding": {
+        "funder": {
+          "id": "nsf_________::NSF",
+          "shortname": "NSF",
+          "name": "National Science Foundation",
+          "jurisdiction": {
+            "code": "US",
+            "label": "United States"
+          },
+          "pid": null
+        },
+        "level0": {
+          "id": null,
+          "description": null,
+          "name": null
+        },
+        "level1": null,
+        "level2": null
+      }
+    }
+  ]
+}

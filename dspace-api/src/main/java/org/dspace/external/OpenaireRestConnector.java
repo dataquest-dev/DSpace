@@ -17,8 +17,8 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 
-import eu.openaire.jaxb.helper.OpenAIREHandler;
-import eu.openaire.jaxb.model.Response;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.http.Header;
 import org.apache.http.HttpHeaders;
@@ -27,6 +27,7 @@ import org.apache.http.HttpStatus;
 import org.apache.http.NameValuePair;
 import org.apache.http.NoHttpResponseException;
 import org.apache.http.StatusLine;
+import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.entity.UrlEncodedFormEntity;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.client.methods.HttpPost;
@@ -50,6 +51,21 @@ public class OpenaireRestConnector {
      * log4j logger
      */
     private static Logger log = org.apache.logging.log4j.LogManager.getLogger(OpenaireRestConnector.class);
+
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+
+    /**
+     * Openaire sometimes accepts a request and does not answer it
+     */
+    private static final RequestConfig TIMEOUTS = RequestConfig.custom()
+            .setConnectTimeout(5000)
+            .setSocketTimeout(10000)
+            .build();
+
+    /**
+     * Projects in the Openaire Graph API
+     */
+    private static final String PROJECTS_PATH = "graph/v3/projects";
 
     /**
      * Openaire API Url
@@ -120,7 +136,7 @@ public class OpenaireRestConnector {
         params.add(new BasicNameValuePair("grant_type", "client_credentials"));
         httpPost.setEntity(new UrlEncodedFormEntity(params, "UTF-8"));
 
-        try (CloseableHttpClient httpClient = DSpaceHttpClientFactory.getInstance().build()) {
+        try (CloseableHttpClient httpClient = DSpaceHttpClientFactory.getInstance().buildWithRequestConfig(TIMEOUTS)) {
             HttpResponse getResponse = httpClient.execute(httpPost);
 
             JSONObject responseObject = null;
@@ -172,7 +188,8 @@ public class OpenaireRestConnector {
                 httpGet.addHeader("Authorization", "Bearer " + accessToken);
             }
 
-            try (CloseableHttpClient httpClient = DSpaceHttpClientFactory.getInstance().build()) {
+            try (CloseableHttpClient httpClient =
+                         DSpaceHttpClientFactory.getInstance().buildWithRequestConfig(TIMEOUTS)) {
                 getResponse = httpClient.execute(httpGet);
 
                 StatusLine status = getResponse.getStatusLine();
@@ -201,9 +218,15 @@ public class OpenaireRestConnector {
                             getGotError(new NoHttpResponseException(status.getReasonPhrase()), url + '/' + file);
                         }
                         break;
-                    default:
-                        // 200 or other
+                    case HttpStatus.SC_OK:
                         break;
+                    default:
+                        getGotError(new IOException("Unexpected response " + status), url + '/' + file);
+                        break;
+                }
+
+                if (status.getStatusCode() != HttpStatus.SC_OK) {
+                    return null;
                 }
 
                 // the client will be closed, we need to copy the response stream to a new one that we can return
@@ -222,15 +245,15 @@ public class OpenaireRestConnector {
     }
 
     /**
-     * Perform an Openaire Project Search By Keywords
+     * Perform an Openaire Project Search in all the project metadata: grant number, acronym, title, keywords...
      * 
      * @param page
      * @param size
      * @param keywords
      * @return Openaire Response
      */
-    public Response searchProjectByKeywords(int page, int size, String... keywords) {
-        String path = "search/projects?keywords=" + String.join("+", keywords);
+    public JsonNode searchProjectByKeywords(int page, int size, String... keywords) {
+        String path = PROJECTS_PATH + "?search=" + String.join("+", keywords);
         return search(path, page, size);
     }
 
@@ -243,8 +266,8 @@ public class OpenaireRestConnector {
      * @param size
      * @return Openaire Response
      */
-    public Response searchProjectByIDAndFunder(String projectID, String projectFunder, int page, int size) {
-        String path = "search/projects?grantID=" + projectID + "&funder=" + projectFunder;
+    public JsonNode searchProjectByIDAndFunder(String projectID, String projectFunder, int page, int size) {
+        String path = PROJECTS_PATH + "?code=%22" + projectID + "%22&fundingShortName=" + projectFunder;
         return search(path, page, size);
     }
 
@@ -256,8 +279,8 @@ public class OpenaireRestConnector {
      * @param size
      * @return Openaire Response
      */
-    public Response search(String path, int page, int size) {
-        String[] queryStringPagination = { "page=" + page, "size=" + size };
+    public JsonNode search(String path, int page, int size) {
+        String[] queryStringPagination = { "page=" + page, "pageSize=" + size };
 
         String queryString = path + ((path.indexOf("?") > 0) ? "&" : "?") + String.join("&", queryStringPagination);
 
@@ -281,7 +304,7 @@ public class OpenaireRestConnector {
 
         if (result != null) {
             try {
-                return OpenAIREHandler.unmarshal(result);
+                return OBJECT_MAPPER.readTree(result);
             } catch (Exception e) {
                 log.error("Error extracting result from request: " + queryString);
                 getGotError(e, path);

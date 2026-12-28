@@ -1,0 +1,48 @@
+{
+  "header": {
+    "numFound": 1,
+    "maxScore": 1.0,
+    "queryTime": 11,
+    "page": 1,
+    "pageSize": 1
+  },
+  "results": [
+    {
+      "id": "corda__h2020::73ee4c4bf8a51c9ff6709e0fbe50b784",
+      "code": "825460",
+      "acronym": "ELITR",
+      "title": "European Live Translator",
+      "websiteUrl": null,
+      "startDate": "2019-01-01",
+      "endDate": "2022-03-31",
+      "callIdentifier": "H2020-ICT-2018-2",
+      "keywords": null,
+      "subjects": [
+        "A multilingual Next Generation Internet"
+      ],
+      "funding": {
+        "funder": {
+          "id": "ec__________::EC",
+          "shortname": "EC",
+          "name": "European Commission",
+          "jurisdiction": {
+            "code": "EU",
+            "label": "European Union"
+          },
+          "pid": null
+        },
+        "level0": {
+          "id": "ec__________::EC::H2020",
+          "description": "Horizon 2020 Framework Programme",
+          "name": "H2020"
+        },
+        "level1": {
+          "id": "ec__________::EC::H2020::RIA",
+          "description": "Research and Innovation action",
+          "name": "RIA"
+        },
+        "level2": null
+      }
+    }
+  ]
+}

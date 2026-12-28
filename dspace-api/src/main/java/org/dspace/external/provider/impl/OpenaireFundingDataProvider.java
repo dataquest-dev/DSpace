@@ -13,21 +13,13 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
-import eu.openaire.jaxb.helper.FundingHelper;
-import eu.openaire.jaxb.helper.ProjectHelper;
-import eu.openaire.jaxb.model.Response;
-import eu.openaire.jaxb.model.Result;
-import eu.openaire.oaf.model.base.FunderType;
-import eu.openaire.oaf.model.base.FundingTreeType;
-import eu.openaire.oaf.model.base.FundingType;
-import eu.openaire.oaf.model.base.Project;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.MissingNode;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.Logger;
 import org.dspace.content.dto.MetadataValueDTO;
@@ -68,6 +60,16 @@ public class OpenaireFundingDataProvider extends AbstractExternalDataProvider {
     protected static final int LIMIT_DEFAULT = 10;
 
     /**
+     * Openaire refuses larger pages
+     */
+    private static final int LIMIT_MAX = 100;
+
+    /**
+     * Openaire reads these words as operators, unless they are in quotes
+     */
+    private static final Pattern OPERATORS = Pattern.compile("(?<!\\S)(AND|OR|NOT|\\S*[()]\\S*)(?!\\S)");
+
+    /**
      * Source identifier (defined in beans)
      */
     protected String sourceIdentifier;
@@ -96,23 +98,9 @@ public class OpenaireFundingDataProvider extends AbstractExternalDataProvider {
             log.error("Invalid ID for OpenaireFunding - " + id);
             return Optional.empty();
         }
-        Response response = searchByProjectURI(decodedId);
-
-        try {
-            if (response.getHeader() != null && Integer.parseInt(response.getHeader().getTotal()) > 0) {
-                Project project = response.getResults().getResult().get(0).getMetadata().getEntity().getProject();
-                ExternalDataObject externalDataObject = new OpenaireFundingDataProvider
-                        .ExternalDataObjectBuilder(project)
-                        .setId(generateProjectURI(project))
-                        .setSource(sourceIdentifier)
-                        .build();
-                return Optional.of(externalDataObject);
-            }
-        } catch (NumberFormatException e) {
-            log.error("Invalid Total from response - " + e.getMessage());
-        }
-
-        return Optional.empty();
+        // the code is not unique and Openaire ignores an empty funder
+        return getProjects(searchByProjectURI(decodedId)).stream()
+                .filter(project -> project.getId().equals(id)).findFirst();
     }
 
     @Override
@@ -122,40 +110,40 @@ public class OpenaireFundingDataProvider extends AbstractExternalDataProvider {
         if (limit < 1) {
             limit = LIMIT_DEFAULT;
         }
+        if (limit > LIMIT_MAX) {
+            throw new IllegalArgumentException("The maximum number of results to retrieve cannot exceed 100.");
+        }
 
         // Openaire uses pages and first page starts with 1
         int page = (start / limit) + 1;
 
-        // escaping query
-        String encodedQuery = encodeValue(query);
+        return getProjects(searchByQuery(query, page, limit));
+    }
 
-        Response projectResponse = connector.searchProjectByKeywords(page, limit, encodedQuery);
-
-        if (projectResponse == null || projectResponse.getResults() == null) {
-            return Collections.emptyList();
+    /**
+     * Searches the query as a plain text.
+     * @return Openaire Response, null if there is nothing to search or Openaire does not answer
+     */
+    private JsonNode searchByQuery(String query, int page, int size) {
+        String text = StringUtils.normalizeSpace(query.replace('"', ' '));
+        if (text.isEmpty()) {
+            return null;
         }
+        text = OPERATORS.matcher(text).replaceAll("\"$1\"");
+        return connector.searchProjectByKeywords(page, size, encodeValue(text));
+    }
 
-        List<Project> projects = new ArrayList<Project>();
-        for (Result result : projectResponse.getResults().getResult()) {
-
-            if (result.getMetadata() != null && result.getMetadata().getEntity() != null
-                    && result.getMetadata().getEntity().getProject() != null) {
-                projects.add(result.getMetadata().getEntity().getProject());
-            } else {
-                throw new IllegalStateException("No project found");
+    private List<ExternalDataObject> getProjects(JsonNode response) {
+        List<ExternalDataObject> projects = new ArrayList<>();
+        if (response != null) {
+            for (JsonNode project : response.path("results")) {
+                projects.add(new ExternalDataObjectBuilder(project)
+                        .setId(generateProjectURI(project))
+                        .setSource(sourceIdentifier)
+                        .build());
             }
         }
-
-        if (projects.size() > 0) {
-            return projects.stream()
-                    .map(project -> new OpenaireFundingDataProvider
-                            .ExternalDataObjectBuilder(project)
-                            .setId(generateProjectURI(project))
-                            .setSource(sourceIdentifier)
-                            .build())
-                    .collect(Collectors.toList());
-        }
-        return Collections.emptyList();
+        return projects;
     }
 
     @Override
@@ -165,23 +153,8 @@ public class OpenaireFundingDataProvider extends AbstractExternalDataProvider {
 
     @Override
     public int getNumberOfResults(String query) {
-        // escaping query
-        String encodedQuery = encodeValue(query);
-
-        Response projectResponse = connector.searchProjectByKeywords(0, 0, encodedQuery);
-        if (projectResponse == null || projectResponse.getHeader() == null) {
-            return 0;
-        }
-        String total = projectResponse.getHeader().getTotal();
-        if (StringUtils.isBlank(total)) {
-            return 0;
-        }
-        try {
-            return Integer.parseInt(total);
-        } catch (NumberFormatException e) {
-            log.error("Failed to parse search result count from OpenAIRE: {}", e.getMessage());
-            return 0;
-        }
+        JsonNode response = searchByQuery(query, 1, 1);
+        return response == null ? 0 : response.path("header").path("numFound").asInt();
     }
 
     /**
@@ -213,11 +186,11 @@ public class OpenaireFundingDataProvider extends AbstractExternalDataProvider {
      * 
      * @param projectURI from type
      *                   info:eu-repo/grantAgreement/FCT/3599-PPCDT/82130/PT
-     * @return Response
+     * @return Openaire Response
      */
-    public Response searchByProjectURI(String projectURI) {
+    public JsonNode searchByProjectURI(String projectURI) {
         String[] splittedURI = projectURI.replaceAll(PREFIX, "").split("/");
-        return connector.searchProjectByIDAndFunder(splittedURI[3], splittedURI[1], 1, 1);
+        return connector.searchProjectByIDAndFunder(splittedURI[3], splittedURI[1], 1, LIMIT_MAX);
     }
 
     /**
@@ -239,41 +212,43 @@ public class OpenaireFundingDataProvider extends AbstractExternalDataProvider {
      * @param project
      * @return String with an URI like: info:eu-repo/grantAgreement/EC/FP7/244909
      */
-    private static String generateProjectURI(Project project) {
-        ProjectHelper projectHelper = new ProjectHelper(project.getCodeOrTitleOrAcronym());
+    private static String generateProjectURI(JsonNode project) {
+        JsonNode funder = project.path("funding").path("funder");
 
-        String prefix = PREFIX;
-        String funderShortName = "+";
-        String fundingName = "+";
-        String code = "+";
-        String jurisdiction = "+";
+        return String.format("%s/%s/%s/%s/%s", PREFIX,
+                encodeURIPart(funder.path("shortname")),
+                encodeURIPart(getFundingLevel(project).path("name")),
+                encodeURIPart(project.path("code")),
+                encodeURIPart(funder.path("jurisdiction").path("code")));
+    }
 
-        Optional<FundingTreeType> fundingTree = projectHelper.getFundingTreeTypes().stream().findFirst();
-        if (!fundingTree.isEmpty()) {
-            if (fundingTree.get().getFunder() != null) {
-                if (fundingTree.get().getFunder().getShortname() != null) {
-                    funderShortName = encodeValue(fundingTree.get().getFunder().getShortname());
-                }
-                if (fundingTree.get().getFunder().getJurisdiction() != null) {
-                    jurisdiction = encodeValue(fundingTree.get().getFunder().getJurisdiction());
-                }
+    private static String encodeURIPart(JsonNode value) {
+        return StringUtils.isBlank(value.textValue()) ? "+" : encodeValue(value.textValue());
+    }
+
+    /**
+     * @return the most specific funding level of the project, a missing node if there is none
+     */
+    private static JsonNode getFundingLevel(JsonNode project) {
+        for (String level : List.of("level2", "level1", "level0")) {
+            JsonNode funding = project.path("funding").path(level);
+            if (funding.isObject()) {
+                return funding;
             }
-            FundingHelper fundingHelper = new FundingHelper(
-                    fundingTree.get().getFundingLevel2OrFundingLevel1OrFundingLevel0());
-            Optional<FundingType> funding = fundingHelper.getFirstAvailableFunding().stream().findFirst();
+        }
+        return MissingNode.getInstance();
+    }
 
-            if (!funding.isEmpty()) {
-                fundingName = encodeValue(funding.get().getName());
+    /**
+     * @return the title of the project, or its acronym or code if it has none
+     */
+    private static JsonNode getTitle(JsonNode project) {
+        for (String field : List.of("title", "acronym")) {
+            if (StringUtils.isNotBlank(project.path(field).textValue())) {
+                return project.path(field);
             }
-
         }
-
-        Optional<String> optCode = projectHelper.getCodes().stream().findFirst();
-        if (!optCode.isEmpty()) {
-            code = encodeValue(optCode.get());
-        }
-
-        return String.format("%s/%s/%s/%s/%s", prefix, funderShortName, fundingName, code, jurisdiction);
+        return project.path("code");
     }
 
     private static String encodeValue(String value) {
@@ -301,50 +276,30 @@ public class OpenaireFundingDataProvider extends AbstractExternalDataProvider {
 
         private ExternalDataObject externalDataObject;
 
-        public ExternalDataObjectBuilder(Project project) {
-            String funderIdPrefix = "urn:openaire:";
+        public ExternalDataObjectBuilder(JsonNode project) {
             this.externalDataObject = new ExternalDataObject();
 
-            ProjectHelper projectHelper = new ProjectHelper(project.getCodeOrTitleOrAcronym());
-            for (FundingTreeType fundingTree : projectHelper.getFundingTreeTypes()) {
-                FunderType funder = fundingTree.getFunder();
-                // Funder name
-                this.addMetadata(metadataFields.get(FUNDER_NAME), funder.getName());
-                // Funder Id - convert it to an urn
-                this.addMetadata(metadataFields.get(FUNDER_ID), funderIdPrefix + funder.getId());
-                // Jurisdiction
-                this.addMetadata(metadataFields.get(SPATIAL), funder.getJurisdiction());
+            JsonNode funder = project.path("funding").path("funder");
+            this.addMetadata(FUNDER_NAME, funder.path("name"));
+            // Funder Id - convert it to an urn
+            if (funder.path("id").isTextual()) {
+                this.addMetadata(metadataFields.get(FUNDER_ID), "urn:openaire:" + funder.path("id").textValue());
+            }
+            this.addMetadata(SPATIAL, funder.path("jurisdiction").path("code"));
+            this.addMetadata(FUNDING_STREAM, getFundingLevel(project).path("description"));
 
-                FundingHelper fundingHelper = new FundingHelper(
-                              fundingTree.getFundingLevel2OrFundingLevel1OrFundingLevel0());
+            this.addMetadata(TITLE, getTitle(project));
+            this.setDisplayValue(getTitle(project).textValue());
+            this.setValue(getTitle(project).textValue());
+            this.addMetadata(AWARD_NUMBER, project.path("code"));
+            this.addMetadata(AWARD_URI, project.path("websiteUrl"));
+            this.addMetadata(TITLE_ALTERNATIVE, project.path("acronym"));
+            this.addMetadata(SUBJECT, project.path("keywords"));
+        }
 
-                // Funding description
-                for (FundingType funding : fundingHelper.getFirstAvailableFunding()) {
-                    this.addMetadata(metadataFields.get(FUNDING_STREAM), funding.getDescription());
-                }
-            }
-
-            // Title
-            for (String title : projectHelper.getTitles()) {
-                this.addMetadata(metadataFields.get(TITLE), title);
-                this.setDisplayValue(title);
-                this.setValue(title);
-            }
-            // Code
-            for (String code : projectHelper.getCodes()) {
-                this.addMetadata(metadataFields.get(AWARD_NUMBER), code);
-            }
-            // Website url
-            for (String url : projectHelper.getWebsiteUrls()) {
-                this.addMetadata(metadataFields.get(AWARD_URI), url);
-            }
-            // Acronyms
-            for (String acronym : projectHelper.getAcronyms()) {
-                this.addMetadata(metadataFields.get(TITLE_ALTERNATIVE), acronym);
-            }
-            // Keywords
-            for (String keyword : projectHelper.getKeywords()) {
-                this.addMetadata(metadataFields.get(SUBJECT), keyword);
+        private void addMetadata(String field, JsonNode value) {
+            if (StringUtils.isNotBlank(value.textValue())) {
+                this.addMetadata(metadataFields.get(field), value.textValue());
             }
         }
 
