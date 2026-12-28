@@ -178,7 +178,19 @@ public class OpenaireFundingDataProviderTest extends AbstractDSpaceTest {
         provider.searchExternalDataObjects("\"Live Translator (ELITR AND", 10, 10);
         provider.getNumberOfResults("\"Live Translator (ELITR AND");
 
-        assertEquals(List.of("1/10 EH22_008%2F0004595", "2/10 Live+Translator+ELITR", "1/1 Live+Translator+ELITR"),
+        String text = "Live+Translator+%22%28ELITR%22+%22AND%22";
+        assertEquals(List.of("1/10 EH22_008%2F0004595", "2/10 " + text, "1/1 " + text), calls);
+    }
+
+    @Test
+    public void testQueryKeepsBracketsAndOperatorWords() throws Exception {
+        OpenaireFundingDataProvider provider = provider(null);
+
+        provider.searchExternalDataObjects("Plate-form(E)3", 0, 10);
+        provider.searchExternalDataObjects("NOT-FOR-PROFIT", 0, 10);
+        provider.searchExternalDataObjects("TOOLS AND METHODS", 0, 10);
+
+        assertEquals(List.of("1/10 %22Plate-form%28E%293%22", "1/10 NOT-FOR-PROFIT", "1/10 TOOLS+%22AND%22+METHODS"),
                 calls);
     }
 
@@ -186,7 +198,7 @@ public class OpenaireFundingDataProviderTest extends AbstractDSpaceTest {
     public void testNothingToSearch() throws Exception {
         OpenaireFundingDataProvider provider = provider(null);
 
-        assertTrue(provider.searchExternalDataObjects("\"((", 0, 10).isEmpty());
+        assertTrue(provider.searchExternalDataObjects("\" \"", 0, 10).isEmpty());
         assertEquals(0, provider.getNumberOfResults("   "));
         assertTrue("Openaire answers an empty query with all its projects", calls.isEmpty());
     }

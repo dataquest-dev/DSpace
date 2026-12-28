@@ -66,10 +66,10 @@ public class OpenAIRERestConnectorTest {
 
         JsonNode response = connector.searchProjectByKeywords(1, 10, "robotic", "mushroom");
 
-        assertEquals("/graph/v3/projects?search=robotic+mushroom&page=1&pageSize=10",
-                mockServer.takeRequest().getPath());
         assertEquals(153, response.path("header").path("numFound").asInt());
         assertEquals(10, response.path("results").size());
+        assertEquals("/graph/v3/projects?search=robotic+mushroom&page=1&pageSize=10",
+                mockServer.takeRequest().getPath());
     }
 
     @Test
@@ -78,9 +78,9 @@ public class OpenAIRERestConnectorTest {
 
         JsonNode response = connector.searchProjectByIDAndFunder("ME+618", "MSM", 1, 1);
 
+        assertEquals("825460", response.path("results").path(0).path("code").textValue());
         assertEquals("/graph/v3/projects?code=%22ME+618%22&fundingShortName=MSM&page=1&pageSize=1",
                 mockServer.takeRequest().getPath());
-        assertEquals("825460", response.path("results").path(0).path("code").textValue());
     }
 
     @Test
