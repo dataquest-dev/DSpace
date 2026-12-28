@@ -457,6 +457,11 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
             rightItem = item;
         }
 
+        if (isResume && hasRelationship(c, leftItem, rightItem, foundRelationshipType)) {
+            // added before the import was resumed
+            return;
+        }
+
         // Create the relationship, appending to the end
         Relationship persistedRelationship = relationshipService.create(
             c, leftItem, rightItem, foundRelationshipType, -1, -1
@@ -465,6 +470,12 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
 
         logInfo("\tAdded relationship (type: " + relationshipType + ") from " +
             leftItem.getHandle() + " to " + rightItem.getHandle());
+    }
+
+    private boolean hasRelationship(Context c, Item leftItem, Item rightItem, RelationshipType relationshipType)
+            throws SQLException {
+        return relationshipService.findByItemAndRelationshipType(c, leftItem, relationshipType).stream()
+            .anyMatch(relationship -> relationship.getRightItem().equals(rightItem));
     }
 
     /**
