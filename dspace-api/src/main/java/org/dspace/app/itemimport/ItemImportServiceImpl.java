@@ -390,19 +390,14 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
                         }
 
                         //find referenced item
-                        Item relationItem;
-                        try {
-                            relationItem = resolveRelatedItem(c, itemIdentifier);
-                            if (null == relationItem) {
-                                throw new Exception("Could not find item for " + itemIdentifier);
-                            }
-                        } catch (Exception e) {
+                        Item relationItem = resolveRelatedItem(c, itemIdentifier);
+                        if (null == relationItem) {
                             if (skippedItems.isEmpty()) {
-                                throw e;
+                                throw new Exception("Could not find item for " + itemIdentifier);
                             }
                             // it is probably one of the skipped items
                             logError("No relationship (type: " + relationshipType + ") from " + folderName + " to " +
-                                itemIdentifier + ". " + e.getMessage());
+                                itemIdentifier + ", because the related item was not found.");
                             continue;
                         }
 
@@ -643,8 +638,8 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
      * @param c current DSpace session.
      * @param metaKey name of the metadata field to match.
      * @param metaValue value to be matched.
-     * @return the matching Item.
-     * @throws Exception if single item not found.
+     * @return the matching Item, or null.
+     * @throws Exception if more items are found.
      */
     protected Item findItemByMetaValue(Context c, String metaKey, String metaValue) throws Exception {
 
@@ -671,10 +666,6 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
             }
         } catch (SQLException e) {
             throw new Exception("Error looking up item by metadata reference: " + metaKey, e);
-        }
-
-        if (item == null) {
-            throw new Exception("Item not found by metadata reference: " + metaKey);
         }
 
         return item;
