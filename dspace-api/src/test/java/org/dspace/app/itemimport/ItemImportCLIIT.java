@@ -263,6 +263,15 @@ public class ItemImportCLIIT extends AbstractIntegrationTestWithDatabase {
 
     @Test
     public void resumeAddsOnlyMissingRelationships() throws Exception {
+        assertResumeAddsOnlyMissingRelationships();
+    }
+
+    @Test
+    public void resumeAddsOnlyMissingRelationshipsWithWorkflow() throws Exception {
+        assertResumeAddsOnlyMissingRelationships("-w");
+    }
+
+    private void assertResumeAddsOnlyMissingRelationships(String... options) throws Exception {
         createImportedLicense();
         Path safDir = createSafWithOneUnknownLicense();
         setEntityTypeInSaf(safDir, "item_000", "Publication");
@@ -272,13 +281,74 @@ public class ItemImportCLIIT extends AbstractIntegrationTestWithDatabase {
                 "relation.isAuthorOfPublication folderName:item_001\n" +
                 "relation.isAuthorOfPublication folderName:item_002");
         Path mapFile = Path.of(tempDir + "/mapfile.out");
-        assertThrows(Exception.class, () -> perfomImportScript(importArgs("-a", safDir, mapFile)));
+        String[] args = ArrayUtils.addAll(importArgs("-a", safDir, mapFile), options);
+        assertThrows(Exception.class, () -> perfomImportScript(args));
         assertEquals(1, relationshipService.findByItem(context, findItemByTitle("Title 0")).size());
 
         addItemToSaf(safDir, "item_001", "Title 1", "Imported Licence", "PUB");
-        perfomImportScript(ArrayUtils.add(importArgs("-a", safDir, mapFile), "-R"));
+        perfomImportScript(ArrayUtils.add(args, "-R"));
 
         assertEquals(2, relationshipService.findByItem(context, findItemByTitle("Title 0")).size());
+    }
+
+    @Test
+    public void resumeSkipsImportedFolderWithSpaceInItsName() throws Exception {
+        createImportedLicense();
+        Path safDir = Files.createDirectory(Path.of(tempDir + "/test"));
+        addItemToSaf(safDir, "item 000", "Title 0", "Imported Licence", "PUB");
+        addItemToSaf(safDir, "item 001", "Title 1", "Unknown Licence", "PUB");
+        Path mapFile = Path.of(tempDir + "/mapfile.out");
+        assertThrows(Exception.class, () -> perfomImportScript(importArgs("-a", safDir, mapFile)));
+
+        addItemToSaf(safDir, "item 001", "Title 1", "Imported Licence", "PUB");
+        perfomImportScript(ArrayUtils.add(importArgs("-a", safDir, mapFile), "-R"));
+
+        Iterator<Item> items = itemService.findByMetadataField(context, "dc", "title", null, "Title 0");
+        items.next();
+        assertFalse("the item is imported again", items.hasNext());
+        assertItemWithLicensedFile("Title 1");
+    }
+
+    @Test
+    public void importFindsLicenseNameInCollectionTemplate() throws Exception {
+        createImportedLicense();
+        createTemplateItem(null, "Imported Licence");
+        Path safDir = Files.createDirectory(Path.of(tempDir + "/test"));
+        addItemToSaf(safDir, "item_000", "Title 0", null, "PUB");
+
+        perfomImportScript(ArrayUtils.add(importArgs("-a", safDir, Path.of(tempDir + "/mapfile.out")), "-p"));
+
+        assertItemWithLicensedFile("Title 0");
+    }
+
+    @Test
+    public void importSkipsOnlyItemWithUnknownLicenseAndLabelInCollectionTemplate() throws Exception {
+        createImportedLicense();
+        createTemplateItem("label", "PUB");
+        Path safDir = Files.createDirectory(Path.of(tempDir + "/test"));
+        addItemToSaf(safDir, "item_000", "Title 0", "Imported Licence", null);
+        addItemToSaf(safDir, "item_001", "Title 1", "Unknown Licence", null);
+        String[] args = ArrayUtils.add(importArgs("-a", safDir, Path.of(tempDir + "/mapfile.out")), "-p");
+
+        Exception e = assertThrows(Exception.class, () -> perfomImportScript(args));
+        assertThat(e.getMessage(), containsString("Skipped items: item_001"));
+        assertItemWithLicensedFile("Title 0");
+        assertFalse(isInRepository("Title 1"));
+    }
+
+    @Test
+    public void replaceImportsItemWithoutFilesLikeAdd() throws Exception {
+        createImportedLicense();
+        Path safDir = Files.createDirectory(Path.of(tempDir + "/test"));
+        addItemToSaf(safDir, "item_000", "Title 0", "Imported Licence", "PUB");
+        Files.writeString(safDir.resolve("item_000/contents"), "");
+        Path mapFile = Path.of(tempDir + "/mapfile.out");
+        perfomImportScript(importArgs("-a", safDir, mapFile));
+        Item addedItem = findItemByTitle("Title 0");
+
+        perfomImportScript(importArgs("-r", safDir, mapFile));
+
+        assertNotEquals(addedItem.getID(), findItemByTitle("Title 0").getID());
     }
 
     @Test
@@ -993,12 +1063,23 @@ public class ItemImportCLIIT extends AbstractIntegrationTestWithDatabase {
         Files.writeString(itemDir.resolve("dublin_core.xml"),
                 "<dublin_core>\n" +
                 "    <dcvalue element=\"title\" qualifier=\"none\">" + title + "</dcvalue>\n" +
-                "    <dcvalue element=\"rights\" qualifier=\"none\">" + licenseName + "</dcvalue>\n" +
+                (licenseName == null ? "" : "    <dcvalue element=\"rights\" qualifier=\"none\">" + licenseName
+                        + "</dcvalue>\n") +
                 (licenseLabel == null ? "" : "    <dcvalue element=\"rights\" qualifier=\"label\">" + licenseLabel
                         + "</dcvalue>\n") +
                 "</dublin_core>");
         Files.writeString(itemDir.resolve("contents"), "file1.txt");
         Files.writeString(itemDir.resolve("file1.txt"), "TEST TEST TEST");
+    }
+
+    private void createTemplateItem(String rightsQualifier, String value) throws Exception {
+        context.turnOffAuthorisationSystem();
+        collection = context.reloadEntity(collection);
+        Item templateItem = itemService.createTemplateItem(context, collection);
+        itemService.addMetadata(context, templateItem, "dc", "rights", rightsQualifier, null, value);
+        itemService.update(context, templateItem);
+        context.commit();
+        context.restoreAuthSystemState();
     }
 
     private void setEntityTypeInSaf(Path safDir, String folder, String entityType) throws IOException {
