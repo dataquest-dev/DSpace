@@ -11,6 +11,7 @@ import static org.dspace.app.rest.repository.ClarinLicenseRestRepository.OPERATI
 import static org.dspace.content.InstallItemServiceImpl.SET_OWNING_COLLECTION_EVENT_DETAIL;
 import static org.dspace.content.clarin.ClarinLicense.Confirmation;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasItem;
@@ -57,7 +58,9 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.SystemUtils;
 import org.dspace.app.rest.model.ErrorRest;
 import org.dspace.app.rest.model.patch.AddOperation;
+import org.dspace.app.rest.model.patch.MoveOperation;
 import org.dspace.app.rest.model.patch.Operation;
+import org.dspace.app.rest.model.patch.RemoveOperation;
 import org.dspace.app.rest.model.patch.ReplaceOperation;
 import org.dspace.app.rest.repository.WorkspaceItemRestRepository;
 import org.dspace.app.rest.submit.SubmissionService;
@@ -78,6 +81,7 @@ import org.dspace.content.Community;
 import org.dspace.content.Item;
 import org.dspace.content.MetadataValue;
 import org.dspace.content.WorkspaceItem;
+import org.dspace.content.authority.Choices;
 import org.dspace.content.clarin.ClarinLicense;
 import org.dspace.content.clarin.ClarinLicenseLabel;
 import org.dspace.content.service.InstallItemService;
@@ -113,6 +117,8 @@ public class ClarinWorkspaceItemRestRepositoryIT extends AbstractControllerInteg
             "info:eu-repo/grantAgreement/Test funding code";
     private static final String NON_EU_SPONSOR = "No EU;Test funding code;Test funding organization;Test funding name";
     private static final String EU_SPONSOR_RELATION = "info:eu-repo/grantAgreement/Test funding code";
+
+    private static final String SPONSOR_PATH = "/sections/traditionalpageone/local.sponsor";
 
     private static final String SERVER_FILE_REFUSED = "Not a regular file in upload.big.file.allowed.dirs";
 
@@ -992,6 +998,192 @@ public class ClarinWorkspaceItemRestRepositoryIT extends AbstractControllerInteg
         assertThat(metadataValues.size(), is(0));
     }
 
+    // Every EU sponsor has its own dc.relation. A change of one sponsor must not touch the relation of another one.
+
+    /**
+     * Editing a non EU sponsor must not remove the relation of an EU sponsor.
+     */
+    @Test
+    public void replacingNonEuSponsorKeepsTheRelationOfAnotherSponsor() throws Exception {
+        WorkspaceItem witem = createWorkspaceItemWithSponsors(euSponsor("111"), NON_EU_SPONSOR);
+
+        patchSponsors(witem, replaceSponsor(1, "2" + NON_EU_SPONSOR));
+
+        assertRelations(witem, euRelation("111"));
+    }
+
+    /**
+     * Changing an EU sponsor to a non EU one removes its relation, not the relation of the other EU sponsor.
+     */
+    @Test
+    public void replacingEuSponsorByNonEuRemovesOnlyItsOwnRelation() throws Exception {
+        WorkspaceItem witem = createWorkspaceItemWithSponsors(euSponsor("111"), euSponsor("222"));
+
+        patchSponsors(witem, replaceSponsor(0, NON_EU_SPONSOR));
+
+        assertRelations(witem, euRelation("222"));
+    }
+
+    /**
+     * Changing a non EU sponsor to an EU one adds its relation and does not overwrite the existing one.
+     */
+    @Test
+    public void replacingNonEuSponsorByEuKeepsTheRelationOfAnotherSponsor() throws Exception {
+        WorkspaceItem witem = createWorkspaceItemWithSponsors(NON_EU_SPONSOR, euSponsor("111"));
+
+        patchSponsors(witem, replaceSponsor(0, euSponsor("222")));
+
+        assertRelations(witem, euRelation("111"), euRelation("222"));
+    }
+
+    /**
+     * A non EU sponsor in front of the EU sponsors has no relation, so the sponsor and its relation have different
+     * positions. Changing the project must still change the right relation.
+     */
+    @Test
+    public void replacingEuSponsorBehindNonEuChangesOnlyItsOwnRelation() throws Exception {
+        WorkspaceItem witem = createWorkspaceItemWithSponsors(NON_EU_SPONSOR, euSponsor("111"), euSponsor("222"));
+
+        patchSponsors(witem, replaceSponsor(1, euSponsor("333")));
+
+        assertRelations(witem, euRelation("222"), euRelation("333"));
+    }
+
+    /**
+     * One add operation with several sponsors adds the relation of every EU sponsor.
+     */
+    @Test
+    public void addingSeveralSponsorsAtOnceAddsAllTheirRelations() throws Exception {
+        WorkspaceItem witem = createSimpleWorkspaceItem();
+
+        patchSponsors(witem, new AddOperation(SPONSOR_PATH, List.of(sponsorValue(euSponsor("111")),
+                sponsorValue(NON_EU_SPONSOR), sponsorValue(euSponsor("222")))));
+
+        assertRelations(witem, euRelation("111"), euRelation("222"));
+    }
+
+    /**
+     * Changing the order of the sponsors does not lose any relation.
+     */
+    @Test
+    public void movingSponsorKeepsAllRelations() throws Exception {
+        WorkspaceItem witem = createWorkspaceItemWithSponsors(euSponsor("111"), euSponsor("222"));
+
+        patchSponsors(witem, new MoveOperation(SPONSOR_PATH + "/0", SPONSOR_PATH + "/1"));
+
+        assertSponsors(witem, euSponsor("222"), euSponsor("111"));
+        assertRelations(witem, euRelation("111"), euRelation("222"));
+    }
+
+    /**
+     * Removing one sponsor removes only its relation, removing all sponsors removes all their relations.
+     */
+    @Test
+    public void removingSponsorsRemovesOnlyTheirRelations() throws Exception {
+        WorkspaceItem witem = createWorkspaceItemWithSponsors(euSponsor("111"), NON_EU_SPONSOR, euSponsor("222"));
+
+        patchSponsors(witem, new RemoveOperation(SPONSOR_PATH + "/0"));
+        assertRelations(witem, euRelation("222"));
+
+        patchSponsors(witem, new RemoveOperation(SPONSOR_PATH));
+        assertRelations(witem);
+    }
+
+    /**
+     * Two sponsors of the same project have two equal relations, removing one sponsor removes only one of them.
+     */
+    @Test
+    public void removingOneOfTwoSponsorsOfTheSameProjectKeepsOneRelation() throws Exception {
+        WorkspaceItem witem = createWorkspaceItemWithSponsors(euSponsor("111"), "2" + euSponsor("111"));
+
+        patchSponsors(witem, new RemoveOperation(SPONSOR_PATH + "/0"));
+
+        assertRelations(witem, euRelation("111"));
+    }
+
+    /**
+     * Two sponsors of the same project share one relation, it stays until the last of them is removed.
+     */
+    @Test
+    public void removingOneOfTwoSponsorsOfTheSameProjectKeepsTheOnlyRelation() throws Exception {
+        WorkspaceItem witem = createWorkspaceItemWithSponsors(euSponsor("111"), "2" + euSponsor("111"));
+        setRelations(witem, euRelation("111"));
+
+        patchSponsors(witem, new RemoveOperation(SPONSOR_PATH + "/0"));
+
+        assertRelations(witem, euRelation("111"));
+    }
+
+    /**
+     * A relation which is not a project of any sponsor stays when the sponsors change.
+     */
+    @Test
+    public void sponsorChangeKeepsRelationThatDoesNotComeFromSponsor() throws Exception {
+        WorkspaceItem witem = createWorkspaceItemWithSponsors(euSponsor("111"));
+        String otherRelation = "https://example.org/related";
+        setRelations(witem, euRelation("111"), otherRelation);
+
+        patchSponsors(witem, replaceSponsor(0, NON_EU_SPONSOR));
+
+        assertRelations(witem, otherRelation);
+    }
+
+    /**
+     * A relation which was lost earlier is added again with the next change of the sponsors.
+     */
+    @Test
+    public void sponsorChangeAddsTheMissingRelationOfAnotherSponsor() throws Exception {
+        WorkspaceItem witem = createWorkspaceItemWithSponsors(euSponsor("111"), NON_EU_SPONSOR);
+        setRelations(witem);
+
+        patchSponsors(witem, replaceSponsor(1, "2" + NON_EU_SPONSOR));
+
+        assertRelations(witem, euRelation("111"));
+    }
+
+    /**
+     * Removing all fields of the section removes the relations together with the sponsors.
+     */
+    @Test
+    public void removingTheWholeSectionRemovesTheRelationsOfSponsors() throws Exception {
+        WorkspaceItem witem = createWorkspaceItemWithSponsors(euSponsor("111"), euSponsor("222"));
+
+        patchSponsors(witem, new RemoveOperation("/sections/traditionalpageone"));
+
+        assertSponsors(witem);
+        assertRelations(witem);
+    }
+
+    /**
+     * Several operations in one request leave exactly the relations of the resulting sponsors.
+     */
+    @Test
+    public void severalSponsorChangesInOneRequestKeepTheRightRelations() throws Exception {
+        WorkspaceItem witem = createWorkspaceItemWithSponsors(euSponsor("111"), NON_EU_SPONSOR, euSponsor("222"));
+
+        patchSponsors(witem, replaceSponsor(1, "2" + NON_EU_SPONSOR), replaceSponsor(0, NON_EU_SPONSOR),
+                new AddOperation(SPONSOR_PATH + "/-", sponsorValue(euSponsor("333"))));
+
+        assertSponsors(witem, NON_EU_SPONSOR, "2" + NON_EU_SPONSOR, euSponsor("222"), euSponsor("333"));
+        assertRelations(witem, euRelation("222"), euRelation("333"));
+    }
+
+    /**
+     * An identifier with an empty country and a space in front of it is stored in the clean form, and the relation is
+     * removed together with its sponsor.
+     */
+    @Test
+    public void relationOfIdentifierWithoutCountryIsRemovedWithItsSponsor() throws Exception {
+        String sponsor = "EU;111;European Commission;Project 111; " + euRelation("111") + "/";
+        WorkspaceItem witem = createSimpleWorkspaceItem();
+        patchSponsors(witem, new AddOperation(SPONSOR_PATH, List.of(sponsorValue(sponsor))));
+        assertRelations(witem, euRelation("111"));
+
+        patchSponsors(witem, new RemoveOperation(SPONSOR_PATH + "/0"));
+
+        assertRelations(witem);
+    }
+
     /**
      * Add Clarin License to the WorkspaceItem. The Clarin License name should be added to the
      * item's metadata `dc.rights` and the Clarin License should be attached to the actual bitstream.
@@ -1696,6 +1888,70 @@ public class ClarinWorkspaceItemRestRepositoryIT extends AbstractControllerInteg
         context.restoreAuthSystemState();
 
         return witem;
+    }
+
+    /**
+     * Add the sponsors one by one, as the submission form does.
+     */
+    private WorkspaceItem createWorkspaceItemWithSponsors(String... sponsors) throws Exception {
+        WorkspaceItem witem = createSimpleWorkspaceItem();
+        patchSponsors(witem, new AddOperation(SPONSOR_PATH, List.of(sponsorValue(sponsors[0]))));
+        for (int i = 1; i < sponsors.length; i++) {
+            patchSponsors(witem, new AddOperation(SPONSOR_PATH + "/" + i, sponsorValue(sponsors[i])));
+        }
+        assertSponsors(witem, sponsors);
+        assertRelations(witem, Arrays.stream(sponsors).filter(sponsor -> sponsor.endsWith("/EU"))
+                .map(sponsor -> euRelation(sponsor.split(";")[1])).toArray(String[]::new));
+        return witem;
+    }
+
+    private void patchSponsors(WorkspaceItem witem, Operation... operations) throws Exception {
+        getClient(getAuthToken(admin.getEmail(), password))
+                .perform(patch("/api/submission/workspaceitems/" + witem.getID())
+                        .content(getPatchContent(List.of(operations)))
+                        .contentType(MediaType.APPLICATION_JSON_PATCH_JSON))
+                .andExpect(status().isOk());
+    }
+
+    private Operation replaceSponsor(int index, String sponsor) {
+        return new ReplaceOperation(SPONSOR_PATH + "/" + index, sponsorValue(sponsor));
+    }
+
+    private Map<String, String> sponsorValue(String sponsor) {
+        return Map.of("value", sponsor);
+    }
+
+    private String euSponsor(String grant) {
+        return "EU;" + grant + ";European Commission;Project " + grant + ";" + euRelation(grant) + "/EU";
+    }
+
+    private String euRelation(String grant) {
+        return "info:eu-repo/grantAgreement/EC/H2020/" + grant;
+    }
+
+    private void setRelations(WorkspaceItem witem, String... relations) throws Exception {
+        context.turnOffAuthorisationSystem();
+        Item item = context.reloadEntity(witem).getItem();
+        itemService.clearMetadata(context, item, "dc", "relation", null, Item.ANY);
+        for (String relation : relations) {
+            itemService.addMetadata(context, item, "dc", "relation", null, null, relation, null, Choices.CF_UNSET);
+        }
+        itemService.update(context, item);
+        context.commit();
+        context.restoreAuthSystemState();
+    }
+
+    private void assertSponsors(WorkspaceItem witem, String... expected) throws SQLException {
+        assertThat(getMetadataValues(witem, "local", "sponsor"), is(List.of(expected)));
+    }
+
+    private void assertRelations(WorkspaceItem witem, String... expected) throws SQLException {
+        assertThat(getMetadataValues(witem, "dc", "relation"), containsInAnyOrder(expected));
+    }
+
+    private List<String> getMetadataValues(WorkspaceItem witem, String schema, String element) throws SQLException {
+        return itemService.getMetadata(context.reloadEntity(witem).getItem(), schema, element, null, Item.ANY)
+                .stream().map(MetadataValue::getValue).collect(Collectors.toList());
     }
 
     private WorkspaceItem createWorkspaceItemWithServerFile(File file) throws SQLException, AuthorizeException {

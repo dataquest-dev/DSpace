@@ -10,28 +10,17 @@ package org.dspace.app.rest.submit.step;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.servlet.http.HttpServletRequest;
-import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.commons.lang3.math.NumberUtils;
 import org.apache.logging.log4j.Logger;
 import org.dspace.app.rest.exception.UnprocessableEntityException;
 import org.dspace.app.rest.model.MetadataValueRest;
-import org.dspace.app.rest.model.patch.AddOperation;
-import org.dspace.app.rest.model.patch.JsonValueEvaluator;
 import org.dspace.app.rest.model.patch.MoveOperation;
 import org.dspace.app.rest.model.patch.Operation;
 import org.dspace.app.rest.model.patch.RemoveOperation;
-import org.dspace.app.rest.model.patch.ReplaceOperation;
 import org.dspace.app.rest.model.step.DataDescribe;
 import org.dspace.app.rest.submit.AbstractProcessingStep;
 import org.dspace.app.rest.submit.SubmissionService;
@@ -49,13 +38,13 @@ import org.dspace.content.InProgressSubmission;
 import org.dspace.content.Item;
 import org.dspace.content.MetadataValue;
 import org.dspace.content.RelationshipMetadataService;
+import org.dspace.content.authority.Choices;
 import org.dspace.content.factory.ContentServiceFactory;
 import org.dspace.core.Context;
 import org.dspace.core.Utils;
 import org.dspace.services.ConfigurationService;
 import org.dspace.services.factory.DSpaceServicesFactory;
 import org.springframework.util.CollectionUtils;
-import org.springframework.util.ObjectUtils;
 
 /**
  * Describe step for DSpace Spring Rest. Expose and allow patching of the in progress submission metadata. It is
@@ -215,9 +204,7 @@ public class DescribeStep extends AbstractProcessingStep {
             for (String fieldName : fieldsName) {
                 String fieldPath = op.getPath() + "/" + fieldName;
                 Operation fieldRemoveOp = new RemoveOperation(fieldPath);
-                PatchOperation<MetadataValueRest> patchOperation = new PatchOperationFactory()
-                     .instanceOf(DESCRIBE_STEP_METADATA_OPERATION_ENTRY, fieldRemoveOp.getOp());
-                patchOperation.perform(context, currentRequest, source, fieldRemoveOp);
+                this.performWithMappedMetadata(context, currentRequest, source, fieldRemoveOp, fieldName, inputConfig);
             }
         } else {
             PatchOperation<MetadataValueRest> patchOperation = new PatchOperationFactory()
@@ -230,22 +217,7 @@ public class DescribeStep extends AbstractProcessingStep {
                     String from = ((MoveOperation) op).getFrom();
                     checkWriteAllowed(context, inputConfig, patchOperation.getAbsolutePath(from).split("/")[0]);
                 }
-                patchOperation.perform(context, currentRequest, source, op);
-                String mappedToIfNotDefault = this.getMappedToIfNotDefault(split[0], inputConfig);
-                if (StringUtils.isBlank(mappedToIfNotDefault)) {
-                    return;
-                }
-
-                // if the complex input field contains `mapped-to-if-not-default` definition
-                // put additional data to the defined metadata from the `mapped-to-if-not-default`
-                Operation newOp = this.getOperationWithChangedMetadataField(op, mappedToIfNotDefault, source);
-                if (ObjectUtils.isEmpty(newOp)) {
-                    return;
-                }
-
-                patchOperation = new PatchOperationFactory()
-                        .instanceOf(DESCRIBE_STEP_METADATA_OPERATION_ENTRY, newOp.getOp());
-                patchOperation.perform(context, currentRequest, source, newOp);
+                this.performWithMappedMetadata(context, currentRequest, source, op, split[0], inputConfig);
             } else {
                 throw new UnprocessableEntityException("The field " + split[0] + " is not present in section "
                                                                                    + inputConfig.getFormName());
@@ -289,176 +261,89 @@ public class DescribeStep extends AbstractProcessingStep {
     }
 
     /**
-     *
-     * @param oldOp old operation from the FE
-     * @param mappedToIfNotDefault metadata where will be stored data from FE request
-     * @return a new operation which is created from the old one but the metadata is changed
+     * Perform the operation. If the input field has the `mapped-to-if-not-default` definition, keep the metadata
+     * defined there in line with the values of the input field.
      */
-    private Operation getOperationWithChangedMetadataField(Operation oldOp, String mappedToIfNotDefault,
-                                                           InProgressSubmission source) {
-        String[] oldOpPathArray = oldOp.getPath().split("/");
-        String[] opPathArray = oldOpPathArray.clone();
-
-        // metadata field could has more metadata values
-        boolean isNotFirstValue = false;
-        boolean removeMetadata = false;
-
-        // change the metadata (e.g. `local.sponsor`) in the end of the path
-        if (NumberUtils.isCreatable(opPathArray[opPathArray.length - 1])) {
-            // e.g. `traditional/section/local.sponsor/0`
-            opPathArray[opPathArray.length - 2] = mappedToIfNotDefault;
-            isNotFirstValue = true;
-        } else {
-            // e.g. `traditional/section/local.sponsor`
-            opPathArray[opPathArray.length - 1] = mappedToIfNotDefault;
+    private void performWithMappedMetadata(Context context, HttpServletRequest currentRequest,
+                                           InProgressSubmission source, Operation op, String inputField,
+                                           DCInputSet inputConfig) throws Exception {
+        PatchOperation<MetadataValueRest> patchOperation = new PatchOperationFactory()
+                .instanceOf(DESCRIBE_STEP_METADATA_OPERATION_ENTRY, op.getOp());
+        // a relationship field has no metadata, so its name is null
+        String mappedField = inputField == null ? null : this.getMappedToIfNotDefault(inputField, inputConfig);
+        if (StringUtils.isBlank(mappedField)) {
+            patchOperation.perform(context, currentRequest, source, op);
+            return;
         }
 
-        // from the old operation load the value of the input field
-        String oldOpValue = "";
-        JsonNode jsonNodeValue = null;
+        List<String> oldValues = this.getMappedValues(source.getItem(), inputField);
+        patchOperation.perform(context, currentRequest, source, op);
+        List<String> newValues = this.getMappedValues(source.getItem(), inputField);
+        this.updateMappedMetadata(context, source.getItem(), mappedField, oldValues, newValues);
+    }
 
-        // Operation has a value wrapped in the JsonValueEvaluator
-        JsonValueEvaluator jsonValEvaluator = (JsonValueEvaluator) oldOp.getValue();
-        if (jsonValEvaluator == null) {
-            log.warn("The complex input field is not processed, because the operation doesn't have a value.");
+    /**
+     * Get the values which the given input field stores to its `mapped-to-if-not-default` metadata.
+     * @param item the item in the submission
+     * @param inputField the input field, e.g. `local.sponsor`
+     * @return for the `local.sponsor` the EU identifiers of the EU sponsors, for other fields all their values
+     */
+    private List<String> getMappedValues(Item item, String inputField) {
+        List<String> mappedValues = new ArrayList<>();
+        for (MetadataValue metadataValue : itemService.getMetadataByMetadataString(item, inputField)) {
+            String value = metadataValue.getValue();
+            if (value != null && StringUtils.equals("local.sponsor", inputField)) {
+                value = this.getEuIdentifier(value);
+            }
+            if (StringUtils.isNotBlank(value)) {
+                mappedValues.add(value);
+            }
+        }
+        return mappedValues;
+    }
+
+    /**
+     * Get the `info:eu-repo...` identifier from the value of the `local.sponsor`.
+     * @return NULL - the sponsor is not an EU sponsor
+     */
+    private String getEuIdentifier(String sponsor) {
+        // the eu info is on the 4th index of the complexInputType
+        String[] sponsorParts = sponsor.split(";");
+        if (sponsorParts.length <= 4) {
             return null;
         }
-        Iterator<JsonNode> jsonNodes = jsonValEvaluator.getValueNode().elements();
+        // the identifier is stored without the country, which is the 6th part of the full identifier
+        String[] euIdentifierParts = sponsorParts[4].split("/");
+        int length = euIdentifierParts.length == 6 ? 5 : euIdentifierParts.length;
+        return String.join("/", Arrays.copyOf(euIdentifierParts, length)).trim();
+    }
 
-        if (isNotFirstValue) {
-            // replace operation has value wrapped in the ObjectNode
-            jsonNodeValue = jsonValEvaluator.getValueNode().get("value");
-        } else {
-            // add operation has value wrapped in the ArrayNode
-            for (Iterator<JsonNode> it = jsonNodes; it.hasNext(); ) {
-                JsonNode jsonNode = it.next();
-                if (jsonNode instanceof ObjectNode) {
-                    jsonNodeValue = jsonNode.get("value");
-                }
-            }
-        }
-
-        // get the value from the old operation as a string
-        oldOpValue = jsonNodeValue.asText();
-
-        // add the value from the old operation to the new operation
-        String opValue = "";
-        if (StringUtils.equals("local.sponsor", oldOpPathArray[oldOpPathArray.length - 1]) ||
-            StringUtils.equals("local.sponsor", oldOpPathArray[oldOpPathArray.length - 2])) {
-            // for the metadata `local.sponsor` change the `info:eu-repo...` value from the old value
-
-            // load info:eu-repo* from the jsonNodeValue
-            // the eu info is on the 4th index of the complexInputType
-            List<String> complexInputValue = Arrays.asList(oldOpValue.split(";"));
-            if (complexInputValue.size() > 4) {
-                String euIdentifier = complexInputValue.get(4);
-                // remove last value from the eu identifier - it should be in the metadata value
-                List<String> euIdentifierSplit = new ArrayList<>(Arrays.asList(euIdentifier.split("/")));
-                if (euIdentifierSplit.size() == 6) {
-                    euIdentifierSplit.remove(5);
-                }
-
-                euIdentifier = String.join("/", euIdentifierSplit);
-                opValue = euIdentifier;
-            } else if (oldOp instanceof ReplaceOperation) {
-                // replace from Non EU sponsor to EU sponsor - remove EU identifier
-                removeMetadata = true;
+    /**
+     * Apply the change of the input field to the mapped metadata. The values are compared, not their positions, because
+     * not every value of the input field has a mapped value and the metadata can have values from other sources.
+     */
+    private void updateMappedMetadata(Context context, Item item, String mappedField, List<String> oldValues,
+                                      List<String> newValues) throws SQLException {
+        // two sponsors can have the same project, so every value removes only one occurrence
+        List<String> valuesToRemove = new ArrayList<>(oldValues);
+        newValues.forEach(valuesToRemove::remove);
+        List<String> valuesToAdd = new ArrayList<>(newValues);
+        List<MetadataValue> metadataToRemove = new ArrayList<>();
+        for (MetadataValue metadataValue : itemService.getMetadataByMetadataString(item, mappedField)) {
+            if (valuesToRemove.remove(metadataValue.getValue())) {
+                metadataToRemove.add(metadataValue);
             } else {
-                // non EU sponsor doesn't have dc.relation
-                return null;
+                valuesToAdd.remove(metadataValue.getValue());
             }
         }
 
-        // the opValue wasn't updated
-        if (StringUtils.isBlank(opValue)) {
-            // just copy old value to the new operation
-            opValue = oldOpValue;
+        if (!metadataToRemove.isEmpty()) {
+            itemService.removeMetadataValues(context, item, metadataToRemove);
         }
-
-        // create a new operation and add the new value there
-        JsonNodeFactory js = new JsonNodeFactory(false);
-        // ArrayNode - Add operation
-        ArrayNode an = new ArrayNode(js);
-        an.add(js.textNode(opValue));
-
-        // ObjectNode - Replace operation
-        ObjectNode on = new ObjectNode(js);
-        on.set("value", js.textNode(opValue));
-
-        Operation newOp = null;
-        // create a path as a string for the new operation
-        String opPath = String.join("/", opPathArray);
-
-        // load the actual value from the metadataField which will be updated
-        List<MetadataValue> metadataByMetadataString = itemService.getMetadataByMetadataString(source.getItem(),
-                mappedToIfNotDefault);
-
-        if (oldOp instanceof AddOperation) {
-            if (isNotFirstValue) {
-                // index of the value in the metadataField. Metadata field could have more values.
-//                int index = Integer.parseInt(opPathArray[opPathArray.length - 1]);
-
-                // trying to replace the value of the metadataField in the index which is bigger than
-                // maximum size of values in the updating metadataFields
-                // e.g. there is only one value in the `dc.relation` metadataField and we need to update
-                // `dc.relation` in the index `1` which is second value from the `dc.relation`
-                if (metadataByMetadataString.isEmpty()) {
-                    // update value in the metadataField but the metadataField is empty - call Add operation
-                    // from the path remove index because Add operation doesn't have the index
-                    opPathArray = ArrayUtils.remove(opPathArray, opPathArray.length - 1);
-                    opPath = String.join("/", opPathArray);
-                    return new AddOperation(opPath, new JsonValueEvaluator(new ObjectMapper(), an));
-                } else {
-                    opPathArray[opPathArray.length - 1] = String.valueOf(metadataByMetadataString.size());
-                    opPath =  String.join("/", opPathArray);
-                    return new AddOperation(opPath, new JsonValueEvaluator(new ObjectMapper(), on));
-                }
-            }
-            return new AddOperation(opPath, new JsonValueEvaluator(new ObjectMapper(), an));
-        } else {
-            // remove
-            if (removeMetadata) {
-                opPathArray[opPathArray.length - 1] = String.valueOf(metadataByMetadataString.size() - 1);
-                opPath =  String.join("/", opPathArray);
-                return new RemoveOperation(opPath);
-            }
-
-            // cannot replace value to the metadataField which not exist in the Item - the Add operation must be called
-            // add new
-            if (metadataByMetadataString.isEmpty()) {
-                opPathArray = ArrayUtils.remove(opPathArray, opPathArray.length - 1);
-                opPath = String.join("/", opPathArray);
-                return new AddOperation(opPath, new JsonValueEvaluator(new ObjectMapper(), an));
-            }
-
-            // index of the value in the metadataField. Metadata field could have more values.
-            int index = Integer.parseInt(opPathArray[opPathArray.length - 1]);
-
-            if (index == metadataByMetadataString.size()) {
-                // update value in the metadataField but the metadataField is empty - call Add operation
-                if (index == 0) {
-                    // from the path remove index because Add operation doesn't have the index
-                    opPathArray = ArrayUtils.remove(opPathArray, opPathArray.length - 1);
-                    opPath = String.join("/", opPathArray);
-                    return new ReplaceOperation(opPath, new JsonValueEvaluator(new ObjectMapper(), an));
-                } else {
-                    opPathArray[opPathArray.length - 1] = String.valueOf(metadataByMetadataString.size());
-                    opPath =  String.join("/", opPathArray);
-                    return new AddOperation(opPath, new JsonValueEvaluator(new ObjectMapper(), on));
-                }
-            }
-
-            // trying to replace the value of the metadataField in the index which is bigger than
-            // maximum size of values in the updating metadataFields
-            // e.g. there is only one value in the `dc.relation` metadataField and we need to update
-            // `dc.relation` in the index `1` which is second value from the `dc.relation`
-            if (index > metadataByMetadataString.size()) {
-                // from the path decrease the metadataField value index to actual size of the metadataField values
-                opPathArray[opPathArray.length - 1] = String.valueOf(metadataByMetadataString.size() - 1);
-                opPath =  String.join("/", opPathArray);
-                return new ReplaceOperation(opPath, new JsonValueEvaluator(new ObjectMapper(), on));
-            }
-            return new ReplaceOperation(opPath, new JsonValueEvaluator(new ObjectMapper(), on));
+        String[] field = Utils.tokenize(mappedField);
+        for (String value : valuesToAdd) {
+            // the explicit authority skips the authority lookup, there is no authority for the mapped value
+            itemService.addMetadata(context, item, field[0], field[1], field[2], null, value, null, Choices.CF_UNSET);
         }
     }
 
