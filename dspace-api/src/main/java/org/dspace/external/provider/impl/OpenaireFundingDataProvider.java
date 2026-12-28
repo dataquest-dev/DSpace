@@ -239,6 +239,18 @@ public class OpenaireFundingDataProvider extends AbstractExternalDataProvider {
         return MissingNode.getInstance();
     }
 
+    /**
+     * @return the title of the project, or its acronym or code if it has none
+     */
+    private static JsonNode getTitle(JsonNode project) {
+        for (String field : List.of("title", "acronym")) {
+            if (StringUtils.isNotBlank(project.path(field).textValue())) {
+                return project.path(field);
+            }
+        }
+        return project.path("code");
+    }
+
     private static String encodeValue(String value) {
         try {
             return URLEncoder.encode(value, StandardCharsets.UTF_8.toString());
@@ -276,9 +288,9 @@ public class OpenaireFundingDataProvider extends AbstractExternalDataProvider {
             this.addMetadata(SPATIAL, funder.path("jurisdiction").path("code"));
             this.addMetadata(FUNDING_STREAM, getFundingLevel(project).path("description"));
 
-            this.addMetadata(TITLE, project.path("title"));
-            this.setDisplayValue(project.path("title").textValue());
-            this.setValue(project.path("title").textValue());
+            this.addMetadata(TITLE, getTitle(project));
+            this.setDisplayValue(getTitle(project).textValue());
+            this.setValue(getTitle(project).textValue());
             this.addMetadata(AWARD_NUMBER, project.path("code"));
             this.addMetadata(AWARD_URI, project.path("websiteUrl"));
             this.addMetadata(TITLE_ALTERNATIVE, project.path("acronym"));
