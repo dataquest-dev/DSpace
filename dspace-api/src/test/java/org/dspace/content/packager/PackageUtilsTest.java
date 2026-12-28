@@ -243,15 +243,26 @@ public class PackageUtilsTest extends AbstractUnitTest {
         assertEquals(1, handlesOfItemFromPackage(null, new PackageParameters()).size());
     }
 
+    @Test
+    public void itemForReviewGetsNewHandleAtOnce() throws Exception {
+        PackageParameters params = new PackageParameters();
+        params.setWorkflowEnabled(true);
+        assertEquals(1, createItemFromPackage("123456789/aip-3", params).getHandles().size());
+    }
+
     private List<String> handlesOfItemFromPackage(String handle, PackageParameters params) throws Exception {
+        Item item = createItemFromPackage(handle, params);
+        PackageUtils.finishCreateItem(context, workspaceItemService.findByItem(context, item), handle, params);
+        return context.reloadEntity(item).getHandles().stream().map(Handle::getHandle).toList();
+    }
+
+    private Item createItemFromPackage(String handle, PackageParameters params) throws Exception {
         ConfigurationService configurationService = DSpaceServicesFactory.getInstance().getConfigurationService();
         configurationService.setProperty("identifiers.submission.register", true);
         try {
             Collection testCollection = (Collection) handleService.resolveToObject(context, testCollectionHandle);
-            Item item = (Item) PackageUtils.createDSpaceObject(context, testCollection, Constants.ITEM, handle,
-                                                               UUID.randomUUID(), params);
-            PackageUtils.finishCreateItem(context, workspaceItemService.findByItem(context, item), handle, params);
-            return context.reloadEntity(item).getHandles().stream().map(Handle::getHandle).toList();
+            return (Item) PackageUtils.createDSpaceObject(context, testCollection, Constants.ITEM, handle,
+                                                          UUID.randomUUID(), params);
         } finally {
             configurationService.setProperty("identifiers.submission.register", false);
         }
