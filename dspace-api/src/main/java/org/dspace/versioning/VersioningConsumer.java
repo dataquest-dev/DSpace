@@ -147,9 +147,10 @@ public class VersioningConsumer implements Consumer {
         // the "versioning.unarchive.previous.version" property controls whether previous item is unarchived or not
         if (configurationService.getBooleanProperty("versioning.unarchive.previous.version", true)) {
             unarchiveItem(ctx, previousItem);
-            // handles versions for ORCID publications waiting to be shipped, or already published (history-queue).
-            handleOrcidSynchronization(ctx, previousItem, latestItem);
         }
+
+        // handles versions for ORCID publications waiting to be shipped, or already published (history-queue).
+        handleOrcidSynchronization(ctx, previousItem, latestItem);
 
         // update relationships
         updateRelationships(ctx, latestItem, previousItem);
