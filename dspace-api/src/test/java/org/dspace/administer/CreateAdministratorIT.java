@@ -138,10 +138,17 @@ public class CreateAdministratorIT extends AbstractIntegrationTestWithDatabase {
     public void existingUserIsChangedWhenConfirmed() throws Exception {
         createExistingUser();
 
-        runInTerminal("y", "-e", EMAIL, "-f", "Admin", "-l", "User", "-c", "de");
+        runInTerminal("y", "-e", EMAIL, "-f", "Admin", "-l", "User", "-c", "en");
 
-        assertUser("Admin User", "de", "oldPassword", true);
+        assertUser("Admin User", "en", "oldPassword", true);
         assertEquals(1, getOrganizations().size());
+    }
+
+    @Test
+    public void languageOptionIsUsedWithoutPasswordOption() throws Exception {
+        runInTerminal("", "-e", EMAIL, "-f", "Admin", "-l", "User", "-c", "de");
+
+        assertUser("Admin User", "de", "typedPassword", true);
     }
 
     private void createExistingUser() throws Exception {
