@@ -57,6 +57,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.io.DefaultResourceLoader;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.ResourceLoader;
+import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -239,9 +240,14 @@ public class DSpaceOAIDataProvider {
             closeContext(context);
             response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
                                "Unexpected error while writing the output. For more information visit the log files.");
+        } catch (InvalidMediaTypeException e) {
+            log.warn("Invalid Accept header: {}", e.getMessage());
+            response.sendError(SC_BAD_REQUEST, "Invalid Accept header");
         } catch (Exception e) {
-            log.error("Unexpected exception e: " + e.toString());
-
+            log.error(e.getMessage(), e);
+            closeContext(context);
+            response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
+                               "Unexpected error. For more information visit the log files.");
         } finally {
             closeContext(context);
         }
