@@ -14,12 +14,15 @@ import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.fail;
 
 import java.sql.SQLException;
+import java.util.List;
+import java.util.UUID;
 
 import org.apache.logging.log4j.Logger;
 import org.dspace.AbstractUnitTest;
 import org.dspace.authorize.AuthorizeException;
 import org.dspace.content.Collection;
 import org.dspace.content.Community;
+import org.dspace.content.Item;
 import org.dspace.content.MetadataSchemaEnum;
 import org.dspace.content.factory.ContentServiceFactory;
 import org.dspace.content.service.CollectionService;
@@ -27,12 +30,16 @@ import org.dspace.content.service.CommunityService;
 import org.dspace.content.service.InstallItemService;
 import org.dspace.content.service.ItemService;
 import org.dspace.content.service.WorkspaceItemService;
+import org.dspace.core.Constants;
 import org.dspace.core.Context;
 import org.dspace.eperson.Group;
 import org.dspace.eperson.factory.EPersonServiceFactory;
 import org.dspace.eperson.service.GroupService;
+import org.dspace.handle.Handle;
 import org.dspace.handle.factory.HandleServiceFactory;
 import org.dspace.handle.service.HandleService;
+import org.dspace.services.ConfigurationService;
+import org.dspace.services.factory.DSpaceServicesFactory;
 import org.junit.After;
 import org.junit.AfterClass;
 import org.junit.Before;
@@ -215,6 +222,39 @@ public class PackageUtilsTest extends AbstractUnitTest {
                      group.getName(), importName);
 
         testCollection.setWorkflowGroup(context, 1, originalFirstStepWorkflowGroup);
+    }
+
+    @Test
+    public void restoredItemHasOnlyItsHandle() throws Exception {
+        PackageParameters params = new PackageParameters();
+        params.setRestoreModeEnabled(true);
+        assertEquals(List.of("123456789/aip-1"), handlesOfItemFromPackage("123456789/aip-1", params));
+    }
+
+    @Test
+    public void replacedItemHasOnlyItsHandle() throws Exception {
+        PackageParameters params = new PackageParameters();
+        params.setReplaceModeEnabled(true);
+        assertEquals(List.of("123456789/aip-2"), handlesOfItemFromPackage("123456789/aip-2", params));
+    }
+
+    @Test
+    public void itemFromPackageWithoutHandleGetsOneHandle() throws Exception {
+        assertEquals(1, handlesOfItemFromPackage(null, new PackageParameters()).size());
+    }
+
+    private List<String> handlesOfItemFromPackage(String handle, PackageParameters params) throws Exception {
+        ConfigurationService configurationService = DSpaceServicesFactory.getInstance().getConfigurationService();
+        configurationService.setProperty("identifiers.submission.register", true);
+        try {
+            Collection testCollection = (Collection) handleService.resolveToObject(context, testCollectionHandle);
+            Item item = (Item) PackageUtils.createDSpaceObject(context, testCollection, Constants.ITEM, handle,
+                                                               UUID.randomUUID(), params);
+            PackageUtils.finishCreateItem(context, workspaceItemService.findByItem(context, item), handle, params);
+            return context.reloadEntity(item).getHandles().stream().map(Handle::getHandle).toList();
+        } finally {
+            configurationService.setProperty("identifiers.submission.register", false);
+        }
     }
 
     @After
