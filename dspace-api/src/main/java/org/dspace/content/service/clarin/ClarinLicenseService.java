@@ -8,6 +8,7 @@
 package org.dspace.content.service.clarin;
 
 import java.sql.SQLException;
+import java.util.Collection;
 import java.util.List;
 
 import org.dspace.authorize.AuthorizeException;
@@ -98,6 +99,17 @@ public interface ClarinLicenseService {
      * @throws SQLException if database error
      */
     ClarinLicense findByItem(Context context, Item item) throws SQLException;
+
+    /**
+     * Find the license with the name, or the only license with one of the links when no license has the name.
+     *
+     * @param context DSpace context object
+     * @param name    name of the license, can be null
+     * @param links   links to the license
+     * @return the license or null
+     * @throws SQLException if database error
+     */
+    ClarinLicense findByNameOrLink(Context context, String name, Collection<String> links) throws SQLException;
 
     void addLicenseMetadataToItem(Context context, ClarinLicense clarinLicense, Item item) throws SQLException;
 

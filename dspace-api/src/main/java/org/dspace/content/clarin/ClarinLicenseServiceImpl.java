@@ -9,6 +9,7 @@ package org.dspace.content.clarin;
 
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -131,18 +132,24 @@ public class ClarinLicenseServiceImpl implements ClarinLicenseService {
                 licenses.put(mapping.getLicense().getID(), mapping.getLicense());
             }
         }
-        if (licenses.isEmpty() && Objects.nonNull(namedLicense)) {
-            return namedLicense;
-        }
-        if (licenses.isEmpty() && !dcRightsUri.isEmpty()) {
-            Set<String> links = dcRightsUri.stream().map(MetadataValue::getValue).collect(Collectors.toSet());
-            for (ClarinLicense clarinLicense : clarinLicenseDAO.findAll(context, ClarinLicense.class)) {
-                if (links.contains(clarinLicense.getDefinition())) {
-                    licenses.put(clarinLicense.getID(), clarinLicense);
-                }
-            }
+        if (licenses.isEmpty()) {
+            return this.findByNameOrLink(context, dcRights.isEmpty() ? null : dcRights.get(0).getValue(),
+                    dcRightsUri.stream().map(MetadataValue::getValue).collect(Collectors.toSet()));
         }
         return licenses.size() == 1 ? licenses.values().iterator().next() : null;
+    }
+
+    @Override
+    public ClarinLicense findByNameOrLink(Context context, String name, Collection<String> links)
+            throws SQLException {
+        ClarinLicense namedLicense = Objects.isNull(name) ? null : this.findByName(context, name);
+        if (Objects.nonNull(namedLicense) || links.isEmpty()) {
+            return namedLicense;
+        }
+        List<ClarinLicense> linkedLicenses = clarinLicenseDAO.findAll(context, ClarinLicense.class).stream()
+                .filter(clarinLicense -> links.contains(clarinLicense.getDefinition()))
+                .collect(Collectors.toList());
+        return linkedLicenses.size() == 1 ? linkedLicenses.get(0) : null;
     }
 
     @Override

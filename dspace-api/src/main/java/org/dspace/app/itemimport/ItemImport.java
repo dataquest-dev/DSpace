@@ -19,8 +19,10 @@ import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.apache.commons.cli.ParseException;
 import org.apache.commons.io.FileUtils;
@@ -241,6 +243,12 @@ public class ItemImport extends DSpaceRunnable<ItemImportScriptConfiguration> {
 
             if (isTest) {
                 handler.logInfo("***End of Test Run***");
+            }
+
+            Map<String, String> skippedItems = itemImportService.getSkippedItems();
+            if (!skippedItems.isEmpty()) {
+                throw new IllegalArgumentException("Skipped items: " + skippedItems.entrySet().stream()
+                    .map(entry -> entry.getKey() + " (" + entry.getValue() + ")").collect(Collectors.joining(", ")));
             }
         } finally {
             if (zip) {
