@@ -229,14 +229,11 @@ public class LDAPAuthentication implements AuthenticationMethod {
         SpeakerToLDAP ldap = new SpeakerToLDAP(log);
 
         // Get the DN of the user
-        boolean anonymousSearch = configurationService.getBooleanProperty("authentication-ldap.search.anonymous");
-        String adminUser = configurationService.getProperty("authentication-ldap.search.user");
-        String adminPassword = configurationService.getProperty("authentication-ldap.search.password");
         String objectContext = configurationService.getProperty("authentication-ldap.object_context");
         String idField = configurationService.getProperty("authentication-ldap.id_field");
         String dn = "";
 
-        if ((StringUtils.isBlank(adminUser) || StringUtils.isBlank(adminPassword)) && !anonymousSearch) {
+        if (!ldap.canSearch) {
             try {
                 dn = LdapNameBuilder.newInstance(objectContext)
                         .add(idField, netid)
@@ -519,6 +516,10 @@ public class LDAPAuthentication implements AuthenticationMethod {
         final String ldap_phone_field;
         final String ldap_group_field;
         final boolean useTLS;
+        /**
+         * False without a search account and with anonymous search turned off.
+         */
+        final boolean canSearch;
 
         private LdapTemplate ldapTemplate;
 
@@ -538,6 +539,9 @@ public class LDAPAuthentication implements AuthenticationMethod {
             ldap_phone_field = configurationService.getProperty("authentication-ldap.phone_field");
             ldap_group_field = configurationService.getProperty("authentication-ldap.login.groupmap.attribute");
             useTLS = configurationService.getBooleanProperty("authentication-ldap.starttls", false);
+            canSearch = configurationService.getBooleanProperty("authentication-ldap.search.anonymous")
+                || StringUtils.isNoneBlank(configurationService.getProperty("authentication-ldap.search.user"),
+                                           configurationService.getProperty("authentication-ldap.search.password"));
 
             setupSpringLdap(configurationService);
         }
@@ -623,6 +627,11 @@ public class LDAPAuthentication implements AuthenticationMethod {
             }
 
             try {
+                if (!canSearch) {
+                    // authenticate() starts with an anonymous search, which the server can refuse. Only bind.
+                    LdapUtils.closeContext(ldapTemplate.getContextSource().getContext(dn, password));
+                    return true;
+                }
                 // Object scope: the base is the DN of the user, found by getDNOfUser, and
                 // only that entry has to be checked. With LdapTemplate's default subtree
                 // scope, entries below the user that also have the id field are found too,
