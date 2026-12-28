@@ -680,6 +680,29 @@ public class HandleRestRepositoryIT extends AbstractControllerIntegrationTest {
     }
 
     @Test
+    public void patchUpdateHandleReplacesLinkWithHdlScheme() throws Exception {
+        this.setUriLinks(publicItem, "hdl:" + publicItem.getHandle());
+
+        this.patchHandle(publicItem, "/updateHandle", Map.of("handle", "123/a", "url", "null", "archive", "false"))
+            .andExpect(status().isOk());
+
+        assertEquals(List.of(LOCALHOST_URL + "123/a"), this.getIdentifiers(publicItem, "uri"));
+        this.cleanHandles();
+    }
+
+    @Test
+    public void patchUpdateHandleAddsMissingLink() throws Exception {
+        this.setUriLinks(publicItem, DOI);
+
+        this.patchHandle(publicItem, "/updateHandle", Map.of("handle", "123/a", "url", "null", "archive", "true"))
+            .andExpect(status().isOk());
+
+        assertEquals(List.of(DOI, LOCALHOST_URL + "123/a"), this.getIdentifiers(publicItem, "uri"));
+        assertEquals(List.of(), this.getIdentifiers(publicItem, "other"));
+        this.cleanHandles();
+    }
+
+    @Test
     public void patchUpdateHandleWithoutChangeKeepsMetadata() throws Exception {
         this.addIdentifiers(publicItem);
         String handle = publicItem.getHandle();
@@ -715,6 +738,42 @@ public class HandleRestRepositoryIT extends AbstractControllerIntegrationTest {
     }
 
     @Test
+    public void patchSetPrefixAgainLeavesArchivedHandles() throws Exception {
+        String suffix = publicItem.getHandle().substring(OLD_PREFIX.length());
+        this.configurePrefixes(NEW_PREFIX, NEW_PREFIX);
+        this.patchPrefix(OLD_PREFIX, NEW_PREFIX, "true").andExpect(status().isOk());
+        Handle added = this.createExternalHandle(OLD_PREFIX + "/added");
+
+        this.patchPrefix(OLD_PREFIX, NEW_PREFIX, "true").andExpect(status().isOk());
+
+        assertEquals(NEW_PREFIX + "/added", handleClarinService.findByID(context, added.getID()).getHandle());
+        assertEquals(LOCALHOST_URL + NEW_PREFIX + suffix,
+            handleClarinService.findByHandle(context, OLD_PREFIX + suffix).getUrl());
+
+        this.patchPrefix(OLD_PREFIX, NEW_PREFIX, "true")
+            .andExpect(status().is(422))
+            .andExpect(status().reason("The prefix was not changed. There is no handle with the prefix " +
+                OLD_PREFIX + " to change."));
+        this.cleanHandles();
+    }
+
+    @Test
+    public void patchSetPrefixIsRefusedWhenNewHandleIsArchived() throws Exception {
+        String suffix = publicItem.getHandle().substring(OLD_PREFIX.length());
+        this.createExternalHandle(NEW_PREFIX + suffix);
+        this.configurePrefixes(NEW_PREFIX, NEW_PREFIX);
+
+        this.patchPrefix(OLD_PREFIX, NEW_PREFIX, "false")
+            .andExpect(status().is(422))
+            .andExpect(status().reason("The prefix was not changed. The handle " + NEW_PREFIX + suffix +
+                " already exists."));
+
+        assertEquals(OLD_PREFIX + suffix, itemService.find(context, publicItem.getID()).getHandle());
+        assertEquals(OLD_PREFIX, collectionService.find(context, col.getID()).getHandle().split("/")[0]);
+        this.cleanHandles();
+    }
+
+    @Test
     public void patchSetPrefixKeepsWholeSuffix() throws Exception {
         Handle handle = this.createExternalHandle(OLD_PREFIX + "/a/b");
         this.configurePrefixes(NEW_PREFIX, NEW_PREFIX);
@@ -735,7 +794,15 @@ public class HandleRestRepositoryIT extends AbstractControllerIntegrationTest {
 
     @Test
     public void patchSetPrefixIsRefusedWithoutNewPrefixInConfiguration() throws Exception {
-        this.assertPrefixIsNotConfigured("11234", "11372");
+        String handle = publicItem.getHandle();
+        this.configurePrefixes("11234", "11372");
+
+        this.patchPrefix(OLD_PREFIX, NEW_PREFIX, "true")
+            .andExpect(status().is(422))
+            .andExpect(status().reason("The prefix was not changed. " + NEW_PREFIX + " is not in handle.prefix " +
+                "or in lr.pid.community.configurations in local.cfg."));
+
+        assertEquals(handle, itemService.find(context, publicItem.getID()).getHandle());
         this.cleanHandles();
     }
 
@@ -754,16 +821,18 @@ public class HandleRestRepositoryIT extends AbstractControllerIntegrationTest {
     public void patchSetPrefixIsRefusedForEpicPrefix() throws Exception {
         String handle = publicItem.getHandle();
         this.configurePrefixes("11234", "11372");
-        configurationService.setProperty("lr.pid.community.configurations",
-            "community=*, prefix=" + NEW_PREFIX + ", type=epic, canonical_prefix=http://hdl.handle.net/");
-        PIDConfiguration.getInstance().reloadPidCommunityConfigurations();
+        for (String epicPrefix : List.of(OLD_PREFIX, NEW_PREFIX)) {
+            configurationService.setProperty("lr.pid.community.configurations",
+                "community=*, prefix=" + epicPrefix + ", type=epic, canonical_prefix=http://hdl.handle.net/");
+            PIDConfiguration.getInstance().reloadPidCommunityConfigurations();
 
-        this.patchPrefix(OLD_PREFIX, NEW_PREFIX, "false")
-            .andExpect(status().is(422))
-            .andExpect(status().reason("The prefix was not changed. " + NEW_PREFIX + " is an ePIC prefix, " +
-                "its handles are registered in the ePIC service."));
+            this.patchPrefix(OLD_PREFIX, NEW_PREFIX, "false")
+                .andExpect(status().is(422))
+                .andExpect(status().reason("The prefix was not changed. " + epicPrefix + " is an ePIC prefix, " +
+                    "its handles are registered in the ePIC service."));
 
-        assertEquals(handle, itemService.find(context, publicItem.getID()).getHandle());
+            assertEquals(handle, itemService.find(context, publicItem.getID()).getHandle());
+        }
         this.cleanHandles();
     }
 
@@ -773,7 +842,8 @@ public class HandleRestRepositoryIT extends AbstractControllerIntegrationTest {
 
         this.patchPrefix("12345", NEW_PREFIX, "false")
             .andExpect(status().is(422))
-            .andExpect(status().reason("The prefix was not changed. No handle has the prefix 12345."));
+            .andExpect(status().reason("The prefix was not changed. There is no handle with the prefix 12345 " +
+                "to change."));
         this.cleanHandles();
     }
 
@@ -840,10 +910,13 @@ public class HandleRestRepositoryIT extends AbstractControllerIntegrationTest {
      * Put the link of the handle between two other identifiers.
      */
     private void addIdentifiers(Item item) throws Exception {
+        this.setUriLinks(item, DOI, LOCALHOST_URL + item.getHandle(), OTHER_LINK);
+    }
+
+    private void setUriLinks(Item item, String... links) throws Exception {
         context.turnOffAuthorisationSystem();
         itemService.clearMetadata(context, item, "dc", "identifier", "uri", Item.ANY);
-        itemService.addMetadata(context, item, "dc", "identifier", "uri", null,
-            List.of(DOI, LOCALHOST_URL + item.getHandle(), OTHER_LINK));
+        itemService.addMetadata(context, item, "dc", "identifier", "uri", null, List.of(links));
         itemService.update(context, item);
         context.commit();
         context.restoreAuthSystemState();
