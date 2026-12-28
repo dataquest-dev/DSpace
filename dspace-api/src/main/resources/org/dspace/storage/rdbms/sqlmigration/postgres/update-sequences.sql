@@ -65,4 +65,4 @@ SELECT setval('handle_seq',
               GREATEST((SELECT last_value FROM handle_seq),
                        (SELECT max(CAST(substring(handle from '[0-9]+$') AS BIGINT))
                             FROM handle
-                            WHERE handle ~ '[/-][0-9]{1,12}$')));
+                            WHERE handle ~ '[/-][0-9]{1,9}$')));
