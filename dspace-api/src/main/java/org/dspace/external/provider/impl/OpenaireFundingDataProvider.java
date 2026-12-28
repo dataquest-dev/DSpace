@@ -186,7 +186,7 @@ public class OpenaireFundingDataProvider extends AbstractExternalDataProvider {
      */
     public JsonNode searchByProjectURI(String projectURI) {
         String[] splittedURI = projectURI.replaceAll(PREFIX, "").split("/");
-        return connector.searchProjectByIDAndFunder(splittedURI[3], splittedURI[1], 1, LIMIT_DEFAULT);
+        return connector.searchProjectByIDAndFunder(splittedURI[3], splittedURI[1], 1, LIMIT_MAX);
     }
 
     /**

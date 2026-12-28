@@ -144,7 +144,7 @@ public class OpenaireFundingDataProviderTest extends AbstractDSpaceTest {
     public void testGetDataObjectWhenResponseIsNull() throws Exception {
         assertTrue(provider(null).getExternalDataObject(encode("info:eu-repo/grantAgreement/EC/RIA/825460/EU"))
                 .isEmpty());
-        assertEquals(List.of("EC 825460"), calls);
+        assertEquals(List.of("1/100 EC 825460"), calls);
     }
 
     @Test
@@ -213,7 +213,7 @@ public class OpenaireFundingDataProviderTest extends AbstractDSpaceTest {
 
             @Override
             public JsonNode searchProjectByIDAndFunder(String projectID, String projectFunder, int page, int size) {
-                calls.add(projectFunder + " " + projectID);
+                calls.add(page + "/" + size + " " + projectFunder + " " + projectID);
                 return answer;
             }
         });
