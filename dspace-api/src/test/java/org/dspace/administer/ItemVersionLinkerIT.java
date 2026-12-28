@@ -16,6 +16,8 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.dspace.AbstractIntegrationTestWithDatabase;
 import org.dspace.app.launcher.ScriptLauncher;
@@ -298,9 +300,7 @@ public class ItemVersionLinkerIT extends AbstractIntegrationTestWithDatabase {
         Instant start = Instant.now();
         runScript(getLinkOptions(item1, item2, admin));
 
-        // only an updated item is indexed again
-        assertTrue(item1.getLastModified().isAfter(start));
-        assertTrue(item2.getLastModified().isAfter(start));
+        assertFirstTwoItemsUpdatedAfter(start);
     }
 
     @Test()
@@ -312,8 +312,29 @@ public class ItemVersionLinkerIT extends AbstractIntegrationTestWithDatabase {
         Instant start = Instant.now();
         runScript(getUnlinkOptions(item2, admin));
 
-        assertTrue(item1.getLastModified().isAfter(start));
-        assertTrue(item2.getLastModified().isAfter(start));
+        assertFirstTwoItemsUpdatedAfter(start);
+    }
+
+    @Test()
+    public void testUnlinkUpdatesPreviousItemWithoutLink() throws Exception {
+        VersionHistory versionHistory = versionHistoryService.create(context);
+        createNewVersion(versionHistory, item1, 1);
+        createNewVersion(versionHistory, item2, 2);
+        itemService.clearMetadata(context, item1, "dc", "relation", "isreplacedby", Item.ANY);
+
+        Instant start = Instant.now();
+        runScript(getUnlinkOptions(item2, admin));
+
+        assertFirstTwoItemsUpdatedAfter(start);
+    }
+
+    /**
+     * Only an updated item is indexed again.
+     */
+    private void assertFirstTwoItemsUpdatedAfter(Instant start) {
+        List<String> updatedItems = Stream.of(item1, item2, item3)
+            .filter(item -> item.getLastModified().isAfter(start)).map(Item::getName).collect(Collectors.toList());
+        assertEquals(List.of("Item 1", "Item 2"), updatedItems);
     }
 
     private void assertLinkMessages(Item item1, Item item2, int version) throws SQLException {
