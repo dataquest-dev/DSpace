@@ -13,6 +13,8 @@ import static org.hamcrest.CoreMatchers.startsWith;
 import static org.hamcrest.MatcherAssert.assertThat;
 
 import java.text.SimpleDateFormat;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
@@ -31,6 +33,9 @@ import org.dspace.content.service.InstallItemService;
 import org.dspace.content.service.ItemService;
 import org.dspace.kernel.ServiceManager;
 import org.dspace.services.factory.DSpaceServicesFactory;
+import org.dspace.versioning.Version;
+import org.dspace.versioning.factory.VersionServiceFactory;
+import org.dspace.versioning.service.VersioningService;
 import org.dspace.workflow.WorkflowItem;
 import org.dspace.workflow.WorkflowItemService;
 import org.dspace.workflow.factory.WorkflowServiceFactory;
@@ -47,6 +52,7 @@ public class ClarinVersionedHandleIdentifierProviderIT extends AbstractIntegrati
     private InstallItemService installItemService;
     private ItemService itemService;
     private WorkflowItemService workflowItemService;
+    private VersioningService versioningService;
 
     private Collection collection;
 
@@ -62,6 +68,7 @@ public class ClarinVersionedHandleIdentifierProviderIT extends AbstractIntegrati
         itemService = ContentServiceFactory.getInstance().getItemService();
         installItemService = ContentServiceFactory.getInstance().getInstallItemService();
         workflowItemService = WorkflowServiceFactory.getInstance().getWorkflowItemService();
+        versioningService = VersionServiceFactory.getInstance().getVersionService();
 
         // Clean out providers to avoid any being used for creation of community and collection
         identifierService.setProviders(new ArrayList<>());
@@ -187,6 +194,75 @@ public class ClarinVersionedHandleIdentifierProviderIT extends AbstractIntegrati
         itemV3 = context.reloadEntity(itemV3);
         assertThat(itemService.getMetadata(itemV2, "dc", "relation", "replaces", Item.ANY).size(), equalTo(0));
         assertThat(itemService.getMetadata(itemV3, "dc", "relation", "replaces", Item.ANY).size(), equalTo(0));
+    }
+
+    @Test
+    public void testNewVersionOfReplacedVersionIsNotMarkedAsReplaced() throws Exception {
+        registerProvider(ClarinVersionedHandleIdentifierProvider.class);
+        Item itemV1 = ItemBuilder.createItem(context, collection)
+                .withTitle("First version")
+                .build();
+        installNewVersion(itemV1);
+        assertThat(itemService.getMetadata(itemV1, "dc", "relation", "isreplacedby", Item.ANY).size(), equalTo(1));
+
+        Item itemV3 = installNewVersion(itemV1);
+
+        assertThat(itemService.getMetadataFirstValue(itemV3, "dc", "relation", "isreplacedby", Item.ANY),
+                equalTo(null));
+        assertThat(itemService.getMetadataFirstValue(itemV3, "dc", "relation", "replaces", Item.ANY),
+                equalTo(itemService.getMetadataFirstValue(itemV1, "dc", "identifier", "uri", Item.ANY)));
+        assertThat(itemService.getMetadata(itemV1, "dc", "relation", "isreplacedby", Item.ANY).size(), equalTo(1));
+    }
+
+    @Test
+    public void testTitleOfNewVersionHasOneVersionDate() throws Exception {
+        registerProvider(ClarinVersionedHandleIdentifierProvider.class);
+        Item itemV1 = ItemBuilder.createItem(context, collection)
+                .withTitle("Corpus (2020-01-01)")
+                .build();
+        Item itemV2 = installNewVersion(itemV1);
+        assertThat(itemV2.getName(), equalTo("Corpus (2020-01-01) (" + LocalDate.now() + ")"));
+        moveToThePast(itemV2, LocalDate.of(2024, 5, 6), "Corpus (2020-01-01) (2024-05-06)");
+
+        Item itemV3 = installNewVersion(itemV2);
+
+        assertThat(itemV3.getName(), equalTo("Corpus (2020-01-01) (" + LocalDate.now() + ")"));
+    }
+
+    @Test
+    public void testTitleOfNewVersionHasOneVersionDateWhenFirstVersionIsDeleted() throws Exception {
+        registerProvider(ClarinVersionedHandleIdentifierProvider.class);
+        Item itemV1 = ItemBuilder.createItem(context, collection)
+                .withTitle("Corpus")
+                .build();
+        Item itemV2 = installNewVersion(itemV1);
+        itemService.delete(context, itemV1);
+
+        Item itemV3 = installNewVersion(context.reloadEntity(itemV2));
+
+        assertThat(itemV3.getName(), equalTo("Corpus (" + LocalDate.now() + ")"));
+    }
+
+    @Test
+    public void testTitleOfNewVersionKeepsDateOfTheAuthor() throws Exception {
+        registerProvider(ClarinVersionedHandleIdentifierProvider.class);
+        Item itemV1 = ItemBuilder.createItem(context, collection)
+                .withTitle("Corpus")
+                .build();
+        Item itemV2 = installNewVersion(itemV1);
+        moveToThePast(itemV2, LocalDate.of(2024, 5, 6), "Corpus (2020-01-01)");
+
+        Item itemV3 = installNewVersion(itemV2);
+
+        assertThat(itemV3.getName(), equalTo("Corpus (2020-01-01) (" + LocalDate.now() + ")"));
+    }
+
+    private void moveToThePast(Item item, LocalDate day, String title) throws Exception {
+        Version version = versioningService.getVersion(context, item);
+        version.setVersionDate(day.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant());
+        versioningService.update(context, version);
+        itemService.setMetadataSingleValue(context, item, "dc", "title", null, Item.ANY, title);
+        itemService.update(context, item);
     }
 
     private Item installNewVersion(Item item) throws Exception {
