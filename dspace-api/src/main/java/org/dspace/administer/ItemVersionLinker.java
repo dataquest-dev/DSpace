@@ -289,10 +289,9 @@ public class ItemVersionLinker extends DSpaceRunnable<ItemVersionLinkerConfigura
                             .stream().filter(metadataValue -> itemHandleRef.equals(metadataValue.getValue()))
                             .collect(Collectors.toList());
 
-            if (!metadataValuesToRemove.isEmpty()) {
-                itemService.removeMetadataValues(context, previousVersion.getItem(), metadataValuesToRemove);
-                itemService.update(context, previousVersion.getItem());
-            }
+            // without a link it is updated too, it is the latest version again and the search has to know it
+            itemService.removeMetadataValues(context, previousVersion.getItem(), metadataValuesToRemove);
+            itemService.update(context, previousVersion.getItem());
 
             if (isFirstVersion(context, versionHistory, previousVersion)) {
                 // if the previous version is the first version, we need to remove the version
