@@ -1000,6 +1000,9 @@ public class ClarinWorkspaceItemRestRepositoryIT extends AbstractControllerInteg
 
     // Every EU sponsor has its own dc.relation. A change of one sponsor must not touch the relation of another one.
 
+    /**
+     * Editing a non EU sponsor must not remove the relation of an EU sponsor.
+     */
     @Test
     public void replacingNonEuSponsorKeepsTheRelationOfAnotherSponsor() throws Exception {
         WorkspaceItem witem = createWorkspaceItemWithSponsors(euSponsor("111"), NON_EU_SPONSOR);
@@ -1009,6 +1012,9 @@ public class ClarinWorkspaceItemRestRepositoryIT extends AbstractControllerInteg
         assertRelations(witem, euRelation("111"));
     }
 
+    /**
+     * Changing an EU sponsor to a non EU one removes its relation, not the relation of the other EU sponsor.
+     */
     @Test
     public void replacingEuSponsorByNonEuRemovesOnlyItsOwnRelation() throws Exception {
         WorkspaceItem witem = createWorkspaceItemWithSponsors(euSponsor("111"), euSponsor("222"));
@@ -1018,6 +1024,9 @@ public class ClarinWorkspaceItemRestRepositoryIT extends AbstractControllerInteg
         assertRelations(witem, euRelation("222"));
     }
 
+    /**
+     * Changing a non EU sponsor to an EU one adds its relation and does not overwrite the existing one.
+     */
     @Test
     public void replacingNonEuSponsorByEuKeepsTheRelationOfAnotherSponsor() throws Exception {
         WorkspaceItem witem = createWorkspaceItemWithSponsors(NON_EU_SPONSOR, euSponsor("111"));
@@ -1027,6 +1036,10 @@ public class ClarinWorkspaceItemRestRepositoryIT extends AbstractControllerInteg
         assertRelations(witem, euRelation("111"), euRelation("222"));
     }
 
+    /**
+     * A non EU sponsor in front of the EU sponsors has no relation, so the sponsor and its relation have different
+     * positions. Changing the project must still change the right relation.
+     */
     @Test
     public void replacingEuSponsorBehindNonEuChangesOnlyItsOwnRelation() throws Exception {
         WorkspaceItem witem = createWorkspaceItemWithSponsors(NON_EU_SPONSOR, euSponsor("111"), euSponsor("222"));
@@ -1036,6 +1049,9 @@ public class ClarinWorkspaceItemRestRepositoryIT extends AbstractControllerInteg
         assertRelations(witem, euRelation("222"), euRelation("333"));
     }
 
+    /**
+     * One add operation with several sponsors adds the relation of every EU sponsor.
+     */
     @Test
     public void addingSeveralSponsorsAtOnceAddsAllTheirRelations() throws Exception {
         WorkspaceItem witem = createSimpleWorkspaceItem();
@@ -1046,6 +1062,9 @@ public class ClarinWorkspaceItemRestRepositoryIT extends AbstractControllerInteg
         assertRelations(witem, euRelation("111"), euRelation("222"));
     }
 
+    /**
+     * Changing the order of the sponsors does not lose any relation.
+     */
     @Test
     public void movingSponsorKeepsAllRelations() throws Exception {
         WorkspaceItem witem = createWorkspaceItemWithSponsors(euSponsor("111"), euSponsor("222"));
@@ -1056,6 +1075,9 @@ public class ClarinWorkspaceItemRestRepositoryIT extends AbstractControllerInteg
         assertRelations(witem, euRelation("111"), euRelation("222"));
     }
 
+    /**
+     * Removing one sponsor removes only its relation, removing all sponsors removes all their relations.
+     */
     @Test
     public void removingSponsorsRemovesOnlyTheirRelations() throws Exception {
         WorkspaceItem witem = createWorkspaceItemWithSponsors(euSponsor("111"), NON_EU_SPONSOR, euSponsor("222"));
@@ -1067,6 +1089,9 @@ public class ClarinWorkspaceItemRestRepositoryIT extends AbstractControllerInteg
         assertRelations(witem);
     }
 
+    /**
+     * Two sponsors of the same project have two equal relations, removing one sponsor removes only one of them.
+     */
     @Test
     public void removingOneOfTwoSponsorsOfTheSameProjectKeepsOneRelation() throws Exception {
         WorkspaceItem witem = createWorkspaceItemWithSponsors(euSponsor("111"), "2" + euSponsor("111"));
@@ -1076,6 +1101,9 @@ public class ClarinWorkspaceItemRestRepositoryIT extends AbstractControllerInteg
         assertRelations(witem, euRelation("111"));
     }
 
+    /**
+     * Two sponsors of the same project share one relation, it stays until the last of them is removed.
+     */
     @Test
     public void removingOneOfTwoSponsorsOfTheSameProjectKeepsTheOnlyRelation() throws Exception {
         WorkspaceItem witem = createWorkspaceItemWithSponsors(euSponsor("111"), "2" + euSponsor("111"));
@@ -1086,6 +1114,9 @@ public class ClarinWorkspaceItemRestRepositoryIT extends AbstractControllerInteg
         assertRelations(witem, euRelation("111"));
     }
 
+    /**
+     * A relation which is not a project of any sponsor stays when the sponsors change.
+     */
     @Test
     public void sponsorChangeKeepsRelationThatDoesNotComeFromSponsor() throws Exception {
         WorkspaceItem witem = createWorkspaceItemWithSponsors(euSponsor("111"));
@@ -1097,6 +1128,9 @@ public class ClarinWorkspaceItemRestRepositoryIT extends AbstractControllerInteg
         assertRelations(witem, otherRelation);
     }
 
+    /**
+     * A relation which was lost earlier is added again with the next change of the sponsors.
+     */
     @Test
     public void sponsorChangeAddsTheMissingRelationOfAnotherSponsor() throws Exception {
         WorkspaceItem witem = createWorkspaceItemWithSponsors(euSponsor("111"), NON_EU_SPONSOR);
@@ -1107,6 +1141,9 @@ public class ClarinWorkspaceItemRestRepositoryIT extends AbstractControllerInteg
         assertRelations(witem, euRelation("111"));
     }
 
+    /**
+     * Removing all fields of the section removes the relations together with the sponsors.
+     */
     @Test
     public void removingTheWholeSectionRemovesTheRelationsOfSponsors() throws Exception {
         WorkspaceItem witem = createWorkspaceItemWithSponsors(euSponsor("111"), euSponsor("222"));
@@ -1117,6 +1154,9 @@ public class ClarinWorkspaceItemRestRepositoryIT extends AbstractControllerInteg
         assertRelations(witem);
     }
 
+    /**
+     * Several operations in one request leave exactly the relations of the resulting sponsors.
+     */
     @Test
     public void severalSponsorChangesInOneRequestKeepTheRightRelations() throws Exception {
         WorkspaceItem witem = createWorkspaceItemWithSponsors(euSponsor("111"), NON_EU_SPONSOR, euSponsor("222"));
@@ -1128,6 +1168,10 @@ public class ClarinWorkspaceItemRestRepositoryIT extends AbstractControllerInteg
         assertRelations(witem, euRelation("222"), euRelation("333"));
     }
 
+    /**
+     * An identifier with an empty country and a space in front of it is stored in the clean form, and the relation is
+     * removed together with its sponsor.
+     */
     @Test
     public void relationOfIdentifierWithoutCountryIsRemovedWithItsSponsor() throws Exception {
         String sponsor = "EU;111;European Commission;Project 111; " + euRelation("111") + "/";
