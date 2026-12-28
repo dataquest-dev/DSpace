@@ -333,7 +333,7 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
                         clist = mycollections;
                     }
 
-                    if (skipUnknownLicense(c, sourceDir, dircontents[i])) {
+                    if (skipUnknownLicense(c, clist, sourceDir, dircontents[i], template)) {
                         continue;
                     }
 
@@ -695,7 +695,7 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
             String newItemName = mapEntry.getKey();
             String oldHandle = mapEntry.getValue();
 
-            if (skipUnknownLicense(c, sourceDir, newItemName)) {
+            if (skipUnknownLicense(c, mycollections, sourceDir, newItemName, template)) {
                 continue;
             }
 
@@ -1005,17 +1005,21 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
     }
 
     /**
-     * Skip an item when the repository does not have the license from its metadata files. It is checked before
+     * Skip an item when the repository does not have the license from its metadata. It is checked before
      * the item is created or its old version is deleted, so nothing has to be reverted. Without a license label
      * dc.rights is a free text and the item is not skipped.
      *
-     * @param c         the context
-     * @param sourceDir the directory with the item directories
-     * @param itemname  the name of the item directory
+     * @param c             the context
+     * @param mycollections the collections of the item
+     * @param sourceDir     the directory with the item directories
+     * @param itemname      the name of the item directory
+     * @param template      whether the item gets the metadata of the collection template
      * @return true if the item is skipped
      * @throws Exception if the metadata files cannot be read
      */
-    private boolean skipUnknownLicense(Context c, String sourceDir, String itemname) throws Exception {
+    private boolean skipUnknownLicense(Context c, List<Collection> mycollections, String sourceDir, String itemname,
+                                       boolean template) throws Exception {
+        Item templateItem = template ? mycollections.get(0).getTemplateItem() : null;
         String itemPathDir = getItemPathDir(sourceDir, itemname);
         List<Document> documents = new ArrayList<>();
         documents.add(loadXML(itemPathDir + "dublin_core.xml"));
@@ -1023,10 +1027,10 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
             documents.add(loadXML(file.getAbsolutePath()));
         }
 
-        List<String> names = getRights(documents, "not(@qualifier) or @qualifier='' or @qualifier='none'");
-        List<String> labels = getRights(documents, "@qualifier='label'");
+        List<String> names = getRights(templateItem, documents, null);
+        List<String> labels = getRights(templateItem, documents, "label");
         if (labels.isEmpty() || Objects.nonNull(clarinLicenseService.findByNameOrLink(c,
-                names.isEmpty() ? null : names.get(0), getRights(documents, "@qualifier='uri'")))) {
+                names.isEmpty() ? null : names.get(0), getRights(templateItem, documents, "uri")))) {
             return false;
         }
 
@@ -1037,10 +1041,16 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
         return true;
     }
 
-    private List<String> getRights(List<Document> documents, String qualifierCondition)
+    private List<String> getRights(Item templateItem, List<Document> documents, String qualifier)
         throws XPathExpressionException {
-        XPath xPath = XPathFactory.newInstance().newXPath();
         List<String> values = new ArrayList<>();
+        if (templateItem != null) {
+            itemService.getMetadata(templateItem, "dc", "rights", qualifier, Item.ANY)
+                .forEach(metadataValue -> values.add(metadataValue.getValue()));
+        }
+        XPath xPath = XPathFactory.newInstance().newXPath();
+        String qualifierCondition = qualifier == null ? "not(@qualifier) or @qualifier='' or @qualifier='none'"
+            : "@qualifier='" + qualifier + "'";
         for (Document document : documents) {
             NodeList nodes = (NodeList) xPath.evaluate("/dublin_core[not(@schema) or @schema='dc']" +
                 "/dcvalue[@element='rights'][" + qualifierCondition + "]", document, XPathConstants.NODESET);
