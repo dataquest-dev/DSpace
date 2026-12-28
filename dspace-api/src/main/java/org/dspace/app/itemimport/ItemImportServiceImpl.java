@@ -768,7 +768,9 @@ public class ItemImportServiceImpl implements ItemImportService, InitializingBea
             itemService.clearMetadata(c, newItem, "dc", "rights", "label", Item.ANY);
             itemService.addMetadata(c, newItem, "dc", "rights", "label", Item.ANY,
                     license.getNonExtendedClarinLicenseLabel().getLabel());
-            clarinItemService.updateItemFilesMetadata(c, newItem);
+            if (!newItem.getBundles(CONTENT_BUNDLE_NAME).isEmpty()) {
+                clarinItemService.updateItemFilesMetadata(c, newItem);
+            }
 
             itemService.update(c, newItem);
             c.uncacheEntity(newItem);
