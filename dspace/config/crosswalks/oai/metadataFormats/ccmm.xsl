@@ -419,8 +419,10 @@
 
             <!-- related_resource (optional, unbounded) -->
             <xsl:call-template name="RelatedResources">
+                <!-- the record can name a file also by the link with the name in the path -->
                 <xsl:with-param name="distributionIris" as="xs:string*"
-                    select="$distributions//(ccmm:download_url | ccmm:access_service | ccmm:endpoint_url)/ccmm:iri/string()"/>
+                    select="for $iri in $distributions//(ccmm:download_url | ccmm:access_service | ccmm:endpoint_url)/ccmm:iri/string()
+                            return ($iri, replace($iri, '\?filename=', '/'))"/>
             </xsl:call-template>
 
             <!-- distribution (optional, unbounded) -->
