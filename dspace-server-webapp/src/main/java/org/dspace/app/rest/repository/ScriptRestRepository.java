@@ -18,6 +18,8 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.commons.cli.CommandLine;
+import org.apache.commons.cli.DefaultParser;
 import org.apache.commons.cli.Option;
 import org.apache.commons.cli.ParseException;
 import org.apache.commons.lang3.StringUtils;
@@ -118,12 +120,12 @@ public class ScriptRestRepository extends DSpaceRestRepository<ScriptRest, Strin
         } catch (IllegalArgumentException e) {
             throw new DSpaceBadRequestException("Illegal argoument " + e.getMessage(), e);
         }
+        List<String> args = constructArgs(dSpaceCommandLineParameters);
         // before the process is created, so a refused request does not leave one
-        checkFileNames(scriptToExecute, dSpaceCommandLineParameters, files);
+        checkFileNames(scriptToExecute, args, files);
         RestDSpaceRunnableHandler restDSpaceRunnableHandler = new RestDSpaceRunnableHandler(
             context.getCurrentUser(), scriptToExecute.getName(), dSpaceCommandLineParameters,
             new HashSet<>(context.getSpecialGroups()));
-        List<String> args = constructArgs(dSpaceCommandLineParameters);
         runDSpaceScript(files, context, scriptToExecute, restDSpaceRunnableHandler, args);
         return converter.toRest(restDSpaceRunnableHandler.getProcess(context), utils.obtainProjection());
     }
@@ -195,12 +197,11 @@ public class ScriptRestRepository extends DSpaceRestRepository<ScriptRest, Strin
     /**
      * This method checks if the files referenced in the options are actually present for the request
      * If this isn't the case, we'll abort the script now instead of creating issues later on
-     * @param script        The script that we'll attempt to run
-     * @param parameters    The parameters of the script
-     * @param files         The list of files in the request
+     * @param script    The script that we'll attempt to run
+     * @param args      The arguments of the script
+     * @param files     The list of files in the request
      */
-    private void checkFileNames(ScriptConfiguration script, List<DSpaceCommandLineParameter> parameters,
-                                List<MultipartFile> files) {
+    private void checkFileNames(ScriptConfiguration script, List<String> args, List<MultipartFile> files) {
         if (files == null || files.isEmpty()) {
             return;
         }
@@ -219,10 +220,17 @@ public class ScriptRestRepository extends DSpaceRestRepository<ScriptRest, Strin
             }
         }
 
-        for (DSpaceCommandLineParameter parameter : parameters) {
-            Option option = script.getOptions().getOption(parameter.getName());
-            if (option != null && option.getType() == InputStream.class
-                && StringUtils.isNotBlank(parameter.getValue()) && !fileNames.contains(parameter.getValue())) {
+        CommandLine commandLine;
+        try {
+            commandLine = new DefaultParser().parse(script.getOptions(), args.toArray(new String[0]));
+        } catch (ParseException e) {
+            // the process will report the wrong arguments
+            return;
+        }
+        for (Option option : commandLine.getOptions()) {
+            String fileName = commandLine.getOptionValue(option);
+            if (option.getType() == InputStream.class && StringUtils.isNotBlank(fileName)
+                && !fileNames.contains(fileName)) {
                 throw new UnprocessableEntityException("Files given in properties aren't all present in the request");
             }
         }
