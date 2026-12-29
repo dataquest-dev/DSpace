@@ -11,10 +11,10 @@ import static org.dspace.app.rest.utils.ContextUtil.obtainContext;
 
 import java.io.IOException;
 import java.sql.SQLException;
-import java.text.DateFormat;
-import java.text.ParseException;
-import java.text.SimpleDateFormat;
-import java.util.Date;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -94,17 +94,17 @@ public class ClarinEPersonImportController {
         String passwordHashStr = request.getParameter("passwordHashStr");
         String algorithm = request.getParameter("digestAlgorithm");
         String salt = request.getParameter("salt");
-        Date lastActive;
+        Instant lastActive;
         try {
-            lastActive = getDateFromString(lastActiveString);
-        } catch (ParseException e) {
+            lastActive = getInstantFromString(lastActiveString);
+        } catch (DateTimeParseException e) {
             throw new RuntimeException("Cannot import eperson, because the last_active is entered incorrectly!");
         }
         //salt and digest_algorithm are changing with password
         EPersonRest epersonRest = ePersonRestRepository.createAndReturn(context);
         EPerson eperson = ePersonService.find(context, UUID.fromString(epersonRest.getUuid()));
         eperson.setSelfRegistered(selfRegistered);
-        eperson.setLastActive(lastActive.toInstant());
+        eperson.setLastActive(lastActive);
         //the password is already hashed in the request
         PasswordHash passwordHash = new PasswordHash(algorithm, salt, passwordHashStr);
         ePersonService.setPasswordHash(eperson, passwordHash);
@@ -269,26 +269,12 @@ public class ClarinEPersonImportController {
     }
 
     /**
-     * Convert String value to Date.
-     * Expects two possible date formats, but more can be added.
-     * @param value
-     * @return converted input value to Date
-     * @throws ParseException if parse error
+     * Convert a date without a time zone, it is in the time zone of the server.
+     * @param value for example 2012-09-19T10:30:03.741633, the fraction of the second is optional
+     * @return converted input value, null when the value is blank
      */
-    private Date getDateFromString(String value) throws ParseException {
-        Date output = null;
-        if (StringUtils.isBlank(value)) {
-            return null;
-        }
-
-        DateFormat df;
-        df = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS");
-        try {
-            output = df.parse(value);
-        } catch (ParseException e) {
-            df = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss");
-            output = df.parse(value);
-        }
-        return output;
+    private Instant getInstantFromString(String value) {
+        return StringUtils.isBlank(value) ? null
+                : LocalDateTime.parse(value).atZone(ZoneId.systemDefault()).toInstant();
     }
 }

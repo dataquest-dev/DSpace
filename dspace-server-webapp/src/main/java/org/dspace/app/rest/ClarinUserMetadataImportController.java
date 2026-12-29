@@ -11,9 +11,9 @@ import static org.dspace.app.rest.utils.ContextUtil.obtainContext;
 
 import java.io.IOException;
 import java.sql.SQLException;
-import java.text.SimpleDateFormat;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
 import java.util.Arrays;
-import java.util.Date;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -85,7 +85,7 @@ public class ClarinUserMetadataImportController {
     @PreAuthorize("hasAuthority('ADMIN')")
     @RequestMapping(method =  RequestMethod.POST, value = "/usermetadata")
     public ClarinUserMetadataRest importUserMetadata(HttpServletRequest request) throws SQLException, IOException,
-            java.text.ParseException, AuthorizeException {
+            AuthorizeException {
         //controlling of the input parameters
         Context context = obtainContext(request);
         if (Objects.isNull(context)) {
@@ -113,7 +113,8 @@ public class ClarinUserMetadataImportController {
             log.error("Required parameter created_on is null!");
             throw new RuntimeException("Created_on is null!");
         }
-        Date createdOn = getDateFromString(createdOnString);
+        // A date without a time zone, it is in the time zone of the server
+        Timestamp createdOn = Timestamp.valueOf(LocalDateTime.parse(createdOnString));
 
         //we don't control token, because it can be null
         String token = request.getParameter("token");
@@ -198,34 +199,5 @@ public class ClarinUserMetadataImportController {
                     + userRegistration.getID()
                     + " and bitstream: " + bitstreamUUID + ". Excemption: " + e.getMessage());
         }
-    }
-
-    /**
-     * Convert String value to Date.
-     * Expects two possible date formats, but more can be added.
-     * @param value
-     * @return converted input value to Date
-     * @throws java.text.ParseException if parse error
-     */
-    private Date getDateFromString(String value) throws java.text.ParseException {
-        Date output = null;
-        if (StringUtils.isBlank(value)) {
-            return null;
-        }
-
-        SimpleDateFormat sdf;
-        sdf = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSSSS");
-        try {
-            output = sdf.parse(value);
-        } catch (java.text.ParseException e) {
-            try {
-                sdf = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSSS");
-                output = sdf.parse(value);
-            } catch (java.text.ParseException e1) {
-                sdf = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSS");
-                output = sdf.parse(value);
-            }
-        }
-        return output;
     }
 }
