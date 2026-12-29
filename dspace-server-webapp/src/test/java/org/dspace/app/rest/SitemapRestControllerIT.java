@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import org.apache.commons.lang3.StringUtils;
 import org.dspace.app.rest.test.AbstractControllerIntegrationTest;
 import org.dspace.authorize.service.ResourcePolicyService;
 import org.dspace.builder.CollectionBuilder;
@@ -227,6 +228,21 @@ public class SitemapRestControllerIT extends AbstractControllerIntegrationTest {
         String response = result.getResponse().getContentAsString();
         // contains a link to /sitemaps/sitemap0.html
         assertTrue(response.contains("/sitemap0.xml"));
+    }
+
+    @Test
+    public void testSitemap_isADownloadAndHasTheDatesOfItems() throws Exception {
+        MvcResult result = getClient().perform(get("/" + SITEMAPS_ENDPOINT + "/sitemap0.xml")
+                                          .header("Accept", "text/html,application/xml;q=0.9,*/*;q=0.8"))
+                                      .andExpect(status().isOk())
+                                      .andReturn();
+
+        String disposition = result.getResponse().getHeader("Content-Disposition");
+        assertTrue(disposition, StringUtils.startsWith(disposition, "attachment"));
+        String itemUrl = configurationService.getProperty("dspace.ui.url") + "/items/" + item1.getID();
+        String content = result.getResponse().getContentAsString();
+        String afterItemUrl = StringUtils.substringAfter(content, itemUrl);
+        assertTrue(content, StringUtils.substringBefore(afterItemUrl, "</url>").contains("<lastmod>"));
     }
 
     @Test

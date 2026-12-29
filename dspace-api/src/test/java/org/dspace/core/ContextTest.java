@@ -14,6 +14,7 @@ import static org.hamcrest.CoreMatchers.nullValue;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.Mockito.spy;
@@ -520,21 +521,9 @@ public class ContextTest extends AbstractUnitTest {
         cleanupContext(instance);
     }
 
-    /**
-     * Test of finalize method, of class Context.
-     */
     @Test
-    public void testFinalize() throws Throwable {
-        // We need a new Context object
-        Context instance = new Context();
-
-        instance.finalize();
-
-        // Finalize is like abort()...should invalidate our context
-        assertThat("testSetSpecialGroup 0", instance.isValid(), equalTo(false));
-
-        // Cleanup our context
-        cleanupContext(instance);
+    public void contextHasNoFinalizer() {
+        assertThrows(NoSuchMethodException.class, () -> Context.class.getDeclaredMethod("finalize"));
     }
 
     /**
