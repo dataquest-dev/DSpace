@@ -123,6 +123,9 @@ public class EpicHandleRestController extends DSpaceRestRepository<EpicHandleRes
                                                     HttpServletRequest request)
             throws IOException, URISyntaxException {
         checkPidServiceConfigured();
+        if (request.getParameter("url") == null) {
+            throw new DSpaceBadRequestException("Epic handle URL is required");
+        }
         try {
             if (epicHandleService.handleExists(prefix, suffix)) {
                 throw new UnprocessableEntityException("The handle " + prefix + "/" + suffix + " already exists");
