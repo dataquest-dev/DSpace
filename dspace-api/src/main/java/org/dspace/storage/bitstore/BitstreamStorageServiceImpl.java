@@ -244,6 +244,7 @@ public class BitstreamStorageServiceImpl implements BitstreamStorageService, Ini
                     break;
                 }
 
+                int recentBitstreamCount = 0;
                 for (Bitstream bitstream : storage) {
                     UUID bid = bitstream.getID();
                     List<String> wantedMetadata = List.of("size_bytes", "modified");
@@ -274,6 +275,7 @@ public class BitstreamStorageServiceImpl implements BitstreamStorageService, Ini
                     // being stored -- get it next time.
                     if (isRecent(Long.valueOf(receivedMetadata.get("modified").toString()))) {
                         log.debug("file is recent");
+                        recentBitstreamCount++;
                         context.uncacheEntity(bitstream);
                         continue;
                     }
@@ -327,9 +329,8 @@ public class BitstreamStorageServiceImpl implements BitstreamStorageService, Ini
 
                 cleanedBitstreamCount = cleanedBitstreamCount + storage.size();
 
-                if (!deleteDbRecords) {
-                    offset = offset + limit;
-                }
+                // The next page starts behind the records that stay in the database
+                offset = offset + (deleteDbRecords ? recentBitstreamCount : limit);
 
             }
 

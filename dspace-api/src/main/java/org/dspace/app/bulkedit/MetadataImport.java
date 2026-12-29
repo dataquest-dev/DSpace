@@ -56,6 +56,7 @@ import org.dspace.content.service.WorkspaceItemService;
 import org.dspace.core.Constants;
 import org.dspace.core.Context;
 import org.dspace.core.LogHelper;
+import org.dspace.core.Utils;
 import org.dspace.eperson.EPerson;
 import org.dspace.eperson.factory.EPersonServiceFactory;
 import org.dspace.handle.factory.HandleServiceFactory;
@@ -740,11 +741,7 @@ public class MetadataImport extends DSpaceRunnable<MetadataImportScriptConfigura
             dcv.setElement(element);
             dcv.setQualifier(qualifier);
             dcv.setLanguage(language);
-            if (value == null || !value.contains(csv.getAuthoritySeparator())) {
-                simplyCopyValue(value, dcv);
-            } else {
-                resolveValueAndAuthority(value, dcv);
-            }
+            copyValueAndAuthority(value, dcv);
 
             // fromAuthority==null: with the current implementation metadata values from external authority sources
             // can only be used to add metadata, not to change or remove them
@@ -1157,10 +1154,8 @@ public class MetadataImport extends DSpaceRunnable<MetadataImportScriptConfigura
 
             dcv.setValue(authorityValue.getValue());
             dcv.setConfidence(Choices.CF_ACCEPTED);
-        } else if (value == null || !value.contains(csv.getAuthoritySeparator())) {
-            simplyCopyValue(value, dcv);
         } else {
-            resolveValueAndAuthority(value, dcv);
+            copyValueAndAuthority(value, dcv);
         }
         return dcv;
     }
@@ -1169,6 +1164,18 @@ public class MetadataImport extends DSpaceRunnable<MetadataImportScriptConfigura
         dcv.setValue(value);
         dcv.setAuthority(null);
         dcv.setConfidence(Choices.CF_UNSET);
+    }
+
+    /**
+     * Read the authority only when the field can have one, the value of another field stays as it is.
+     */
+    private void copyValueAndAuthority(String value, BulkEditMetadataValue dcv) {
+        String md = Utils.standardize(dcv.getSchema(), dcv.getElement(), dcv.getQualifier(), ".");
+        if (value == null || !isAuthorityControlledField(md)) {
+            simplyCopyValue(value, dcv);
+        } else {
+            resolveValueAndAuthority(value, dcv);
+        }
     }
 
     private void resolveValueAndAuthority(String value, BulkEditMetadataValue dcv) {
@@ -1190,9 +1197,10 @@ public class MetadataImport extends DSpaceRunnable<MetadataImportScriptConfigura
                 return;
             }
 
-            // The authority of virtual metadata has two parts, for example virtual::12
+            // The authority of virtual metadata has two parts, the second one is a number, for example virtual::12
             int valueParts = parts.length - 2;
-            if (valueParts > 1 && Constants.VIRTUAL_AUTHORITY_PREFIX.equals(parts[valueParts - 1] + "::")) {
+            if (valueParts > 1 && Constants.VIRTUAL_AUTHORITY_PREFIX.equals(parts[valueParts - 1] + "::")
+                && StringUtils.isNumeric(parts[valueParts])) {
                 valueParts--;
             }
 
