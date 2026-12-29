@@ -12,7 +12,7 @@ import static java.util.Objects.nonNull;
 import static org.apache.commons.lang3.StringUtils.EMPTY;
 import static org.apache.solr.common.params.CursorMarkParams.CURSOR_MARK_PARAM;
 import static org.apache.solr.common.params.CursorMarkParams.CURSOR_MARK_START;
-import static org.dspace.xoai.util.ItemUtils.getAnonymousReadPolicies;
+import static org.dspace.xoai.util.ItemUtils.getAnonymousReadPoliciesWithDates;
 import static org.dspace.xoai.util.ItemUtils.retrieveMetadata;
 
 import java.io.ByteArrayOutputStream;
@@ -188,11 +188,13 @@ public class XOAI {
             }
             solrServerResolver.getServer().commit();
             if (skipped > 0) {
-                System.err.println("Skipped because of an error: " + skipped + " items, see the log");
+                // The date of the last import stays, so the next import takes these items again
+                System.err.println("Skipped because of an error: " + skipped + " items, see the log. "
+                        + "After the repair run 'dspace oai import -c'");
+            } else {
+                // Set last compilation date
+                xoaiLastCompilationCacheService.put(start);
             }
-
-            // Set last compilation date
-            xoaiLastCompilationCacheService.put(start);
             return result;
         } catch (DSpaceSolrException | SolrServerException | IOException ex) {
             throw new DSpaceSolrIndexerException(ex.getMessage(), ex);
@@ -436,7 +438,7 @@ public class XOAI {
      * all anonymous READ policies and the standard last modification date)
      *
      * @param item Item
-     * @param policies all anonymous READ policies
+     * @param policies all anonymous READ policies with dates
      * @return date
      */
     private Instant getMostRecentModificationDate(Item item, List<ResourcePolicy> policies) {
@@ -500,7 +502,7 @@ public class XOAI {
 
         Map<UUID, List<ResourcePolicy>> policiesByBitstream = new HashMap<>();
         Metadata metadata = retrieveMetadata(context, item, policiesByBitstream);
-        List<ResourcePolicy> policies = getAnonymousReadPolicies(context, item, policiesByBitstream);
+        List<ResourcePolicy> policies = getAnonymousReadPoliciesWithDates(context, item, policiesByBitstream);
         doc.addField("item.willChangeStatus", willChangeStatus(policies));
 
         /*

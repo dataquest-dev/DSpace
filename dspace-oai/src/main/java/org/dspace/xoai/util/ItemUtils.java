@@ -200,6 +200,9 @@ public class ItemUtils {
             Element bitstreams = create("bitstreams");
             bundle.getElement().add(bitstreams);
             List<Bitstream> bits = getFiles(b);
+            if (bits.size() < b.getBitstreams().size()) {
+                log.warn("A number is missing in the order of the files, check item uuid: {}", item.getID());
+            }
             for (Bitstream bit : bits) {
                 boolean primary = false;
                 // Check if current bitstream is in original bundle + 1 of the 2 following
@@ -304,7 +307,7 @@ public class ItemUtils {
      * later and none is closed for good, otherwise {@link #ACCESS_RESTRICTED}
      */
     public static String getAnonymousAccess(Context context, Item item) throws SQLException {
-        return getAnonymousAccess(context, item, Map.of(), Map.of());
+        return getAnonymousAccess(context, item, new HashMap<>(), Map.of());
     }
 
     private static String getAnonymousAccess(Context context, Item item,
@@ -323,6 +326,7 @@ public class ItemUtils {
                 List<ResourcePolicy> policies = policiesByBitstream.get(bitstream.getID());
                 if (policies == null) {
                     policies = authorizeService.getPoliciesActionFilter(context, bitstream, Constants.READ);
+                    policiesByBitstream.put(bitstream.getID(), policies);
                 }
                 for (ResourcePolicy policy : policies) {
                     if (!includesAnonymous(context, policy.getGroup(), anonymous)) {
@@ -484,11 +488,11 @@ public class ItemUtils {
      *
      * @param context             DSpace context
      * @param item                the item
-     * @param policiesByBitstream the READ policies of the files in the record, see {@link #retrieveMetadata}
-     * @return the READ policies of the item and of these files for groups anonymous users belong to
+     * @param policiesByBitstream the READ policies of the files that the record used, see {@link #retrieveMetadata}
+     * @return the READ policies with a date of the item and of these files, for groups anonymous users belong to
      * @throws SQLException if database error
      */
-    public static List<ResourcePolicy> getAnonymousReadPolicies(Context context, Item item,
+    public static List<ResourcePolicy> getAnonymousReadPoliciesWithDates(Context context, Item item,
             Map<UUID, List<ResourcePolicy>> policiesByBitstream) throws SQLException {
         List<ResourcePolicy> all = new ArrayList<>(
                 authorizeService.getPoliciesActionFilter(context, item, Constants.READ));
@@ -496,7 +500,8 @@ public class ItemUtils {
         Group anonymous = groupService.findByName(context, Group.ANONYMOUS);
         List<ResourcePolicy> policies = new ArrayList<>();
         for (ResourcePolicy policy : all) {
-            if (includesAnonymous(context, policy.getGroup(), anonymous)) {
+            if ((policy.getStartDate() != null || policy.getEndDate() != null)
+                    && includesAnonymous(context, policy.getGroup(), anonymous)) {
                 policies.add(policy);
             }
         }
@@ -599,7 +604,7 @@ public class ItemUtils {
      * Utility method to retrieve a structured XML in XOAI format
      * @param context
      * @param item
-     * @param policiesByBitstream an empty map, it gets the READ policies of the files that are in the record
+     * @param policiesByBitstream an empty map, it gets the READ policies of the files that the record used
      * @return Structured XML Metadata in XOAI format
      */
     public static Metadata retrieveMetadata(Context context, Item item,
