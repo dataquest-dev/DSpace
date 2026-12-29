@@ -163,7 +163,6 @@ public class XOAI {
         try {
 
             if (clean) {
-                clearIndex();
                 System.out.println("Using full import.");
                 result = this.indexAll();
             } else {
@@ -331,6 +330,9 @@ public class XOAI {
         try {
             // When this import does not end without an error, the next one has to take all items too
             xoaiLastCompilationCacheService.put(Instant.EPOCH);
+            if (clean) {
+                clearIndex();
+            }
             // Index both in_archive items AND withdrawn items. Withdrawn items
             // will be flagged withdrawn
             // (in order to notify external OAI harvesters of their new status)
