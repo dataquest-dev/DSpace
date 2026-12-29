@@ -694,7 +694,8 @@ public class OAIHarvester {
             // NOTE: did not find, so we create (presumably, there will never be a case where an item already
             // exists in a harvest collection but does not have an OAI_id)
 
-            wi = workspaceItemService.create(ourContext, targetCollection, false);
+            // No identifiers are registered now, the record can have its own handle. The item gets one when installed.
+            wi = workspaceItemService.create(ourContext, targetCollection, false, true);
             item = wi.getItem();
 
             hi = harvestedItemService.create(ourContext, item, itemOaiID);

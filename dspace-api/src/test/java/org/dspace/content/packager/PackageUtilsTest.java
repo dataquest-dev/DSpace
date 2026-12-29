@@ -8,18 +8,22 @@
 package org.dspace.content.packager;
 
 import static org.hamcrest.CoreMatchers.containsString;
+import static org.hamcrest.CoreMatchers.startsWith;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.fail;
 
 import java.sql.SQLException;
+import java.util.List;
+import java.util.UUID;
 
 import org.apache.logging.log4j.Logger;
 import org.dspace.AbstractUnitTest;
 import org.dspace.authorize.AuthorizeException;
 import org.dspace.content.Collection;
 import org.dspace.content.Community;
+import org.dspace.content.Item;
 import org.dspace.content.MetadataSchemaEnum;
 import org.dspace.content.factory.ContentServiceFactory;
 import org.dspace.content.service.CollectionService;
@@ -27,12 +31,17 @@ import org.dspace.content.service.CommunityService;
 import org.dspace.content.service.InstallItemService;
 import org.dspace.content.service.ItemService;
 import org.dspace.content.service.WorkspaceItemService;
+import org.dspace.core.Constants;
 import org.dspace.core.Context;
 import org.dspace.eperson.Group;
 import org.dspace.eperson.factory.EPersonServiceFactory;
 import org.dspace.eperson.service.GroupService;
+import org.dspace.handle.Handle;
+import org.dspace.handle.PIDConfiguration;
 import org.dspace.handle.factory.HandleServiceFactory;
 import org.dspace.handle.service.HandleService;
+import org.dspace.services.ConfigurationService;
+import org.dspace.services.factory.DSpaceServicesFactory;
 import org.junit.After;
 import org.junit.AfterClass;
 import org.junit.Before;
@@ -59,6 +68,8 @@ public class PackageUtilsTest extends AbstractUnitTest {
      **/
     private static String topCommunityHandle = null;
     private static String testCollectionHandle = null;
+
+    private static final String PID_CONFIG_KEY = "lr.pid.community.configurations";
 
     /**
      * This method will be run during class initialization. It will initialize
@@ -215,6 +226,83 @@ public class PackageUtilsTest extends AbstractUnitTest {
                      group.getName(), importName);
 
         testCollection.setWorkflowGroup(context, 1, originalFirstStepWorkflowGroup);
+    }
+
+    @Test
+    public void restoredItemHasOnlyItsHandle() throws Exception {
+        PackageParameters params = new PackageParameters();
+        params.setRestoreModeEnabled(true);
+        assertEquals(List.of("123456789/aip-1"), handlesOfItemFromPackage("123456789/aip-1", params));
+    }
+
+    @Test
+    public void replacedItemHasOnlyItsHandle() throws Exception {
+        PackageParameters params = new PackageParameters();
+        params.setReplaceModeEnabled(true);
+        assertEquals(List.of("123456789/aip-2"), handlesOfItemFromPackage("123456789/aip-2", params));
+    }
+
+    @Test
+    public void itemFromPackageWithoutHandleGetsOneHandle() throws Exception {
+        assertEquals(1, handlesOfItemFromPackage(null, new PackageParameters()).size());
+    }
+
+    @Test
+    public void itemForReviewGetsNewHandleAtOnce() throws Exception {
+        PackageParameters params = new PackageParameters();
+        params.setWorkflowEnabled(true);
+        assertEquals(1, createItemFromPackage("123456789/aip-3", params).getHandles().size());
+    }
+
+    @Test
+    public void newHandleHasTheSubprefixOfItsOwnCommunity() throws Exception {
+        ConfigurationService configurationService = DSpaceServicesFactory.getInstance().getConfigurationService();
+        String[] originalPids = configurationService.getArrayProperty(PID_CONFIG_KEY);
+        context.turnOffAuthorisationSystem();
+        Collection first = collectionService.create(context, communityService.create(null, context));
+        Collection second = collectionService.create(context, communityService.create(null, context));
+        configurationService.setProperty(PID_CONFIG_KEY,
+            (pidConfiguration(first, 7) + "," + pidConfiguration(second, 8)).split(","));
+        PIDConfiguration.getInstance().reloadPidCommunityConfigurations();
+        try {
+            // two packages in one restore, only the first one brings its handle
+            PackageParameters params = new PackageParameters();
+            params.setRestoreModeEnabled(true);
+            createItemFromPackage(first, "123456789/7-1", params);
+            Item item = createItemFromPackage(second, null, params);
+            assertThat(item.getHandle(), startsWith("123456789/8-"));
+        } finally {
+            configurationService.setProperty(PID_CONFIG_KEY, originalPids);
+            PIDConfiguration.getInstance().reloadPidCommunityConfigurations();
+        }
+    }
+
+    private String pidConfiguration(Collection collection, int subprefix) throws SQLException {
+        return "community=" + collection.getCommunities().get(0).getID() + ",prefix=123456789,type=local,"
+            + "canonical_prefix=http://hdl.handle.net/,subprefix=" + subprefix;
+    }
+
+    private List<String> handlesOfItemFromPackage(String handle, PackageParameters params) throws Exception {
+        Item item = createItemFromPackage(handle, params);
+        PackageUtils.finishCreateItem(context, workspaceItemService.findByItem(context, item), handle, params);
+        return context.reloadEntity(item).getHandles().stream().map(Handle::getHandle).toList();
+    }
+
+    private Item createItemFromPackage(String handle, PackageParameters params) throws Exception {
+        return createItemFromPackage((Collection) handleService.resolveToObject(context, testCollectionHandle),
+                                     handle, params);
+    }
+
+    private Item createItemFromPackage(Collection collection, String handle, PackageParameters params)
+        throws Exception {
+        ConfigurationService configurationService = DSpaceServicesFactory.getInstance().getConfigurationService();
+        configurationService.setProperty("identifiers.submission.register", true);
+        try {
+            return (Item) PackageUtils.createDSpaceObject(context, collection, Constants.ITEM, handle,
+                                                          UUID.randomUUID(), params);
+        } finally {
+            configurationService.setProperty("identifiers.submission.register", false);
+        }
     }
 
     @After

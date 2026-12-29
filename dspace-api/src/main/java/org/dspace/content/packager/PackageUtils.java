@@ -498,12 +498,16 @@ public class PackageUtils {
                     return item;
                 }
 
+                // With a handle from the package no new one is registered, the item gets it when it is finished.
+                // A workflow ignores the handle of the package.
+                boolean hasHandle = handle != null && (params.restoreModeEnabled() || !params.workflowEnabled());
                 WorkspaceItem wsi = null;
                 if (!params.replaceModeEnabled()) {
-                    wsi = workspaceItemService.create(context, (Collection)parent, params.useCollectionTemplate());
+                    wsi = workspaceItemService.create(context, (Collection)parent, params.useCollectionTemplate(),
+                            hasHandle);
                 } else {
                     wsi = workspaceItemService.create(context, (Collection)parent,
-                            uuid, params.useCollectionTemplate(), false);
+                            uuid, params.useCollectionTemplate(), hasHandle);
                 }
 
                 // Please note that we are returning an Item which is *NOT* yet in the Archive,
