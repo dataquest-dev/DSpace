@@ -67,6 +67,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.apache.solr.client.solrj.util.ClientUtils;
 import org.dspace.app.rest.converter.ConverterService;
 import org.dspace.app.rest.exception.PaginationException;
 import org.dspace.app.rest.exception.RepositoryNotFoundException;
@@ -1288,7 +1289,7 @@ public class Utils {
 
         AtomicInteger index = new AtomicInteger();
         stringList.forEach(characters -> {
-            String queryString = template.replaceAll(" ", characters);
+            String queryString = template.replace(" ", ClientUtils.escapeQueryChars(characters));
             stringList.set(index.getAndIncrement(), queryString);
         });
         return stringList;
