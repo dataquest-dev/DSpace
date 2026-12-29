@@ -193,7 +193,7 @@ public class ProvenanceServiceImpl implements ProvenanceService {
                 String msg = messageProvider.getMessage(context, ProvenanceMessageTemplates.ITEM_METADATA.getTemplate(),
                         messageProvider.getMetadata(
                                 messageProvider.getMetadataField(metadataField), metadataValue), "added");
-                addProvenanceMetadata(context, (Item) dso, msg);
+                addProvenanceWithoutUpdate(context, (Item) dso, msg);
             }
 
             if (dso.getType() == Constants.BITSTREAM) {
@@ -225,7 +225,7 @@ public class ProvenanceServiceImpl implements ProvenanceService {
             if (dso.getType() == Constants.ITEM) {
                 String msg = messageProvider.getMessage(context, ProvenanceMessageTemplates.ITEM_METADATA.getTemplate(),
                         metadata, "deleted");
-                addProvenanceMetadata(context, (Item) dso, msg);
+                addProvenanceWithoutUpdate(context, (Item) dso, msg);
             } else if (dso.getType() == Constants.BITSTREAM) {
                 Bitstream bitstream = (Bitstream) dso;
                 Item item = findItemByBitstream(context, bitstream);
@@ -251,8 +251,8 @@ public class ProvenanceServiceImpl implements ProvenanceService {
             String msg = messageProvider.getMessage(context, ProvenanceMessageTemplates.ITEM_METADATA.getTemplate(),
                     messageProvider.getMetadataReplacement(
                             messageProvider.getMetadataField(metadataField), oldMtdVal, newMtdVal), "updated");
-            addProvenanceMetadata(context, (Item) dso, msg);
-        } catch (SQLException | AuthorizeException e) {
+            addProvenanceWithoutUpdate(context, (Item) dso, msg);
+        } catch (SQLException e) {
             log.error("Unable to add new provenance metadata when replacing metadata in a dso.", e);
         }
 
@@ -303,9 +303,17 @@ public class ProvenanceServiceImpl implements ProvenanceService {
 
     private void addProvenanceMetadata(Context context, Item item, String msg)
             throws SQLException, AuthorizeException {
+        addProvenanceWithoutUpdate(context, item, msg);
+        itemService.update(context, item);
+    }
+
+    /**
+     * For the operations of one PATCH, the item is updated after the last one. An update between them would derive
+     * a removed dc.date.issued again from local.approximateDate.issued.
+     */
+    private void addProvenanceWithoutUpdate(Context context, Item item, String msg) throws SQLException {
         itemService.addMetadata(context, item, MetadataSchemaEnum.DC.getName(),
                 "description", "provenance", "en", msg);
-        itemService.update(context, item);
     }
 
     private String extractAccessConditions(List<AccessCondition> accessConditions) {

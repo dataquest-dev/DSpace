@@ -111,7 +111,8 @@ public interface ProvenanceService {
     void deleteBitstream(Context context, Bitstream bitstream, Item item);
 
     /**
-     * Add a provenance message to the item when metadata is added
+     * Add a provenance message to the item when metadata is added.
+     * When the metadata is added to an item, the caller has to update the item.
      *
      * @param context DSpace context object
      * @param dso DSpace object to which the metadata is added
@@ -121,7 +122,8 @@ public interface ProvenanceService {
     void addMetadata(Context context, DSpaceObject dso, MetadataField metadataField, String metadataValue);
 
     /**
-     * Add one provenance message to the item when metadata of the item or of its bitstream is removed
+     * Add one provenance message to the item when metadata of the item or of its bitstream is removed.
+     * When the metadata of an item is removed, the caller has to update the item.
      *
      * @param context DSpace context object
      * @param dso DSpace object from which the metadata is removed
@@ -130,7 +132,8 @@ public interface ProvenanceService {
     void removeMetadata(Context context, DSpaceObject dso, List<MetadataValue> removed);
 
     /**
-     * Add a provenance message to the item when metadata is replaced, showing both old and new values
+     * Add a provenance message to the item when metadata is replaced, showing both old and new values.
+     * The caller has to update the item.
      *
      * @param context DSpace context object
      * @param dso DSpace object to which the metadata is replaced
