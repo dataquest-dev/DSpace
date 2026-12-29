@@ -32,6 +32,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.List;
@@ -397,6 +399,41 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
     }
 
     @Test
+    public void importFindsTheEndOfAnEmbargoOfAnItem() throws Exception {
+        LocalDate yesterday = LocalDate.now().minusDays(1);
+        createNewerItem();
+        setEmbargoEnd(item, LocalDate.now().plusDays(1));
+        runImport(true);
+        assertThat(listRecords(), not(containsString(TITLE)));
+        runImport(false);
+        assertThat(listRecords(), not(containsString(TITLE)));
+
+        setEmbargoEnd(item, yesterday);
+        runImport(false);
+        assertThat(listRecordsFrom(yesterday), containsString(TITLE));
+    }
+
+    @Test
+    public void importFindsTheEndOfAnEmbargoOfAFile() throws Exception {
+        LocalDate yesterday = LocalDate.now().minusDays(1);
+        String open = anonymousAccess(getRecord("ccmm-xml"));
+        createNewerItem();
+        setEmbargoEnd(bitstream, LocalDate.now().plusDays(1));
+        runImport(true);
+        assertThat(anonymousAccess(getRecord("ccmm-xml")), not(open));
+        runImport(false);
+        assertThat(anonymousAccess(getRecord("ccmm-xml")), not(open));
+        assertThat(listRecordsFrom(yesterday), not(containsString(TITLE)));
+
+        setEmbargoEnd(bitstream, yesterday);
+        runImport(false);
+        assertEquals(open, anonymousAccess(getRecord("ccmm-xml")));
+        assertThat(listRecordsFrom(yesterday), containsString(TITLE));
+        assertEquals("the item is not imported again every day", 0, mockOAISolr.getSolrServer()
+                .query(new SolrQuery("item.willChangeStatus:true")).getResults().getNumFound());
+    }
+
+    @Test
     public void newFileNameIsInOai() throws Exception {
         assertThat(getRecord("cmdi"), containsString("old-name.txt"));
 
@@ -524,6 +561,35 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
     }
 
     /**
+     * Every import takes the newest item again, so the tested item must not be the newest one.
+     */
+    private void createNewerItem() throws Exception {
+        context.turnOffAuthorisationSystem();
+        ItemBuilder.createItem(context, context.reloadEntity(collection)).withTitle("Newer item").build();
+        context.restoreAuthSystemState();
+        context.commit();
+    }
+
+    private void runImport(boolean clean) throws Exception {
+        XOAI indexer = new XOAI(new Context(), clean, false);
+        beanFactory.autowireBean(indexer);
+        indexer.index();
+        beanFactory.getBean(XOAICacheService.class).deleteAll();
+    }
+
+    /**
+     * Only the date changes, as if the time went on. ResourcePolicyService would also change the item.
+     */
+    private void setEmbargoEnd(DSpaceObject dso, LocalDate date) throws Exception {
+        for (ResourcePolicy policy : authorizeService.getPoliciesActionFilter(
+                context, context.reloadEntity(dso), Constants.READ)) {
+            policy.setStartDate(date);
+        }
+        context.reloadEntity(item).setLastModified(Instant.now().minus(Duration.ofDays(20)));
+        context.commit();
+    }
+
+    /**
      * Replace the access conditions of the item the way the "Access Control" tab does it.
      */
     private void changeAccess(String condition) throws Exception {
@@ -550,6 +616,13 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
 
     private String listRecords() throws Exception {
         return getClient().perform(get("/oai/request").param("verb", "ListRecords").param("metadataPrefix", "oai_dc"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+    }
+
+    private String listRecordsFrom(LocalDate date) throws Exception {
+        return getClient().perform(get("/oai/request").param("verb", "ListRecords").param("metadataPrefix", "oai_dc")
+                        .param("from", date.toString()))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
     }
