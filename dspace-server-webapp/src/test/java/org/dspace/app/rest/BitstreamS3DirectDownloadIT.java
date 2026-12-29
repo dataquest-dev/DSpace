@@ -8,6 +8,7 @@
 package org.dspace.app.rest;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -24,6 +25,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.io.FileInputStream;
 import java.io.InputStream;
 import java.net.URI;
 import java.util.Arrays;
@@ -32,6 +34,9 @@ import java.util.function.Consumer;
 
 import org.apache.commons.codec.CharEncoding;
 import org.apache.commons.io.IOUtils;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.dspace.app.rest.test.AbstractControllerIntegrationTest;
 import org.dspace.builder.BitstreamBuilder;
 import org.dspace.builder.CollectionBuilder;
@@ -41,6 +46,7 @@ import org.dspace.content.Bitstream;
 import org.dspace.content.Collection;
 import org.dspace.content.Item;
 import org.dspace.content.service.BitstreamService;
+import org.dspace.disseminate.CitationDocumentServiceImpl;
 import org.dspace.services.ConfigurationService;
 import org.dspace.storage.bitstore.S3BitStoreService;
 import org.dspace.storage.bitstore.S3DirectDownloadServiceImpl;
@@ -86,6 +92,9 @@ public class BitstreamS3DirectDownloadIT extends AbstractControllerIntegrationTe
     @Autowired
     private BitstreamRestController bitstreamRestController;
 
+    @Autowired
+    private CitationDocumentServiceImpl citationDocumentService;
+
     @MockBean(name = "s3DirectDownload")
     private S3DirectDownloadService s3DirectDownloadService;
 
@@ -107,7 +116,9 @@ public class BitstreamS3DirectDownloadIT extends AbstractControllerIntegrationTe
     }
 
     @After
-    public void resetConfig() {
+    public void resetConfig() throws Exception {
+        configurationService.setProperty("citation-page.enable_globally", false);
+        citationDocumentService.afterPropertiesSet();
         configurationService.setProperty("assetstore.s3.enabled", false);
         configurationService.setProperty("s3.download.direct.enabled", false);
         configurationService.setProperty("s3.download.direct.expiration", null);
@@ -251,6 +262,36 @@ public class BitstreamS3DirectDownloadIT extends AbstractControllerIntegrationTe
         getClient().perform(get("/api/core/bitstreams/handle/" + item.getHandle() + "/" + FILE_NAME))
                 .andExpect(status().isOk())
                 .andExpect(content().string(FILE_CONTENT));
+    }
+
+    @Test
+    public void streamsPdfWithACoverPage() throws Exception {
+        configurationService.setProperty("citation-page.enable_globally", true);
+        citationDocumentService.afterPropertiesSet();
+        when(s3DirectDownloadService.generatePresignedUrl(anyString(), anyString(), anyInt(), anyString(),
+                nullable(String.class), nullable(String.class)))
+                .thenReturn(PRESIGNED_URL);
+        Bitstream text = originalBundleBitstream();
+        Bitstream pdf;
+        context.turnOffAuthorisationSystem();
+        try (InputStream is = new FileInputStream(testProps.getProperty("test.bitstream"))) {
+            pdf = BitstreamBuilder.createBitstream(context, context.reloadEntity(item), is)
+                    .withName("test.pdf")
+                    .withMimeType("application/pdf")
+                    .build();
+        }
+        setStoreNumber(pdf, SyncBitstreamStorageServiceImpl.SYNCHRONIZED_STORES_NUMBER);
+        context.restoreAuthSystemState();
+
+        byte[] downloaded = getClient().perform(get("/api/core/bitstreams/" + pdf.getID() + "/content"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+        try (PDDocument document = Loader.loadPDF(downloaded)) {
+            assertThat(new PDFTextStripper().getText(document), containsString("Public item"));
+        }
+        // the cover page is only for PDF, other files still come from S3
+        getClient().perform(get("/api/core/bitstreams/" + text.getID() + "/content"))
+                .andExpect(status().isFound());
     }
 
     @Test

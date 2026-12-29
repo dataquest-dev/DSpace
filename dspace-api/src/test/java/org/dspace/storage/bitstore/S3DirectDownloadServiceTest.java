@@ -28,10 +28,12 @@ import java.util.function.Consumer;
 import org.dspace.AbstractDSpaceTest;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.springframework.test.util.ReflectionTestUtils;
 import software.amazon.awssdk.core.SdkSystemSetting;
 import software.amazon.awssdk.services.s3.S3AsyncClient;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.S3Exception;
@@ -115,6 +117,26 @@ public class S3DirectDownloadServiceTest extends AbstractDSpaceTest {
         }
     }
 
+    // Without static credentials the assetstore client does not read the configured region
+    @Test
+    public void configuredRegionIsNotUsedWithoutStaticCredentials() {
+        when(s3BitStoreService.getAwsAccessKey()).thenReturn("");
+        when(s3BitStoreService.getAwsSecretKey()).thenReturn("");
+
+        Map<String, String> restore = setProperties(
+                SdkSystemSetting.AWS_REGION.property(), CHAIN_REGION,
+                SdkSystemSetting.AWS_ACCESS_KEY_ID.property(), "test-access-key",
+                SdkSystemSetting.AWS_SECRET_ACCESS_KEY.property(), "test-secret-key");
+        try {
+            URI url = URI.create(
+                    s3DirectDownloadService.generatePresignedUrl(BUCKET, KEY, EXPIRATION_SECONDS, "myfile.txt"));
+
+            assertEquals(CHAIN_REGION, regionOf(url));
+        } finally {
+            restoreProperties(restore);
+        }
+    }
+
     @Test
     public void staticCredentialsKeepTheAssetstoreDefaultRegion() {
         when(s3BitStoreService.getAwsRegionName()).thenReturn("");
@@ -128,6 +150,19 @@ public class S3DirectDownloadServiceTest extends AbstractDSpaceTest {
         } finally {
             restoreProperties(restore);
         }
+    }
+
+    // The flag of a registered bitstream is only in the database, the object in S3 does not have it
+    @Test
+    @SuppressWarnings("unchecked")
+    public void registeredBitstreamIsSignedWithoutTheFlag() {
+        URI url = URI.create(s3DirectDownloadService.generatePresignedUrl(BUCKET, "-Rfolder/file.pdf",
+                EXPIRATION_SECONDS, "file.pdf"));
+
+        assertEquals("/" + BUCKET + "/folder/file.pdf", url.getPath());
+        ArgumentCaptor<Consumer<HeadObjectRequest.Builder>> check = ArgumentCaptor.forClass(Consumer.class);
+        verify(s3AsyncClient).headObject(check.capture());
+        assertEquals("folder/file.pdf", HeadObjectRequest.builder().applyMutation(check.getValue()).build().key());
     }
 
     @Test
