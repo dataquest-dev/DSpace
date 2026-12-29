@@ -61,8 +61,9 @@ SELECT setval('workspaceitem_seq', max(workspace_item_id)) FROM workspaceitem;
 -- next handle is assigned, it will use the next largest number. This query does the following:
 --  For all 'handle' values which have a number in their suffix, also after a subprefix (1234/5 and 1234/1-5),
 --  find the maximum number and set the 'handle_seq' to it. The sequence never goes back.
+--  Numbers longer than 7 digits are skipped, they do not come from the sequence.
 SELECT setval('handle_seq',
               GREATEST((SELECT last_value FROM handle_seq),
                        (SELECT max(CAST(substring(handle from '[0-9]+$') AS BIGINT))
                             FROM handle
-                            WHERE handle ~ '[/-][0-9]{1,9}$')));
+                            WHERE handle ~ '[/-][0-9]{1,7}$')));
