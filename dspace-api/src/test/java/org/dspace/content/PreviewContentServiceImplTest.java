@@ -75,6 +75,13 @@ public class PreviewContentServiceImplTest {
         assertEquals("first\nsecond\n", previewText("text/plain", "first\r\nsecond"));
     }
 
+    // PostgreSQL refuses a text with this character
+    @Test
+    public void textHasNoNulCharacters() throws Exception {
+        assertEquals("text\n", previewText("text/plain", "t\0e\0x\0t\0"));
+        assertEquals("<p>text</p>\n", htmlPreview("<p>te\0xt</p>"));
+    }
+
     @Test
     public void longTextIsCut() throws Exception {
         String expected = StringUtils.repeat("a\n", 997) + " . . .";

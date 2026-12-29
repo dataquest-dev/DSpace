@@ -1605,6 +1605,18 @@ public class CcmmXslTest extends AbstractXSLTest {
             file + "[ccmm:title='a b.txt']/ccmm:download_url/ccmm:iri", equalTo(base + "a%20b.txt"))));
     }
 
+    @Test
+    public void ccmmFileNameNotSafeInAPathGoesInTheQuery() throws Exception {
+        // a proxy that rewrites the path decodes it, and Tomcat then refuses the request
+        String result = ccmmWithDownloadsOf(withOriginalFiles(
+            bitstream("a \"b\"%/;&lt;&gt;[\\]^`{|}.txt", 1) + bitstream("a +\u017e.txt", 2)));
+        String base = TEST_SERVER_URL + "/api/core/bitstreams/handle/99999/test-1";
+        assertThat(result, is(ccmm().withXPath("(//ccmm:download_url/ccmm:iri)[1]",
+            equalTo(base + "?filename=a%20%22b%22%25%2F%3B%3C%3E%5B%5C%5D%5E%60%7B%7C%7D.txt"))));
+        assertThat(result, is(ccmm().withXPath("(//ccmm:download_url/ccmm:iri)[2]",
+            equalTo(base + "/a%20%2B%C5%BE.txt"))));
+    }
+
     private static final int FILE_COUNT = 1000;
     private static final int GROWTH = 8;
     private static final int MAX_TIME_RATIO = 16;
