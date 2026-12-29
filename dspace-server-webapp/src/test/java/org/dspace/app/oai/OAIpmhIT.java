@@ -56,6 +56,7 @@ import org.dspace.xoai.services.api.solr.SolrQueryResolver;
 import org.dspace.xoai.services.api.xoai.DSpaceFilterResolver;
 import org.dspace.xoai.services.api.xoai.ItemRepositoryResolver;
 import org.dspace.xoai.services.impl.xoai.DSpaceItemSolrRepository;
+import org.junit.After;
 import org.junit.Assume;
 import org.junit.Before;
 import org.junit.Test;
@@ -63,6 +64,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * Integration test to verify the /oai endpoint is responding as a valid OAI-PMH endpoint.
@@ -112,8 +114,8 @@ public class OAIpmhIT extends AbstractControllerIntegrationTest {
     @Autowired
     private DSpaceFilterResolver filterResolver;
 
-    // Spy on the current ItemRepositoryResolver bean, to replace Solr in tests
-    @SpyBean
+    // Beans required by mockSolr()
+    @Autowired
     private ItemRepositoryResolver itemRepositoryResolver;
     @Autowired
     private CollectionsService collectionsService;
@@ -136,6 +138,11 @@ public class OAIpmhIT extends AbstractControllerIntegrationTest {
         // Disable XOAI Caching for ALL tests
         when(xoaiCacheService.isActive()).thenReturn(false);
         when(xoaiCacheService.hasCache(anyString())).thenReturn(false);
+    }
+
+    @After
+    public void resetItemRepository() {
+        ReflectionTestUtils.setField(itemRepositoryResolver, "itemRepository", null);
     }
 
     @Test
@@ -271,10 +278,10 @@ public class OAIpmhIT extends AbstractControllerIntegrationTest {
                    .andExpect(xpath("OAI-PMH/error/@code").string("idDoesNotExist"));
     }
 
-    private SolrClient mockSolr() throws Exception {
+    private SolrClient mockSolr() {
         SolrClient solrClient = mock(SolrClient.class);
-        doReturn(new DSpaceItemSolrRepository(solrClient, collectionsService, handleResolver, solrQueryResolver))
-            .when(itemRepositoryResolver).getItemRepository();
+        ReflectionTestUtils.setField(itemRepositoryResolver, "itemRepository",
+            new DSpaceItemSolrRepository(solrClient, collectionsService, handleResolver, solrQueryResolver));
         return solrClient;
     }
 
