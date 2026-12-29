@@ -1164,7 +1164,8 @@ public class ClarinOidcAuthenticationRestControllerIT extends AbstractController
         getClient().perform(get("/api/" + AuthnRest.CATEGORY + "/oidc")
                         .param("code", CODE).param("state", state)
                         .session(session(start)))
-                .andExpect(status().isUnauthorized())
+                .andExpect(redirectedUrl(configurationService.getProperty("dspace.ui.url")
+                        + "/error?status=401&code=oidc.generic-error"))
                 .andExpect(cookie().doesNotExist("Authorization-cookie"));
         assertThat(provider.getTokenRequestBodies(), empty());
     }
