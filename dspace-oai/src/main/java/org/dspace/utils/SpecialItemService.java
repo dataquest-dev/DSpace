@@ -44,6 +44,7 @@ import org.dspace.handle.factory.HandleServiceFactory;
 import org.dspace.handle.service.HandleService;
 import org.dspace.xoai.exceptions.InvalidMetadataFieldException;
 import org.dspace.xoai.services.impl.DSpaceFieldResolver;
+import org.dspace.xoai.util.ItemUtils;
 import org.springframework.stereotype.Component;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -88,7 +89,7 @@ public class SpecialItemService {
                     && hasOwnMetadata(metadataValues)) {
 
                 Bitstream bitstream = itemService.getBundles(((Item) dSpaceObject), "METADATA").get(0)
-                        .getBitstreams().get(0);
+                        .getBitstreams().stream().filter(Objects::nonNull).findFirst().orElse(null);
                 if (Objects.isNull(bitstream)) {
                     return ret;
                 }
@@ -353,7 +354,7 @@ public class SpecialItemService {
         ResourcePolicyService resPolicyService = AuthorizeServiceFactory.getInstance().getResourcePolicyService();
         Date startDate = null;
         for (Bundle bundle : item.getBundles()) {
-            for (Bitstream bitstream : bundle.getBitstreams()) {
+            for (Bitstream bitstream : ItemUtils.getFiles(bundle)) {
                 List<ResourcePolicy> resPolList;
                 try {
                     resPolList = resPolicyService.find(context, bitstream, Constants.READ);

@@ -15,9 +15,16 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertThrows;
+import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.data.rest.webmvc.RestMediaTypes.TEXT_URI_LIST_VALUE;
 import static org.springframework.http.MediaType.parseMediaType;
@@ -30,9 +37,17 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.Arrays;
+import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -44,6 +59,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.pool2.KeyedObjectPool;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrQuery;
+import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.common.SolrException;
 import org.dspace.app.rest.model.ResourcePolicyRest;
 import org.dspace.app.rest.model.patch.ReplaceOperation;
@@ -56,6 +72,7 @@ import org.dspace.builder.ClarinLicenseBuilder;
 import org.dspace.builder.ClarinLicenseLabelBuilder;
 import org.dspace.builder.CollectionBuilder;
 import org.dspace.builder.CommunityBuilder;
+import org.dspace.builder.GroupBuilder;
 import org.dspace.builder.ItemBuilder;
 import org.dspace.builder.ProcessBuilder;
 import org.dspace.builder.WorkspaceItemBuilder;
@@ -73,6 +90,8 @@ import org.dspace.content.service.clarin.ClarinLicenseLabelService;
 import org.dspace.content.service.clarin.ClarinLicenseService;
 import org.dspace.core.Constants;
 import org.dspace.core.Context;
+import org.dspace.core.CoreHelpers;
+import org.dspace.core.HibernateDBConnection;
 import org.dspace.eperson.Group;
 import org.dspace.eperson.factory.EPersonServiceFactory;
 import org.dspace.eperson.service.GroupService;
@@ -82,15 +101,18 @@ import org.dspace.handle.factory.HandleServiceFactory;
 import org.dspace.handle.service.HandleService;
 import org.dspace.services.ConfigurationService;
 import org.dspace.solr.MockSolrServer;
+import org.dspace.utils.SpecialItemService;
 import org.dspace.xoai.app.XOAI;
 import org.dspace.xoai.data.DSpaceItem;
 import org.dspace.xoai.services.api.cache.XOAICacheService;
 import org.dspace.xoai.services.api.cache.XOAILastCompilationCacheService;
 import org.dspace.xoai.services.api.xoai.ItemRepositoryResolver;
 import org.dspace.xoai.services.impl.solr.DSpaceSolrServerResolver;
+import org.dspace.xoai.solr.exceptions.DSpaceSolrIndexerException;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.MockedStatic;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.AutowireCapableBeanFactory;
 import org.springframework.mock.web.MockMultipartFile;
@@ -377,14 +399,8 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
         XOAI importer = newIndexer();
         importer.index();
 
-        // The dispatcher without the OAI consumer stands for a change that did not get into the index
+        changeTitleWithoutOai("Title that OAI missed");
         context.turnOffAuthorisationSystem();
-        context.setDispatcher("noindex");
-        item = context.reloadEntity(item);
-        itemService.setMetadataSingleValue(context, item, "dc", "title", null, null, "Title that OAI missed");
-        itemService.update(context, item);
-        context.commit();
-        context.setDispatcher(null);
         ItemBuilder.createItem(context, context.reloadEntity(collection)).withTitle("Newer item").build();
         context.commit();
         context.restoreAuthSystemState();
@@ -394,6 +410,356 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
         beanFactory.getBean(XOAICacheService.class).deleteAll();
 
         assertThat(listRecords(), containsString("Title that OAI missed"));
+    }
+
+    /**
+     * The dispatcher without the OAI consumer stands for a change that did not get into the index.
+     */
+    private void changeTitleWithoutOai(String title) throws Exception {
+        context.turnOffAuthorisationSystem();
+        context.setDispatcher("noindex");
+        item = context.reloadEntity(item);
+        itemService.setMetadataSingleValue(context, item, "dc", "title", null, null, title);
+        itemService.update(context, item);
+        context.commit();
+        context.setDispatcher(null);
+        context.restoreAuthSystemState();
+    }
+
+    @Test
+    public void importFindsTheEndOfAnEmbargoOfAnItem() throws Exception {
+        LocalDate yesterday = LocalDate.now().minusDays(1);
+        createNewerItem();
+        setEmbargoEnd(item, LocalDate.now().plusDays(1));
+        runImport(true);
+        assertThat(listRecords(), not(containsString(TITLE)));
+        runImport(false);
+        assertThat(listRecords(), not(containsString(TITLE)));
+
+        setEmbargoEnd(item, yesterday);
+        runImport(false);
+        assertThat(listRecordsFrom(yesterday), containsString(TITLE));
+    }
+
+    @Test
+    public void importFindsTheEndOfAnEmbargoForAGroupThatContainsAnonymous() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Group everybody = GroupBuilder.createGroup(context).withName("Everybody").build();
+        groupService.addMember(context, everybody, groupService.findByName(context, Group.ANONYMOUS));
+        groupService.update(context, everybody);
+        for (ResourcePolicy policy : authorizeService.getPoliciesActionFilter(
+                context, context.reloadEntity(bitstream), Constants.READ)) {
+            policy.setGroup(everybody);
+        }
+        context.restoreAuthSystemState();
+        context.commit();
+
+        importFindsTheEndOfAnEmbargoOfAFile();
+    }
+
+    @Test
+    public void gapInTheOrderOfFilesDoesNotStopTheImport() throws Exception {
+        context.turnOffAuthorisationSystem();
+        try (InputStream is = IOUtils.toInputStream("text", StandardCharsets.UTF_8)) {
+            BitstreamBuilder.createBitstream(context, context.reloadEntity(item), is, "OTHER").build();
+        }
+        context.restoreAuthSystemState();
+        context.commit();
+
+        // The list of the files of the second bundle is then [null, file]
+        setOrderOfFilesOutsideOfOriginal(1);
+        runImport(true);
+        String records = listRecords();
+        setOrderOfFilesOutsideOfOriginal(0);
+        assertThat(records, containsString(TITLE));
+    }
+
+    private void setOrderOfFilesOutsideOfOriginal(int order) throws Exception {
+        ((HibernateDBConnection) CoreHelpers.getDBConnection(context)).getSession()
+                .createNativeMutationQuery("UPDATE bundle2bitstream SET bitstream_order = " + order
+                        + " WHERE bitstream_id <> :id").setParameter("id", bitstream.getID()).executeUpdate();
+        context.commit();
+        context.uncacheEntities();
+    }
+
+    @Test
+    public void itemWithGapsInTheOrderOfFilesIsInOaiWithAllItsFiles() throws Exception {
+        createSecondFile();
+        runImport(true);
+        String accessStatus = accessStatus(getCompiledItem());
+        String anonymousAccess = anonymousAccess(getRecord("ccmm-xml"));
+
+        String compiled;
+        String record;
+        setOrderOfFiles("bitstream_order * 2 + 1");
+        try {
+            runImport(true);
+            compiled = getCompiledItem();
+            record = getRecord("ccmm-xml");
+        } finally {
+            setOrderOfFiles("(bitstream_order - 1) / 2");
+        }
+        assertThat(compiled, allOf(containsString(">old-name.txt<"), containsString(">second-name.txt<")));
+        assertEquals(accessStatus, accessStatus(compiled));
+        assertEquals(anonymousAccess, anonymousAccess(record));
+    }
+
+    @Test
+    public void availableDateOfAnItemWithGapsInTheOrderOfFiles() throws Exception {
+        createSecondFile();
+        String uri = itemService.getMetadataFirstValue(
+                context.reloadEntity(item), "dc", "identifier", "uri", Item.ANY);
+        String date = SpecialItemService.getAvailable(uri);
+        assertNotNull(date);
+
+        setOrderOfFiles("bitstream_order * 2 + 1");
+        try {
+            assertEquals(date, SpecialItemService.getAvailable(uri));
+        } finally {
+            setOrderOfFiles("(bitstream_order - 1) / 2");
+        }
+    }
+
+    private void createSecondFile() throws Exception {
+        context.turnOffAuthorisationSystem();
+        try (InputStream is = IOUtils.toInputStream("text", StandardCharsets.UTF_8)) {
+            BitstreamBuilder.createBitstream(context, context.reloadEntity(item), is)
+                    .withName("second-name.txt").withMimeType("text/plain").build();
+        }
+        context.restoreAuthSystemState();
+        context.commit();
+    }
+
+    /**
+     * With "bitstream_order * 2 + 1" the list of the files is [null, file, null, file].
+     */
+    private void setOrderOfFiles(String order) throws Exception {
+        ((HibernateDBConnection) CoreHelpers.getDBConnection(context)).getSession()
+                .createNativeMutationQuery("UPDATE bundle2bitstream SET bitstream_order = " + order).executeUpdate();
+        context.commit();
+        context.uncacheEntities();
+    }
+
+    private String getCompiledItem() throws Exception {
+        return (String) mockOAISolr.getSolrServer().query(new SolrQuery("item.id:" + item.getID())).getResults()
+                .get(0).getFieldValue("item.compile");
+    }
+
+    private String accessStatus(String compiled) {
+        String status = StringUtils.substringBetween(compiled, "name=\"access-status\">", "</element>");
+        assertNotNull(status);
+        return status;
+    }
+
+    @Test
+    public void importSkipsAnItemThatCannotBeIndexed() throws Exception {
+        createNewerItem();
+        XOAI importer = newIndexerThatCannotIndexTheItem(true);
+
+        PrintStream originalErr = System.err;
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        System.setErr(new PrintStream(err, true, StandardCharsets.UTF_8));
+        try {
+            importer.index();
+        } finally {
+            System.setErr(originalErr);
+        }
+
+        assertThat(listRecords(), allOf(containsString("Newer item"), not(containsString(TITLE))));
+        assertThat(err.toString(StandardCharsets.UTF_8), containsString("Skipped because of an error: 1"));
+    }
+
+    @Test
+    public void skippedItemDoesNotStayInTheMemory() throws Exception {
+        XOAI importer = newIndexerThatCannotIndexTheItem(true);
+        Context importContext = spy((Context) ReflectionTestUtils.getField(importer, "context"));
+        ReflectionTestUtils.setField(importer, "context", importContext);
+
+        importer.index();
+
+        verify(importContext).uncacheEntity(item);
+    }
+
+    @Test
+    public void nextImportTakesASkippedItemAgain() throws Exception {
+        runImport(true);
+        changeTitleWithoutOai("Title that OAI missed");
+        createNewerItem();
+        newIndexerThatCannotIndexTheItem(false).index();
+        beanFactory.getBean(XOAICacheService.class).deleteAll();
+        assertThat(listRecords(), containsString(TITLE));
+
+        runImport(false);
+        assertThat(listRecords(), containsString("Title that OAI missed"));
+    }
+
+    @Test
+    public void nextImportTakesAnItemThatAFullImportSkipped() throws Exception {
+        createNewerItem();
+        runImport(true);
+        newIndexerThatCannotIndexTheItem(true).index();
+        beanFactory.getBean(XOAICacheService.class).deleteAll();
+        assertThat(listRecords(), not(containsString(TITLE)));
+
+        runImport(false);
+        assertThat(listRecords(), containsString(TITLE));
+    }
+
+    @Test
+    public void nextImportTakesASkippedItemAgainAlsoAfterANewerItem() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Item older = ItemBuilder.createItem(context, context.reloadEntity(collection)).withTitle("Older item").build();
+        context.commit();
+        context.reloadEntity(older).setLastModified(Instant.now().minus(Duration.ofDays(20)));
+        context.commit();
+        context.restoreAuthSystemState();
+        runImport(true);
+        // A change of an item whose record cannot be built takes the item out of the index
+        newIndexerThatCannotIndexTheItem(false).update(Set.of(item.getID()));
+        newIndexerThatCannotIndexTheItem(false).index();
+        createNewerItem();
+
+        runImport(false);
+        assertThat(listRecords(), containsString(TITLE));
+    }
+
+    @Test
+    public void indexIsNotClearedWhenTheDateOfTheImportCannotBeStored() throws Exception {
+        XOAILastCompilationCacheService brokenService = mock(XOAILastCompilationCacheService.class);
+        doThrow(new IOException("Permission denied")).when(brokenService).put(any());
+        XOAI importer = new XOAI(new Context(), true, false);
+        beanFactory.autowireBean(importer);
+        ReflectionTestUtils.setField(importer, "xoaiLastCompilationCacheService", brokenService);
+        assertThrows(DSpaceSolrIndexerException.class, importer::index);
+
+        beanFactory.getBean(XOAICacheService.class).deleteAll();
+        assertThat(listRecords(), containsString(TITLE));
+    }
+
+    @Test
+    public void nextImportTakesAllItemsWhenAFullImportEndedAfterTheIndexWasCleared() throws Exception {
+        runImport(true);
+        SolrClient solr = mockOAISolr.getSolrServer();
+        SolrClient solrWithTimeout = mock(SolrClient.class, delegatesTo(solr));
+        doThrow(new SolrServerException("timeout")).when(solrWithTimeout).commit();
+        useSolr(solrWithTimeout);
+        assertThrows(DSpaceSolrIndexerException.class, () -> runImport(true));
+        useSolr(solr);
+        solr.commit();
+        createNewerItem();
+
+        runImport(false);
+        assertThat(listRecords(), allOf(containsString(TITLE), containsString("Newer item")));
+    }
+
+    private XOAI newIndexerThatCannotIndexTheItem(boolean clean) throws Exception {
+        AuthorizeService brokenService = mock(AuthorizeService.class, delegatesTo(authorizeService));
+        doThrow(new IllegalStateException("broken item")).when(brokenService)
+                .authorizeActionBoolean(any(), eq(item), anyInt());
+        XOAI indexer = new XOAI(new Context(), clean, false);
+        beanFactory.autowireBean(indexer);
+        ReflectionTestUtils.setField(indexer, "authorizeService", brokenService);
+        return indexer;
+    }
+
+    @Test
+    public void failedImportEndsWithAnError() {
+        useSolr(brokenSolr());
+        assertThrows(SolrException.class, () -> XOAI.main(new String[] {"import", "-c"}));
+    }
+
+    @Test
+    public void importEndsWithAnErrorWhenEveryItemWasSkipped() throws Exception {
+        // The record of an item cannot be built when its last change is in the future
+        context.reloadEntity(item).setLastModified(Instant.now().plus(Duration.ofDays(1)));
+        context.commit();
+        assertThrows(DSpaceSolrIndexerException.class, () -> XOAI.main(new String[] {"import", "-c"}));
+    }
+
+    @Test
+    public void embargoOfAFileThatIsNotInTheRecordIsIgnored() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Bitstream thumbnail;
+        try (InputStream is = IOUtils.toInputStream("image", StandardCharsets.UTF_8)) {
+            thumbnail = BitstreamBuilder.createBitstream(context, context.reloadEntity(item), is, "THUMBNAIL").build();
+        }
+        context.restoreAuthSystemState();
+        setEmbargoEnd(thumbnail, LocalDate.now().plusDays(1));
+        runImport(true);
+        assertEquals(0, countOfItemsThatWillChange());
+    }
+
+    @Test
+    public void embargoOfAFileCountsAlsoWhenTheFilesAreNotInTheRecord() throws Exception {
+        configurationService.setProperty("oai.bundle.excluded", "ORIGINAL");
+        setEmbargoEnd(bitstream, LocalDate.now().plusDays(1));
+        runImport(true);
+        assertEquals(1, countOfItemsThatWillChange());
+    }
+
+    @Test
+    public void importFindsTheEndOfAnEmbargoOfAFile() throws Exception {
+        LocalDate yesterday = LocalDate.now().minusDays(1);
+        String open = anonymousAccess(getRecord("ccmm-xml"));
+        createNewerItem();
+        setEmbargoEnd(bitstream, LocalDate.now().plusDays(1));
+        runImport(true);
+        assertThat(anonymousAccess(getRecord("ccmm-xml")), not(open));
+        runImport(false);
+        assertThat(anonymousAccess(getRecord("ccmm-xml")), not(open));
+        assertThat(listRecordsFrom(yesterday), not(containsString(TITLE)));
+
+        setEmbargoEnd(bitstream, yesterday);
+        runImport(false);
+        assertEquals(open, anonymousAccess(getRecord("ccmm-xml")));
+        assertThat(listRecordsFrom(yesterday), containsString(TITLE));
+        assertEquals("the item is not imported again every day", 0, countOfItemsThatWillChange());
+    }
+
+    @Test
+    public void importFindsTheEndOfAnEmbargoOfALicenseThatIsNotInTheListOfFiles() throws Exception {
+        configurationService.setProperty("oai.bundle.excluded", "LICENSE");
+        String text = "I grant the license";
+        String textInTheRecord = Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8));
+        context.turnOffAuthorisationSystem();
+        Bitstream license;
+        try (InputStream is = IOUtils.toInputStream(text, StandardCharsets.UTF_8)) {
+            license = BitstreamBuilder.createBitstream(context, context.reloadEntity(item), is, "LICENSE").build();
+        }
+        // A license of an archived item has no rights on its own
+        authorizeService.addPolicy(context, license, Constants.READ,
+            groupService.findByName(context, Group.ANONYMOUS));
+        context.commit();
+        context.restoreAuthSystemState();
+        createNewerItem();
+        runImport(true);
+        assertThat(getCompiledItem(), containsString(textInTheRecord));
+
+        setEmbargoEnd(license, LocalDate.now().plusDays(1));
+        runImport(true);
+        assertThat(getCompiledItem(), not(containsString(textInTheRecord)));
+
+        setEmbargoEnd(license, LocalDate.now().minusDays(1));
+        runImport(false);
+        assertThat(getCompiledItem(), containsString(textInTheRecord));
+    }
+
+    @Test
+    public void embargoIsFollowedWhenTheServerIsBehindUtc() throws Exception {
+        String open = anonymousAccess(getRecord("ccmm-xml"));
+        LocalDate tomorrow = LocalDate.now().plusDays(1);
+        setEmbargoEnd(bitstream, tomorrow);
+        try (MockedStatic<LocalDate> date = mockStatic(LocalDate.class, call ->
+                Arrays.asList(call.getArguments()).contains(ZoneOffset.UTC) ? tomorrow : call.callRealMethod())) {
+            runImport(true);
+        }
+        assertThat(anonymousAccess(getRecord("ccmm-xml")), not(open));
+        assertEquals(1, countOfItemsThatWillChange());
+    }
+
+    private long countOfItemsThatWillChange() throws Exception {
+        return mockOAISolr.getSolrServer().query(new SolrQuery("item.willChangeStatus:true")).getResults()
+                .getNumFound();
     }
 
     @Test
@@ -524,6 +890,35 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
     }
 
     /**
+     * Every import takes the newest item again, so the tested item must not be the newest one.
+     */
+    private void createNewerItem() throws Exception {
+        context.turnOffAuthorisationSystem();
+        ItemBuilder.createItem(context, context.reloadEntity(collection)).withTitle("Newer item").build();
+        context.restoreAuthSystemState();
+        context.commit();
+    }
+
+    private void runImport(boolean clean) throws Exception {
+        XOAI indexer = new XOAI(new Context(), clean, false);
+        beanFactory.autowireBean(indexer);
+        indexer.index();
+        beanFactory.getBean(XOAICacheService.class).deleteAll();
+    }
+
+    /**
+     * Only the date changes, as if the time went on. ResourcePolicyService would also change the item.
+     */
+    private void setEmbargoEnd(DSpaceObject dso, LocalDate date) throws Exception {
+        for (ResourcePolicy policy : authorizeService.getPoliciesActionFilter(
+                context, context.reloadEntity(dso), Constants.READ)) {
+            policy.setStartDate(date);
+        }
+        context.reloadEntity(item).setLastModified(Instant.now().minus(Duration.ofDays(20)));
+        context.commit();
+    }
+
+    /**
      * Replace the access conditions of the item the way the "Access Control" tab does it.
      */
     private void changeAccess(String condition) throws Exception {
@@ -550,6 +945,13 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
 
     private String listRecords() throws Exception {
         return getClient().perform(get("/oai/request").param("verb", "ListRecords").param("metadataPrefix", "oai_dc"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+    }
+
+    private String listRecordsFrom(LocalDate date) throws Exception {
+        return getClient().perform(get("/oai/request").param("verb", "ListRecords").param("metadataPrefix", "oai_dc")
+                        .param("from", date.toString()))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
     }

@@ -12,6 +12,7 @@ import static java.util.Objects.nonNull;
 import static org.apache.commons.lang3.StringUtils.EMPTY;
 import static org.apache.solr.common.params.CursorMarkParams.CURSOR_MARK_PARAM;
 import static org.apache.solr.common.params.CursorMarkParams.CURSOR_MARK_START;
+import static org.dspace.xoai.util.ItemUtils.getAnonymousReadPoliciesWithDates;
 import static org.dspace.xoai.util.ItemUtils.retrieveMetadata;
 
 import java.io.ByteArrayOutputStream;
@@ -24,14 +25,15 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import javax.xml.stream.XMLStreamException;
 
-import com.lyncode.xoai.dataprovider.exceptions.ConfigurationException;
 import com.lyncode.xoai.dataprovider.exceptions.WritingXmlException;
 import com.lyncode.xoai.dataprovider.xml.XmlOutputContext;
 import com.lyncode.xoai.dataprovider.xml.xoai.Metadata;
@@ -110,6 +112,8 @@ public class XOAI {
 
     private List<XOAIExtensionItemCompilePlugin> extensionPlugins;
 
+    private int skipped = 0;
+
     private List<String> getFileFormats(Item item) {
         List<String> formats = new ArrayList<>();
         try {
@@ -159,7 +163,6 @@ public class XOAI {
         try {
 
             if (clean) {
-                clearIndex();
                 System.out.println("Using full import.");
                 result = this.indexAll();
             } else {
@@ -178,14 +181,22 @@ public class XOAI {
                 } else {
                     Instant newest = ((java.util.Date) results.get(0).getFieldValue("item.lastmodified")).toInstant();
                     // OAIConsumer updates the index between two imports, so an older change can be missing in it
-                    result = this.index(lastImport.isBefore(newest) ? lastImport : newest);
+                    Instant last = lastImport.isBefore(newest) ? lastImport : newest;
+                    // When this import skips an item, the next one has to take the same changes again
+                    xoaiLastCompilationCacheService.put(last);
+                    result = this.index(last);
                 }
 
             }
             solrServerResolver.getServer().commit();
-
-            // Set last compilation date
-            xoaiLastCompilationCacheService.put(start);
+            if (skipped > 0) {
+                // The date of the last import stays, so the next import takes these items again
+                System.err.println("Skipped because of an error: " + skipped + " items, see the log. "
+                        + "The next import takes them again");
+            } else {
+                // Set last compilation date
+                xoaiLastCompilationCacheService.put(start);
+            }
             return result;
         } catch (DSpaceSolrException | SolrServerException | IOException ex) {
             throw new DSpaceSolrIndexerException(ex.getMessage(), ex);
@@ -320,6 +331,11 @@ public class XOAI {
     private int indexAll() throws DSpaceSolrIndexerException {
         System.out.println("Full import");
         try {
+            // When this import does not end without an error, the next one has to take all items too
+            xoaiLastCompilationCacheService.put(Instant.EPOCH);
+            if (clean) {
+                clearIndex();
+            }
             // Index both in_archive items AND withdrawn items. Withdrawn items
             // will be flagged withdrawn
             // (in order to notify external OAI harvesters of their new status)
@@ -328,7 +344,7 @@ public class XOAI {
             Iterator<Item> nonDiscoverableItems = itemService
                     .findInArchiveOrWithdrawnNonDiscoverableModifiedSince(context, null);
             return this.index(discoverableItems, true) + this.index(nonDiscoverableItems, true);
-        } catch (SQLException ex) {
+        } catch (SQLException | IOException ex) {
             throw new DSpaceSolrIndexerException(ex.getMessage(), ex);
         }
     }
@@ -377,18 +393,22 @@ public class XOAI {
             SolrClient server = solrServerResolver.getServer();
             ArrayList<SolrInputDocument> list = new ArrayList<>();
             while (iterator.hasNext()) {
+                Item item = iterator.next();
                 try {
-                    Item item = iterator.next();
                     if (item.getHandle() == null) {
                         log.warn("Skipped item without handle: " + item.getID());
                     } else {
                         list.add(this.index(item));
                     }
-                    // Uncache the item to keep memory consumption low
+                } catch (SQLException | IOException | XMLStreamException | WritingXmlException | RuntimeException ex) {
+                    log.error("Skipped the item {}", item.getHandle(), ex);
+                    skipped++;
+                }
+                // Uncache the item to keep memory consumption low
+                try {
                     context.uncacheEntity(item);
-
-                } catch (SQLException | IOException | XMLStreamException | WritingXmlException ex) {
-                    log.error(ex.getMessage(), ex);
+                } catch (SQLException | RuntimeException ex) {
+                    log.error("Error uncaching the item {}", item.getID(), ex);
                 }
                 i++;
                 if (i % 1000 == 0 && batchSize != 1000) {
@@ -424,26 +444,22 @@ public class XOAI {
 
     /**
      * Method to get the most recent date on which the item changed concerning the
-     * OAI deleted status (policy start and end dates for all anonymous READ
-     * policies and the standard last modification date)
+     * OAI deleted status and the access to its files (policy start and end dates for
+     * all anonymous READ policies and the standard last modification date)
      *
      * @param item Item
+     * @param policies all anonymous READ policies with dates
      * @return date
-     * @throws SQLException
      */
-    private Instant getMostRecentModificationDate(Item item) throws SQLException {
+    private Instant getMostRecentModificationDate(Item item, List<ResourcePolicy> policies) {
         List<Instant> dates = new LinkedList<>();
-        List<ResourcePolicy> policies = authorizeService.getPoliciesActionFilter(context, item, Constants.READ);
         for (ResourcePolicy policy : policies) {
-            if ((policy.getGroup() != null) && (policy.getGroup().getName().equals("Anonymous"))) {
-                if (policy.getStartDate() != null) {
-                    dates.add(policy.getStartDate().atStartOfDay(ZoneOffset.UTC).toInstant());
-                }
-                if (policy.getEndDate() != null) {
-                    dates.add(policy.getEndDate().atStartOfDay(ZoneOffset.UTC).toInstant());
-                }
+            if (policy.getStartDate() != null) {
+                dates.add(policy.getStartDate().atStartOfDay(ZoneOffset.UTC).toInstant());
             }
-            context.uncacheEntity(policy);
+            if (policy.getEndDate() != null) {
+                dates.add(policy.getEndDate().atStartOfDay(ZoneOffset.UTC).toInstant());
+            }
         }
         dates.add(item.getLastModified());
         Collections.sort(dates);
@@ -486,10 +502,18 @@ public class XOAI {
         boolean isPublic = isEmbargoed ? (isIndexed ? isCurrentlyVisible : false) : true;
         doc.addField("item.public", isPublic);
 
-        // if the visibility of the item will change in the future due to an
-        // embargo, mark it as such.
+        // Message output before processing - for debugging purposes
+        if (verbose) {
+            println(String.format("Item %s with handle %s is about to be indexed", item.getID().toString(), handle));
+        }
 
-        doc.addField("item.willChangeStatus", willChangeStatus(item));
+        // if the visibility of the item or of its files will change in the
+        // future due to an embargo, mark it as such.
+
+        Map<UUID, List<ResourcePolicy>> policiesByBitstream = new HashMap<>();
+        Metadata metadata = retrieveMetadata(context, item, policiesByBitstream);
+        List<ResourcePolicy> policies = getAnonymousReadPoliciesWithDates(context, item, policiesByBitstream);
+        doc.addField("item.willChangeStatus", willChangeStatus(policies));
 
         /*
          * Mark an item as deleted not only if it is withdrawn, but also if it is made
@@ -516,7 +540,7 @@ public class XOAI {
          * date and take the most recent of those which have already passed.
          */
         doc.addField("item.lastmodified",
-                SolrUtils.getDateFormatter().format(this.getMostRecentModificationDate(item)));
+                SolrUtils.getDateFormatter().format(this.getMostRecentModificationDate(item, policies)));
 
         if (item.getSubmitter() != null) {
             doc.addField("item.submitter", item.getSubmitter().getEmail());
@@ -562,14 +586,8 @@ public class XOAI {
             doc.addField("metadata.dc.format.mimetype", f);
         }
 
-        // Message output before processing - for debugging purposes
-        if (verbose) {
-            println(String.format("Item %s with handle %s is about to be indexed", item.getID().toString(), handle));
-        }
-
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         XmlOutputContext xmlContext = XmlOutputContext.emptyContext(out, Second);
-        Metadata metadata = retrieveMetadata(context, item);
 
         // Do any additional metadata element, depends on the plugins
         for (XOAIExtensionItemCompilePlugin plugin : extensionPlugins) {
@@ -588,18 +606,16 @@ public class XOAI {
         return doc;
     }
 
-    private boolean willChangeStatus(Item item) throws SQLException {
-        List<ResourcePolicy> policies = authorizeService.getPoliciesActionFilter(context, item, Constants.READ);
+    private boolean willChangeStatus(List<ResourcePolicy> policies) {
+        // The access changes at midnight of the server and the date of the record at midnight UTC, wait for both
+        LocalDate today = Collections.min(List.of(LocalDate.now(), LocalDate.now(ZoneOffset.UTC)));
         for (ResourcePolicy policy : policies) {
-            if ((policy.getGroup() != null) && (policy.getGroup().getName().equals("Anonymous"))) {
-                if (policy.getStartDate() != null && policy.getStartDate().isAfter(LocalDate.now(ZoneOffset.UTC))) {
-                    return true;
-                }
-                if (policy.getEndDate() != null && policy.getEndDate().isAfter(LocalDate.now(ZoneOffset.UTC))) {
-                    return true;
-                }
+            if (policy.getStartDate() != null && policy.getStartDate().isAfter(today)) {
+                return true;
             }
-            context.uncacheEntity(policy);
+            if (policy.getEndDate() != null && policy.getEndDate().isAfter(today)) {
+                return true;
+            }
         }
         return false;
     }
@@ -658,7 +674,7 @@ public class XOAI {
     private static final String COMMAND_COMPILE_ITEMS = "compile-items";
     private static final String COMMAND_ERASE_COMPILED_ITEMS = "erase-compiled-items";
 
-    public static void main(String[] argv) throws IOException, ConfigurationException {
+    public static void main(String[] argv) throws Exception {
 
         AnnotationConfigApplicationContext applicationContext = new AnnotationConfigApplicationContext(
                 new Class[] { BasicConfiguration.class });
@@ -713,6 +729,9 @@ public class XOAI {
                     if (imported > 0) {
                         cleanCache(itemCacheService, cacheService);
                     }
+                    if (imported > 0 && indexer.skipped == imported) {
+                        throw new DSpaceSolrIndexerException("No item was imported, see the log");
+                    }
                 } else if (COMMAND_CLEAN_CACHE.equals(command)) {
                     cleanCache(itemCacheService, cacheService);
                 } else if (COMMAND_COMPILE_ITEMS.equals(command)) {
@@ -735,10 +754,10 @@ public class XOAI {
                 usage();
             }
         } catch (Throwable ex) {
-            if (!searchForReason(ex)) {
-                ex.printStackTrace();
-            }
+            searchForReason(ex);
             log.error(ex.getMessage(), ex);
+            // The launcher prints the error and ends with the code 1
+            throw ex;
         } finally {
             // Abort our context, if still open
             if (ctx != null && ctx.isValid()) {

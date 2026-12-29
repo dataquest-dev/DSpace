@@ -14,15 +14,18 @@ import java.sql.SQLException;
 import java.text.SimpleDateFormat;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import com.lyncode.xoai.dataprovider.xml.xoai.Element;
 import com.lyncode.xoai.dataprovider.xml.xoai.Metadata;
@@ -142,6 +145,14 @@ public class ItemUtils {
     };
 
     /**
+     * @param bundle the bundle
+     * @return the files of the bundle, without the nulls that a gap in their order leaves in the list
+     */
+    public static List<Bitstream> getFiles(Bundle bundle) {
+        return bundle.getBitstreams().stream().filter(Objects::nonNull).collect(Collectors.toList());
+    }
+
+    /**
      * @return the effective names of bundles excluded from OAI-PMH exposure,
      * using {@code oai.bundle.excluded} when configured, or the default
      * excluded bundle list otherwise.
@@ -188,13 +199,11 @@ public class ItemUtils {
 
             Element bitstreams = create("bitstreams");
             bundle.getElement().add(bitstreams);
-            List<Bitstream> bits = b.getBitstreams();
+            List<Bitstream> bits = getFiles(b);
+            if (bits.size() < b.getBitstreams().size()) {
+                log.warn("A number is missing in the order of the files, check item uuid: {}", item.getID());
+            }
             for (Bitstream bit : bits) {
-                // Check if bitstream is null and log the error
-                if (bit == null) {
-                    log.error("Null bitstream found, check item uuid: " + item.getID());
-                    break;
-                }
                 boolean primary = false;
                 // Check if current bitstream is in original bundle + 1 of the 2 following
                 // Bitstream = primary bitstream in bundle -> true
@@ -298,7 +307,7 @@ public class ItemUtils {
      * later and none is closed for good, otherwise {@link #ACCESS_RESTRICTED}
      */
     public static String getAnonymousAccess(Context context, Item item) throws SQLException {
-        return getAnonymousAccess(context, item, Map.of(), Map.of());
+        return getAnonymousAccess(context, item, new HashMap<>(), Map.of());
     }
 
     private static String getAnonymousAccess(Context context, Item item,
@@ -310,15 +319,11 @@ public class ItemUtils {
         int embargoed = 0;
         Group anonymous = groupService.findByName(context, Group.ANONYMOUS);
         for (Bundle bundle : itemService.getBundles(item, Constants.CONTENT_BUNDLE_NAME)) {
-            for (Bitstream bitstream : bundle.getBitstreams()) {
+            for (Bitstream bitstream : getFiles(bundle)) {
                 files++;
                 boolean readNow = false;
                 boolean readLater = false;
-                List<ResourcePolicy> policies = policiesByBitstream.get(bitstream.getID());
-                if (policies == null) {
-                    policies = authorizeService.getPoliciesActionFilter(context, bitstream, Constants.READ);
-                }
-                for (ResourcePolicy policy : policies) {
+                for (ResourcePolicy policy : getReadPolicies(context, bitstream, policiesByBitstream)) {
                     if (!includesAnonymous(context, policy.getGroup(), anonymous)) {
                         continue;
                     }
@@ -351,6 +356,19 @@ public class ItemUtils {
             return ACCESS_EMBARGO;
         }
         return ACCESS_RESTRICTED;
+    }
+
+    /**
+     * @return the READ policies of the file, they are read only once for one record
+     */
+    private static List<ResourcePolicy> getReadPolicies(Context context, Bitstream bitstream,
+            Map<UUID, List<ResourcePolicy>> policiesByBitstream) throws SQLException {
+        List<ResourcePolicy> policies = policiesByBitstream.get(bitstream.getID());
+        if (policies == null) {
+            policies = authorizeService.getPoliciesActionFilter(context, bitstream, Constants.READ);
+            policiesByBitstream.put(bitstream.getID(), policies);
+        }
+        return policies;
     }
 
     /**
@@ -473,16 +491,44 @@ public class ItemUtils {
             || (anonymous != null && groupService.isParentOf(context, group, anonymous));
     }
 
-    private static Element createLicenseElement(Context context, Item item)
+    /**
+     * The record says who can read the item and each of its files, so it can change on the dates of all these policies.
+     *
+     * @param context             DSpace context
+     * @param item                the item
+     * @param policiesByBitstream the READ policies of the files that the record used, see {@link #retrieveMetadata}
+     * @return the READ policies with a date of the item and of these files, for groups anonymous users belong to
+     * @throws SQLException if database error
+     */
+    public static List<ResourcePolicy> getAnonymousReadPoliciesWithDates(Context context, Item item,
+            Map<UUID, List<ResourcePolicy>> policiesByBitstream) throws SQLException {
+        List<ResourcePolicy> all = new ArrayList<>(
+                authorizeService.getPoliciesActionFilter(context, item, Constants.READ));
+        policiesByBitstream.values().forEach(all::addAll);
+        Group anonymous = groupService.findByName(context, Group.ANONYMOUS);
+        List<ResourcePolicy> policies = new ArrayList<>();
+        for (ResourcePolicy policy : all) {
+            if ((policy.getStartDate() != null || policy.getEndDate() != null)
+                    && includesAnonymous(context, policy.getGroup(), anonymous)) {
+                policies.add(policy);
+            }
+        }
+        return policies;
+    }
+
+    private static Element createLicenseElement(Context context, Item item,
+            Map<UUID, List<ResourcePolicy>> policiesByBitstream)
             throws SQLException, AuthorizeException, IOException {
         Element license = create("license");
         List<Bundle> licBundles;
         licBundles = itemService.getBundles(item, Constants.LICENSE_BUNDLE_NAME);
         if (!licBundles.isEmpty()) {
             Bundle licBundle = licBundles.get(0);
-            List<Bitstream> licBits = licBundle.getBitstreams();
+            List<Bitstream> licBits = getFiles(licBundle);
             if (!licBits.isEmpty()) {
                 Bitstream licBit = licBits.get(0);
+                // The caller looks at the dates in them, also when the bundle is not in the record
+                getReadPolicies(context, licBit, policiesByBitstream);
                 if (authorizeService.authorizeActionBoolean(context, licBit, Constants.READ)) {
                     InputStream in;
 
@@ -562,6 +608,18 @@ public class ItemUtils {
      * @return Structured XML Metadata in XOAI format
      */
     public static Metadata retrieveMetadata(Context context, Item item) {
+        return retrieveMetadata(context, item, new HashMap<>());
+    }
+
+    /**
+     * Utility method to retrieve a structured XML in XOAI format
+     * @param context
+     * @param item
+     * @param policiesByBitstream an empty map, it gets the READ policies of the files that the record used
+     * @return Structured XML Metadata in XOAI format
+     */
+    public static Metadata retrieveMetadata(Context context, Item item,
+            Map<UUID, List<ResourcePolicy>> policiesByBitstream) {
         Metadata metadata;
 
         // read all metadata into Metadata Object
@@ -594,7 +652,6 @@ public class ItemUtils {
 
         //indicate restricted bitstreams -> restricted access
         AtomicBoolean restricted = new AtomicBoolean(false);
-        Map<UUID, List<ResourcePolicy>> policiesByBitstream = new HashMap<>();
         Map<UUID, List<ClarinLicenseResourceMapping>> mappingsByBitstream = new HashMap<>();
 
         try {
@@ -637,7 +694,7 @@ public class ItemUtils {
 
         // Licensing info
         try {
-            Element license = createLicenseElement(context, item);
+            Element license = createLicenseElement(context, item, policiesByBitstream);
             metadata.getElement().add(license);
         } catch (AuthorizeException | IOException | SQLException e) {
             log.warn(e.getMessage(), e);

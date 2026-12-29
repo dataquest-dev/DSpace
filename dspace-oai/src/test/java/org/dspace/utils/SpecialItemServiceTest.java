@@ -9,6 +9,7 @@ package org.dspace.utils;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -21,6 +22,7 @@ import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 
 import org.dspace.content.Bitstream;
@@ -58,6 +60,7 @@ public class SpecialItemServiceTest {
 
     private final BitstreamService bitstreamService = mock(BitstreamService.class);
     private final Bitstream bitstream = mock(Bitstream.class);
+    private final Bundle bundle = mock(Bundle.class);
 
     private MockedConstruction<Context> contextConstruction;
     private MockedStatic<ContentServiceFactory> contentServiceFactory;
@@ -69,7 +72,6 @@ public class SpecialItemServiceTest {
         when(item.getType()).thenReturn(Constants.ITEM);
         MetadataValue hasCmdi = mock(MetadataValue.class);
         when(hasCmdi.getValue()).thenReturn("true");
-        Bundle bundle = mock(Bundle.class);
         when(bundle.getBitstreams()).thenReturn(List.of(bitstream));
 
         ItemService itemService = mock(ItemService.class);
@@ -127,6 +129,17 @@ public class SpecialItemServiceTest {
         assertEquals(CMD_NS, root.getNamespaceURI());
         assertEquals("CMD", root.getLocalName());
         assertEquals("Tom & Jerry", root.getTextContent());
+    }
+
+    @Test
+    public void cmdiIsFoundAlsoAfterAGapInTheOrderOfFiles() throws Exception {
+        when(bundle.getBitstreams()).thenReturn(Arrays.asList(null, bitstream));
+        uploadCmdi("<CMD xmlns=\"" + CMD_NS + "\"/>");
+
+        Document cmdi = (Document) SpecialItemService.getUploadedMetadata(HANDLE);
+
+        assertNotNull(cmdi);
+        assertEquals("CMD", cmdi.getDocumentElement().getLocalName());
     }
 
     private void uploadCmdi(String xml) throws Exception {

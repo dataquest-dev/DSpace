@@ -11,12 +11,15 @@ import static org.hamcrest.CoreMatchers.equalTo;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.fail;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import org.apache.logging.log4j.LogManager;
@@ -285,6 +288,25 @@ public class DefaultAccessStatusHelperTest  extends AbstractUnitTest {
         assertThat("testWithBitstream 3", bitstreamStatus, equalTo(DefaultAccessStatusHelper.OPEN_ACCESS));
         LocalDate bitstreamAvailabilityDate = accessStatusBitstream.getAvailabilityDate();
         assertNull("testWithBitstream 4", bitstreamAvailabilityDate);
+    }
+
+    /**
+     * A gap in the order of the files is null in the list of the files.
+     */
+    @Test
+    public void testWithGapInTheOrderOfFiles() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Bundle bundle = bundleService.create(context, itemWithBitstream, Constants.CONTENT_BUNDLE_NAME);
+        Bitstream bitstream = bitstreamService.create(context, bundle,
+                new ByteArrayInputStream("1".getBytes(StandardCharsets.UTF_8)));
+        context.restoreAuthSystemState();
+        Bundle bundleWithGap = mock(Bundle.class);
+        when(bundleWithGap.getBitstreams()).thenReturn(Arrays.asList(null, bitstream));
+        Item item = mock(Item.class);
+        when(item.getBundles(Constants.CONTENT_BUNDLE_NAME)).thenReturn(List.of(bundleWithGap));
+
+        assertThat(helper.getAnonymousAccessStatusFromItem(context, item, threshold).getStatus(),
+                equalTo(DefaultAccessStatusHelper.OPEN_ACCESS));
     }
 
     /**
