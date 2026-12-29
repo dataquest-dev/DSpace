@@ -27,6 +27,7 @@ import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import javax.xml.stream.XMLStreamException;
@@ -56,6 +57,7 @@ import org.dspace.content.Bitstream;
 import org.dspace.content.Bundle;
 import org.dspace.content.Collection;
 import org.dspace.content.Community;
+import org.dspace.content.DSpaceObject;
 import org.dspace.content.Item;
 import org.dspace.content.MetadataField;
 import org.dspace.content.MetadataValue;
@@ -423,27 +425,46 @@ public class XOAI {
     }
 
     /**
-     * Method to get the most recent date on which the item changed concerning the
-     * OAI deleted status (policy start and end dates for all anonymous READ
-     * policies and the standard last modification date)
+     * The record says who can read the item and each of its files, so it can change on the dates of all these policies.
      *
-     * @param item Item
-     * @return date
-     * @throws SQLException
+     * @return the READ policies of the Anonymous group for the item and for its files
      */
-    private Instant getMostRecentModificationDate(Item item) throws SQLException {
-        List<Instant> dates = new LinkedList<>();
-        List<ResourcePolicy> policies = authorizeService.getPoliciesActionFilter(context, item, Constants.READ);
-        for (ResourcePolicy policy : policies) {
-            if ((policy.getGroup() != null) && (policy.getGroup().getName().equals("Anonymous"))) {
-                if (policy.getStartDate() != null) {
-                    dates.add(policy.getStartDate().atStartOfDay(ZoneOffset.UTC).toInstant());
-                }
-                if (policy.getEndDate() != null) {
-                    dates.add(policy.getEndDate().atStartOfDay(ZoneOffset.UTC).toInstant());
+    private List<ResourcePolicy> getAnonymousReadPolicies(Item item) throws SQLException {
+        List<DSpaceObject> objects = new ArrayList<>(List.of(item));
+        for (Bundle bundle : item.getBundles()) {
+            objects.addAll(bundle.getBitstreams());
+        }
+        // A gap in the order of the files is null in the list
+        objects.removeIf(Objects::isNull);
+        List<ResourcePolicy> policies = new ArrayList<>();
+        for (DSpaceObject dso : objects) {
+            for (ResourcePolicy policy : authorizeService.getPoliciesActionFilter(context, dso, Constants.READ)) {
+                if ((policy.getGroup() != null) && (policy.getGroup().getName().equals("Anonymous"))) {
+                    policies.add(policy);
                 }
             }
-            context.uncacheEntity(policy);
+        }
+        return policies;
+    }
+
+    /**
+     * Method to get the most recent date on which the item changed concerning the
+     * OAI deleted status and the access to its files (policy start and end dates for
+     * all anonymous READ policies and the standard last modification date)
+     *
+     * @param item Item
+     * @param policies all anonymous READ policies
+     * @return date
+     */
+    private Instant getMostRecentModificationDate(Item item, List<ResourcePolicy> policies) {
+        List<Instant> dates = new LinkedList<>();
+        for (ResourcePolicy policy : policies) {
+            if (policy.getStartDate() != null) {
+                dates.add(policy.getStartDate().atStartOfDay(ZoneOffset.UTC).toInstant());
+            }
+            if (policy.getEndDate() != null) {
+                dates.add(policy.getEndDate().atStartOfDay(ZoneOffset.UTC).toInstant());
+            }
         }
         dates.add(item.getLastModified());
         Collections.sort(dates);
@@ -486,10 +507,11 @@ public class XOAI {
         boolean isPublic = isEmbargoed ? (isIndexed ? isCurrentlyVisible : false) : true;
         doc.addField("item.public", isPublic);
 
-        // if the visibility of the item will change in the future due to an
-        // embargo, mark it as such.
+        // if the visibility of the item or of its files will change in the
+        // future due to an embargo, mark it as such.
 
-        doc.addField("item.willChangeStatus", willChangeStatus(item));
+        List<ResourcePolicy> policies = getAnonymousReadPolicies(item);
+        doc.addField("item.willChangeStatus", willChangeStatus(policies));
 
         /*
          * Mark an item as deleted not only if it is withdrawn, but also if it is made
@@ -516,7 +538,7 @@ public class XOAI {
          * date and take the most recent of those which have already passed.
          */
         doc.addField("item.lastmodified",
-                SolrUtils.getDateFormatter().format(this.getMostRecentModificationDate(item)));
+                SolrUtils.getDateFormatter().format(this.getMostRecentModificationDate(item, policies)));
 
         if (item.getSubmitter() != null) {
             doc.addField("item.submitter", item.getSubmitter().getEmail());
@@ -588,18 +610,14 @@ public class XOAI {
         return doc;
     }
 
-    private boolean willChangeStatus(Item item) throws SQLException {
-        List<ResourcePolicy> policies = authorizeService.getPoliciesActionFilter(context, item, Constants.READ);
+    private boolean willChangeStatus(List<ResourcePolicy> policies) {
         for (ResourcePolicy policy : policies) {
-            if ((policy.getGroup() != null) && (policy.getGroup().getName().equals("Anonymous"))) {
-                if (policy.getStartDate() != null && policy.getStartDate().isAfter(LocalDate.now(ZoneOffset.UTC))) {
-                    return true;
-                }
-                if (policy.getEndDate() != null && policy.getEndDate().isAfter(LocalDate.now(ZoneOffset.UTC))) {
-                    return true;
-                }
+            if (policy.getStartDate() != null && policy.getStartDate().isAfter(LocalDate.now(ZoneOffset.UTC))) {
+                return true;
             }
-            context.uncacheEntity(policy);
+            if (policy.getEndDate() != null && policy.getEndDate().isAfter(LocalDate.now(ZoneOffset.UTC))) {
+                return true;
+            }
         }
         return false;
     }
