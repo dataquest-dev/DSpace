@@ -599,8 +599,8 @@ public class HandleServiceImpl implements HandleService {
     }
 
     /**
-     * The context holds a list of events; fetch (and consume) the one of the object carrying the owning-collection UUID
-     * published at submission time, identified by its special detail prefix.
+     * The context holds a list of events; fetch (and consume) the one carrying the owning-collection UUID
+     * published at submission time of this object, identified by its special detail prefix.
      *
      * @param context DSpace context
      * @param dso     object which gets the handle

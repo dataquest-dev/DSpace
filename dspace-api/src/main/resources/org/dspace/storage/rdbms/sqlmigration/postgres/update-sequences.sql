@@ -59,11 +59,11 @@ SELECT setval('workspaceitem_seq', max(workspace_item_id)) FROM workspaceitem;
 -- we need to ensure the next assigned handle will *always* be unique.  So, 'handle_seq'
 -- always needs to be set to the value of the *largest* handle suffix.  That way when the
 -- next handle is assigned, it will use the next largest number. This query does the following:
---  For all 'handle' values which have a number in their suffix, also after a subprefix (1234/5 and 1234/1-5),
+--  For all 'handle' values which end with a number, also after a subprefix (1234/5 and 1234/1-5),
 --  find the maximum number and set the 'handle_seq' to it. The sequence never goes back.
---  Numbers longer than 7 digits are skipped, they do not come from the sequence.
+--  Numbers longer than 7 digits are skipped, people chose them. With more than 9999999 handles raise this limit.
 SELECT setval('handle_seq',
-              GREATEST((SELECT last_value FROM handle_seq),
-                       (SELECT max(CAST(substring(handle from '[0-9]+$') AS BIGINT))
+              GREATEST((SELECT max(CAST(substring(handle from '[0-9]+$') AS BIGINT))
                             FROM handle
-                            WHERE handle ~ '[/-][0-9]{1,7}$')));
+                            WHERE handle ~ '[/-][0-9]{1,7}$'),
+                       (SELECT last_value FROM handle_seq)));
