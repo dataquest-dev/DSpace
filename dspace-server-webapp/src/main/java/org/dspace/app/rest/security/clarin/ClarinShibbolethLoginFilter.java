@@ -148,7 +148,8 @@ public class ClarinShibbolethLoginFilter extends StatelessLoginFilter {
             email = clarinVerificationToken.getEmail();
         } else {
             shib_headers = new ShibHeaders(req);
-            email = shibAuthentication.findSingleAttribute(req, emailHeader);
+            email = shibAuthentication.getEmailAcceptedOrNull(
+                    shibAuthentication.findSingleAttribute(req, emailHeader));
         }
 
         try {

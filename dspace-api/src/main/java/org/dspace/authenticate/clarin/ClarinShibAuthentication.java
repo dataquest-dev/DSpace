@@ -1474,8 +1474,8 @@ public class ClarinShibAuthentication implements AuthenticationMethod {
         // Step 2: Sort the email list alphabetically
         emails.sort(String::compareToIgnoreCase);
 
-        // Step 3: Get the first sorted email
-        return emails.get(0);
+        // Step 3: Get the first sorted email, there is none in a value with separators only
+        return emails.isEmpty() ? null : emails.get(0);
     }
 
     /**
