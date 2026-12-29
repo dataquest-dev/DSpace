@@ -231,17 +231,18 @@ public class SitemapRestControllerIT extends AbstractControllerIntegrationTest {
     }
 
     @Test
-    public void testSitemap_isShownInTheBrowserAndHasTheDatesOfItems() throws Exception {
+    public void testSitemap_isADownloadAndHasTheDatesOfItems() throws Exception {
         MvcResult result = getClient().perform(get("/" + SITEMAPS_ENDPOINT + "/sitemap0.xml")
                                           .header("Accept", "text/html,application/xml;q=0.9,*/*;q=0.8"))
                                       .andExpect(status().isOk())
                                       .andReturn();
 
         String disposition = result.getResponse().getHeader("Content-Disposition");
-        assertFalse(disposition, StringUtils.contains(disposition, "attachment"));
+        assertTrue(disposition, StringUtils.startsWith(disposition, "attachment"));
         String itemUrl = configurationService.getProperty("dspace.ui.url") + "/items/" + item1.getID();
-        String afterItemUrl = StringUtils.substringAfter(result.getResponse().getContentAsString(), itemUrl);
-        assertTrue(StringUtils.substringBefore(afterItemUrl, "</url>").contains("<lastmod>"));
+        String content = result.getResponse().getContentAsString();
+        String afterItemUrl = StringUtils.substringAfter(content, itemUrl);
+        assertTrue(content, StringUtils.substringBefore(afterItemUrl, "</url>").contains("<lastmod>"));
     }
 
     @Test
