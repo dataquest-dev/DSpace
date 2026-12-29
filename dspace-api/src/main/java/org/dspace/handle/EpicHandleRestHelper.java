@@ -17,6 +17,7 @@ import jakarta.ws.rs.client.ClientBuilder;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.client.Invocation;
 import jakarta.ws.rs.client.WebTarget;
+import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
@@ -71,6 +72,24 @@ public class EpicHandleRestHelper {
 
         return client.target(uri).path(prefix).path(suffix)
                 .request(MediaType.APPLICATION_JSON)
+                .put(Entity.json(jsonData));
+    }
+
+    /**
+     * Create a handle with the given suffix. The PID service answers 412 when the handle already exists.
+     */
+    public static Response createHandleWithSuffix(String pidServiceURL, String prefix, String suffix,
+                                                  String jsonData) {
+        URI uri;
+        try {
+            uri = new URI(pidServiceURL);
+        } catch (URISyntaxException e) {
+            return invalidUriResponse();
+        }
+
+        return client.target(uri).path(prefix).path(suffix)
+                .request(MediaType.APPLICATION_JSON)
+                .header(HttpHeaders.IF_NONE_MATCH, "*")
                 .put(Entity.json(jsonData));
     }
 

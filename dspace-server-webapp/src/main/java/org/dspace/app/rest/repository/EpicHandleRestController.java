@@ -29,6 +29,7 @@ import org.apache.logging.log4j.Logger;
 import org.dspace.app.rest.converter.ConverterService;
 import org.dspace.app.rest.exception.DSpaceBadRequestException;
 import org.dspace.app.rest.exception.RepositoryMethodNotImplementedException;
+import org.dspace.app.rest.exception.UnprocessableEntityException;
 import org.dspace.app.rest.model.EpicHandleRest;
 import org.dspace.app.rest.model.hateoas.EpicHandleResource;
 import org.dspace.app.rest.projection.Projection;
@@ -108,6 +109,36 @@ public class EpicHandleRestController extends DSpaceRestRepository<EpicHandleRes
             String pid = epicHandleService.createHandle(prefix, subPrefix, subSuffix, url);
             return getResponseForNewHandle(request, pid, url, true);
         } catch (WebApplicationException ex) {
+            throw toDSpaceException(ex);
+        }
+    }
+
+    /**
+     * Create a handle with the given suffix. Unlike PUT, it does not change a handle that already exists.
+     */
+    @PreAuthorize("hasAuthority('ADMIN')")
+    @RequestMapping(method = RequestMethod.POST, path = "{prefix}/{suffix}")
+    public ResponseEntity<?> createHandleWithSuffix(@PathVariable String prefix,
+                                                    @PathVariable String suffix,
+                                                    HttpServletRequest request)
+            throws IOException, URISyntaxException {
+        checkPidServiceConfigured();
+        String url = request.getParameter("url");
+        if (url == null) {
+            throw new DSpaceBadRequestException("Epic handle URL is required");
+        }
+        String existsMessage = "The handle " + prefix + "/" + suffix + " already exists";
+        try {
+            if (epicHandleService.handleExists(prefix, suffix)) {
+                throw new UnprocessableEntityException(existsMessage);
+            }
+            String pid = epicHandleService.createHandleWithSuffix(prefix, suffix, url);
+            return getResponseForNewHandle(request, pid, url, false);
+        } catch (WebApplicationException ex) {
+            // somebody created the handle after the check above
+            if (ex.getResponse().getStatus() == Response.Status.PRECONDITION_FAILED.getStatusCode()) {
+                throw new UnprocessableEntityException(existsMessage);
+            }
             throw toDSpaceException(ex);
         }
     }

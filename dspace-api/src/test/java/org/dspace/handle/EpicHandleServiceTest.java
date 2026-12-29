@@ -12,6 +12,7 @@ import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -88,6 +89,8 @@ public class EpicHandleServiceTest extends AbstractDSpaceTest {
             String mockedResponse = getResource("/org/dspace/handle/epicCreateHandleResponse.json");
             String requestJson = "[{\"type\":\"URL\",\"parsed_data\":\"" + UPDATED_TEST_URL + "\"}]";
             try (MockedStatic<EpicHandleRestHelper> mockedHelper = Mockito.mockStatic(EpicHandleRestHelper.class)) {
+                mockedHelper.when(() -> EpicHandleRestHelper.getHandle(any(), any(), any()))
+                        .thenReturn(Response.status(Response.Status.NOT_FOUND).build());
                 // TEST OK Request in case Handle is created
                 mockedHelper.when(() ->
                                 EpicHandleRestHelper.updateHandle(pidServiceUrl, PREFIX, SUFFIX, requestJson))
@@ -106,6 +109,29 @@ public class EpicHandleServiceTest extends AbstractDSpaceTest {
                 assertThrows("HTTP 405 Method Not Allowed", WebApplicationException.class, () ->
                         epicHandleService.createOrUpdateHandle("invalid", SUFFIX, UPDATED_TEST_URL));
             }
+        }
+    }
+
+    @Test
+    public void testUpdateHandleKeepsTheOtherValues() throws IOException {
+        String record = "[{\"idx\":1,\"type\":\"URL\",\"parsed_data\":\"" + TEST_URL + "\"}," +
+                "{\"idx\":2,\"type\":\"TITLE\",\"parsed_data\":\"Test title\"}," +
+                "{\"idx\":3,\"type\":\"REPORTEMAIL\",\"parsed_data\":\"test@example.org\"}," +
+                "{\"idx\":100,\"type\":\"HS_ADMIN\",\"parsed_data\":{\"adminId\":\"0.NA/11148\"}}]";
+        try (MockedStatic<EpicHandleRestHelper> mockedHelper = Mockito.mockStatic(EpicHandleRestHelper.class)) {
+            mockedHelper.when(() -> EpicHandleRestHelper.getHandle(pidServiceUrl, PREFIX, SUFFIX))
+                    .thenReturn(new MockResponse<>(Response.Status.OK, record));
+            mockedHelper.when(() -> EpicHandleRestHelper.updateHandle(any(), any(), any(), any()))
+                    .thenReturn(Response.status(Response.Status.NO_CONTENT).build());
+
+            assertNull(epicHandleService.createOrUpdateHandle(PREFIX, SUFFIX, UPDATED_TEST_URL));
+
+            // the PID service replaces the whole record and adds HS_ADMIN itself
+            String requestJson = "[{\"type\":\"URL\",\"parsed_data\":\"" + UPDATED_TEST_URL + "\"}," +
+                    "{\"type\":\"TITLE\",\"parsed_data\":\"Test title\"}," +
+                    "{\"type\":\"REPORTEMAIL\",\"parsed_data\":\"test@example.org\"}]";
+            mockedHelper.verify(() ->
+                    EpicHandleRestHelper.updateHandle(pidServiceUrl, PREFIX, SUFFIX, requestJson));
         }
     }
 

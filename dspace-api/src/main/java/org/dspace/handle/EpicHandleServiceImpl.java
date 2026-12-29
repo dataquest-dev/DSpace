@@ -66,23 +66,13 @@ public class EpicHandleServiceImpl implements EpicHandleService {
     @Override
     public String resolveURLForHandle(String prefix, String suffix) throws IOException {
         initialize();
-        try (Response response = EpicHandleRestHelper.getHandle(pidServiceUrl, prefix, suffix)) {
-            if (response.getStatus() == Response.Status.NOT_FOUND.getStatusCode()) {
-                return null;
-            }
-            if (response.getStatus() != Response.Status.OK.getStatusCode()) {
-                throw new WebApplicationException(response);
-            }
-            String jsonResponse = response.readEntity(String.class);
+        return getUrlFromEpicDataList(getHandleValues(prefix, suffix));
+    }
 
-            List<EpicPidData> epicPidDataList = objectMapper.readValue(jsonResponse, new TypeReference<>() {
-            });
-
-            return epicPidDataList.stream()
-                    .filter(epicPidData -> "URL".equals(epicPidData.getType()))
-                    .map(epicPidData -> epicPidData.getParsedData().toString())
-                    .findFirst().orElse(null);
-        }
+    @Override
+    public boolean handleExists(String prefix, String suffix) throws IOException {
+        initialize();
+        return !getHandleValues(prefix, suffix).isEmpty();
     }
 
     @Override
@@ -129,11 +119,32 @@ public class EpicHandleServiceImpl implements EpicHandleService {
     }
 
     @Override
-    public String createOrUpdateHandle(String prefix, String suffix, String url) throws IOException {
+    public String createHandleWithSuffix(String prefix, String suffix, String url) throws IOException {
         initialize();
         String jsonData = getJsonDataForUrl(objectMapper, url).toString();
+        try (Response response =
+                     EpicHandleRestHelper.createHandleWithSuffix(pidServiceUrl, prefix, suffix, jsonData)) {
+            if (response.getStatus() != Response.Status.CREATED.getStatusCode()) {
+                throw new WebApplicationException(response);
+            }
+            return objectMapper.readValue(response.readEntity(String.class), EpicPid.class).getHandle();
+        }
+    }
 
-        try (Response response = EpicHandleRestHelper.updateHandle(pidServiceUrl, prefix, suffix, jsonData)) {
+    @Override
+    public String createOrUpdateHandle(String prefix, String suffix, String url) throws IOException {
+        initialize();
+        ArrayNode values = getJsonDataForUrl(objectMapper, url);
+        // The request replaces the whole record, so it has to contain also the values that do not change.
+        // HS_ADMIN is added by the PID service.
+        for (EpicPidData value : getHandleValues(prefix, suffix)) {
+            if (!"URL".equals(value.getType()) && !"HS_ADMIN".equals(value.getType())) {
+                values.addObject().put("type", value.getType()).putPOJO("parsed_data", value.getParsedData());
+            }
+        }
+
+        try (Response response =
+                     EpicHandleRestHelper.updateHandle(pidServiceUrl, prefix, suffix, values.toString())) {
             if (response.getStatus() == Response.Status.NO_CONTENT.getStatusCode()) {
                 return null;
             } else if (response.getStatus() == Response.Status.CREATED.getStatusCode()) {
@@ -167,6 +178,21 @@ public class EpicHandleServiceImpl implements EpicHandleService {
             String jsonResponse = response.readEntity(String.class);
             List<String> epicPids = objectMapper.readValue(jsonResponse, new TypeReference<>() {});
             return epicPids.size();
+        }
+    }
+
+    /**
+     * Load all values of a handle, the list is empty when the handle does not exist.
+     */
+    private List<EpicPidData> getHandleValues(String prefix, String suffix) throws IOException {
+        try (Response response = EpicHandleRestHelper.getHandle(pidServiceUrl, prefix, suffix)) {
+            if (response.getStatus() == Response.Status.NOT_FOUND.getStatusCode()) {
+                return List.of();
+            }
+            if (response.getStatus() != Response.Status.OK.getStatusCode()) {
+                throw new WebApplicationException(response);
+            }
+            return objectMapper.readValue(response.readEntity(String.class), new TypeReference<>() { });
         }
     }
 
