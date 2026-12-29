@@ -170,6 +170,8 @@ public class DSpaceApiExceptionControllerAdvice extends ResponseEntityExceptionH
      */
     @ExceptionHandler({
         RESTEmptyWorkflowGroupException.class,
+        EPersonEmailTakenException.class,
+        MetadataFieldInUseException.class,
         EPersonNameNotProvidedException.class,
         GroupNameNotProvidedException.class,
         GroupHasPendingWorkflowTasksException.class,

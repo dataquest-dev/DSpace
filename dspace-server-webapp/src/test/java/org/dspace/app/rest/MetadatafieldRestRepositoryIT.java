@@ -31,8 +31,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.dspace.app.rest.matcher.MetadataFieldMatcher;
 import org.dspace.app.rest.model.MetadataFieldRest;
 import org.dspace.app.rest.test.AbstractControllerIntegrationTest;
+import org.dspace.builder.CollectionBuilder;
+import org.dspace.builder.CommunityBuilder;
+import org.dspace.builder.ItemBuilder;
 import org.dspace.builder.MetadataFieldBuilder;
 import org.dspace.builder.MetadataSchemaBuilder;
+import org.dspace.content.Collection;
+import org.dspace.content.Community;
+import org.dspace.content.Item;
 import org.dspace.content.MetadataField;
 import org.dspace.content.MetadataFieldServiceImpl;
 import org.dspace.content.MetadataSchema;
@@ -421,6 +427,28 @@ public class MetadatafieldRestRepositoryIT extends AbstractControllerIntegration
                                                                                  )))
                    .andExpect(jsonPath("$.page.size", is(20)))
                    .andExpect(jsonPath("$.page.totalElements", is(1)));
+    }
+
+    @Test
+    public void findByFieldName_query_underscoreAndHyphen() throws Exception {
+        context.turnOffAuthorisationSystem();
+        MetadataField underscore = MetadataFieldBuilder
+            .createMetadataField(context, "tester1_note", "my_qualifier", "").build();
+        MetadataField hyphen = MetadataFieldBuilder.createMetadataField(context, "tester1-note", null, "").build();
+        context.restoreAuthSystemState();
+        String schema = underscore.getMetadataSchema().getName();
+
+        for (String query : List.of(schema + ".tester1_", schema + ".tester1_note.my_q", "tester1_note.my_",
+            "my_qual")) {
+            getClient().perform(get(SEARCH_BYFIELDNAME_ENDPOINT).param("query", query))
+                       .andExpect(status().isOk())
+                       .andExpect(jsonPath("$._embedded.metadatafields", Matchers.contains(
+                           MetadataFieldMatcher.matchMetadataField(underscore))));
+        }
+        getClient().perform(get(SEARCH_BYFIELDNAME_ENDPOINT).param("query", schema + ".tester1-"))
+                   .andExpect(status().isOk())
+                   .andExpect(jsonPath("$._embedded.metadatafields", Matchers.contains(
+                       MetadataFieldMatcher.matchMetadataField(hyphen))));
     }
 
     @Test
@@ -888,6 +916,32 @@ public class MetadatafieldRestRepositoryIT extends AbstractControllerIntegration
 
         getClient().perform(get("/api/core/metadatafields/" + metadataField.getID()))
                    .andExpect(status().isNotFound());
+    }
+
+    @Test
+    public void deleteOfAFieldWithValuesIsRefused() throws Exception {
+        context.turnOffAuthorisationSystem();
+        MetadataField metadataField = MetadataFieldBuilder.createMetadataField(context, ELEMENT, QUALIFIER, SCOPE_NOTE)
+                                                          .build();
+        String schema = metadataField.getMetadataSchema().getName();
+        Community community = CommunityBuilder.createCommunity(context).build();
+        Collection collection = CollectionBuilder.createCollection(context, community).build();
+        Item item = ItemBuilder.createItem(context, collection)
+                               .withMetadata(schema, ELEMENT, QUALIFIER, "a value").build();
+        context.restoreAuthSystemState();
+        String token = getAuthToken(admin.getEmail(), password);
+        String fieldName = schema + "." + ELEMENT + "." + QUALIFIER;
+
+        getClient(token).perform(delete("/api/core/metadatafields/" + metadataField.getID()))
+                        .andExpect(status().isUnprocessableEntity())
+                        .andExpect(status().reason(Matchers.is(
+                            "The metadata field cannot be deleted because it has values")));
+
+        getClient(token).perform(get("/api/core/metadatafields/" + metadataField.getID()))
+                        .andExpect(status().isOk());
+        getClient(token).perform(get("/api/core/items/" + item.getID()))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.metadata['" + fieldName + "'][0].value", Matchers.is("a value")));
     }
 
     @Test

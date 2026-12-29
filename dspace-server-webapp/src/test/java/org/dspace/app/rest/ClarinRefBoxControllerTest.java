@@ -10,6 +10,7 @@ package org.dspace.app.rest;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.junit.Assert.assertEquals;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
@@ -77,6 +78,14 @@ public class ClarinRefBoxControllerTest {
         assertThat(displayText, not(containsString("<script")));
         assertThat(displayText, containsString(
                 "href=\"https://example.org/&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;\""));
+    }
+
+    @Test
+    public void displayTextIsOneLine() throws Exception {
+        String displayText = displayText("Doe, John", "2024-01-01", "A long\n  title", "https://hdl.handle.net/" + HANDLE);
+
+        assertEquals("Doe, John, 2024, <i>A long title</i>, Repository, <a href=\"https://hdl.handle.net/" + HANDLE
+            + "\">https://hdl.handle.net/" + HANDLE + "</a>.", displayText);
     }
 
     @Test

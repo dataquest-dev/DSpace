@@ -15,6 +15,7 @@ import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.is;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThat;
 import static org.junit.Assert.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -522,6 +523,28 @@ public class ScriptRestRepositoryIT extends AbstractControllerIntegrationTest {
         } finally {
             ProcessBuilder.deleteProcess(idRef.get());
         }
+    }
+
+    @Test
+    public void refusedFilesLeaveNoProcess() throws Exception {
+        String token = getAuthToken(admin.getEmail(), password);
+        int processes = processService.countTotal(context);
+
+        // a path in the name of the file
+        postMetadataImport(token, "{\"name\": \"-f\", \"value\": \"../a.csv\"}", "../a.csv");
+        // the file from the parameter is not in the request
+        postMetadataImport(token, "{\"name\": \"-f\", \"value\": \"b.csv\"}", "a.csv");
+        postMetadataImport(token, "{\"name\": \"--file=b.csv\"}", "a.csv");
+
+        assertEquals(processes, processService.countTotal(context));
+    }
+
+    private void postMetadataImport(String token, String parameter, String fileName) throws Exception {
+        getClient(token)
+            .perform(multipart("/api/system/scripts/metadata-import/processes")
+                         .file(new MockMultipartFile("file", fileName, MediaType.TEXT_PLAIN_VALUE, "id".getBytes()))
+                         .param("properties", "[" + parameter + "]"))
+            .andExpect(status().isUnprocessableEntity());
     }
 
     @Test

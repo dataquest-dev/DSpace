@@ -402,12 +402,13 @@ public class ClarinRefBoxController {
             }
             sb.append(escapeHtml(year));
         }
-        sb.append(", \n  <i>").append(escapeHtml(title)).append("</i>");
+        sb.append(", <i>").append(escapeHtml(title)).append("</i>");
         if (repository != null && !repository.isEmpty()) {
             sb.append(", ").append(escapeHtml(repository));
         }
-        sb.append(", \n  ").append(formatIdentifier(identifier)).append(".");
-        return sb.toString();
+        sb.append(", ").append(formatIdentifier(identifier)).append(".");
+        // the copy button copies the text as it is, also with the line breaks
+        return StringUtils.normalizeSpace(sb.toString());
     }
 
     /**

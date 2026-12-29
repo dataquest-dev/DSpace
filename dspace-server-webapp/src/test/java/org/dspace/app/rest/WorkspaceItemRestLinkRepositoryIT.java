@@ -24,14 +24,19 @@ import org.dspace.builder.WorkspaceItemBuilder;
 import org.dspace.content.Collection;
 import org.dspace.content.Community;
 import org.dspace.content.WorkspaceItem;
+import org.dspace.content.service.ItemService;
 import org.dspace.eperson.EPerson;
 import org.hamcrest.Matchers;
 import org.junit.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * Test suite for the WorkspaceItem Link repositories
  */
 public class WorkspaceItemRestLinkRepositoryIT extends AbstractControllerIntegrationTest {
+
+    @Autowired
+    private ItemService itemService;
 
 
     @Test
@@ -218,5 +223,23 @@ public class WorkspaceItemRestLinkRepositoryIT extends AbstractControllerIntegra
 
     }
 
+    @Test
+    public void workspaceItemWithoutASubmitterHasNoSubmitter() throws Exception {
+        context.turnOffAuthorisationSystem();
+        parentCommunity = CommunityBuilder.createCommunity(context).build();
+        Collection collection = CollectionBuilder.createCollection(context, parentCommunity).build();
+        WorkspaceItem witem = WorkspaceItemBuilder.createWorkspaceItem(context, collection)
+            .withTitle("Item of a deleted person").build();
+        witem.getItem().setSubmitter(null);
+        itemService.update(context, witem.getItem());
+        context.restoreAuthSystemState();
 
+        String token = getAuthToken(admin.getEmail(), password);
+        getClient(token).perform(get("/api/submission/workspaceitems/" + witem.getID() + "/submitter"))
+                        .andExpect(status().isNoContent());
+        getClient(token).perform(get("/api/submission/workspaceitems/" + witem.getID()).param("embed", "submitter"))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.id", Matchers.is(witem.getID())))
+                        .andExpect(jsonPath("$._embedded.submitter").doesNotExist());
+    }
 }

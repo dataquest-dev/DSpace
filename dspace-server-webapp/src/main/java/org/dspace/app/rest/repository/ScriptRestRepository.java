@@ -8,6 +8,7 @@
 package org.dspace.app.rest.repository;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -17,6 +18,9 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.commons.cli.CommandLine;
+import org.apache.commons.cli.DefaultParser;
+import org.apache.commons.cli.Option;
 import org.apache.commons.cli.ParseException;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.LogManager;
@@ -116,10 +120,12 @@ public class ScriptRestRepository extends DSpaceRestRepository<ScriptRest, Strin
         } catch (IllegalArgumentException e) {
             throw new DSpaceBadRequestException("Illegal argoument " + e.getMessage(), e);
         }
+        List<String> args = constructArgs(dSpaceCommandLineParameters);
+        // before the process is created, so a refused request does not leave one
+        checkFileNames(scriptToExecute, args, files);
         RestDSpaceRunnableHandler restDSpaceRunnableHandler = new RestDSpaceRunnableHandler(
             context.getCurrentUser(), scriptToExecute.getName(), dSpaceCommandLineParameters,
             new HashSet<>(context.getSpecialGroups()));
-        List<String> args = constructArgs(dSpaceCommandLineParameters);
         runDSpaceScript(files, context, scriptToExecute, restDSpaceRunnableHandler, args);
         return converter.toRest(restDSpaceRunnableHandler.getProcess(context), utils.obtainProjection());
     }
@@ -163,7 +169,6 @@ public class ScriptRestRepository extends DSpaceRestRepository<ScriptRest, Strin
                 return;
             }
             if (files != null && !files.isEmpty()) {
-                checkFileNames(dSpaceRunnable, files);
                 processFiles(context, restDSpaceRunnableHandler, files);
             }
             restDSpaceRunnableHandler.schedule(dSpaceRunnable);
@@ -192,10 +197,14 @@ public class ScriptRestRepository extends DSpaceRestRepository<ScriptRest, Strin
     /**
      * This method checks if the files referenced in the options are actually present for the request
      * If this isn't the case, we'll abort the script now instead of creating issues later on
-     * @param dSpaceRunnable   The script that we'll attempt to run
-     * @param files             The list of files in the request
+     * @param script    The script that we'll attempt to run
+     * @param args      The arguments of the script
+     * @param files     The list of files in the request
      */
-    private void checkFileNames(DSpaceRunnable dSpaceRunnable, List<MultipartFile> files) {
+    private void checkFileNames(ScriptConfiguration script, List<String> args, List<MultipartFile> files) {
+        if (files == null || files.isEmpty()) {
+            return;
+        }
         List<String> fileNames = new LinkedList<>();
         for (MultipartFile file : files) {
             String fileName = file.getOriginalFilename();
@@ -211,9 +220,19 @@ public class ScriptRestRepository extends DSpaceRestRepository<ScriptRest, Strin
             }
         }
 
-        List<String> fileNamesFromOptions = dSpaceRunnable.getFileNamesFromInputStreamOptions();
-        if (!fileNames.containsAll(fileNamesFromOptions)) {
-            throw new UnprocessableEntityException("Files given in properties aren't all present in the request");
+        CommandLine commandLine;
+        try {
+            commandLine = new DefaultParser().parse(script.getOptions(), args.toArray(new String[0]));
+        } catch (ParseException e) {
+            // the process will report the wrong arguments
+            return;
+        }
+        for (Option option : commandLine.getOptions()) {
+            String fileName = commandLine.getOptionValue(option);
+            if (option.getType() == InputStream.class && StringUtils.isNotBlank(fileName)
+                && !fileNames.contains(fileName)) {
+                throw new UnprocessableEntityException("Files given in properties aren't all present in the request");
+            }
         }
     }
 

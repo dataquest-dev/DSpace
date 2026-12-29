@@ -4868,6 +4868,28 @@ public class ItemRestRepositoryIT extends AbstractControllerIntegrationTest {
     }
 
     @Test
+    public void itemOfADeletedSubmitterHasNoSubmitter() throws Exception {
+        context.turnOffAuthorisationSystem();
+        EPerson submitter = EPersonBuilder.createEPerson(context).withEmail("deleted@example.org").build();
+        parentCommunity = CommunityBuilder.createCommunity(context).build();
+        Collection collection = CollectionBuilder.createCollection(context, parentCommunity).build();
+        context.setCurrentUser(submitter);
+        Item item = ItemBuilder.createItem(context, collection).withTitle("Item of a deleted person").build();
+        context.restoreAuthSystemState();
+
+        String token = getAuthToken(admin.getEmail(), password);
+        getClient(token).perform(delete("/api/eperson/epersons/" + submitter.getID()))
+                .andExpect(status().isNoContent());
+
+        getClient(token).perform(get("/api/core/items/" + item.getID() + "/submitter"))
+                .andExpect(status().isNoContent());
+        getClient(token).perform(get("/api/core/items/" + item.getID()).param("embed", "submitter"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id", is(item.getID().toString())))
+                .andExpect(jsonPath("$._embedded.submitter").doesNotExist());
+    }
+
+    @Test
     public void findSubmitterWithoutReadAccessTest() throws Exception {
         context.turnOffAuthorisationSystem();
 
