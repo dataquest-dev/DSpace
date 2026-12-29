@@ -9,15 +9,21 @@ package org.dspace.app.rest;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertThrows;
 import static org.mockito.Mockito.when;
 
 import java.io.InputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.SocketTimeoutException;
 import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 
+import com.sun.net.httpserver.HttpServer;
 import org.apache.commons.io.IOUtils;
 import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.impl.client.CloseableHttpClient;
@@ -27,8 +33,10 @@ import org.dspace.builder.ItemBuilder;
 import org.dspace.content.Item;
 import org.dspace.importer.external.crossref.CrossRefImportMetadataSourceServiceImpl;
 import org.dspace.importer.external.datamodel.ImportRecord;
+import org.dspace.importer.external.exception.MetadataSourceException;
 import org.dspace.importer.external.liveimportclient.service.LiveImportClientImpl;
 import org.dspace.importer.external.metadatamapping.MetadatumDTO;
+import org.dspace.services.ConfigurationService;
 import org.junit.Test;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mockito;
@@ -46,6 +54,9 @@ public class CrossRefImportMetadataSourceServiceIT extends AbstractLiveImportInt
 
     @Autowired
     private CrossRefImportMetadataSourceServiceImpl crossRefServiceImpl;
+
+    @Autowired
+    private ConfigurationService configurationService;
 
     @Test
     public void crossRefImportMetadataGetNoRecordsTest() throws Exception {
@@ -132,6 +143,71 @@ public class CrossRefImportMetadataSourceServiceIT extends AbstractLiveImportInt
         } finally {
             liveImportClientImpl.setHttpClient(originalHttpClient);
         }
+    }
+
+    @Test
+    public void crossRefImportMetadataSlowAnswerTest() throws Exception {
+        assertSearchFindsRecords(2000, 0);
+    }
+
+    @Test
+    public void crossRefImportMetadataOneRequestPerSecondTest() throws Exception {
+        assertSearchFindsRecords(0, 1000);
+    }
+
+    /**
+     * @param delay how long Crossref prepares an answer, in milliseconds
+     * @param pause Crossref refuses a request that comes sooner after the previous one, in milliseconds
+     */
+    private void assertSearchFindsRecords(long delay, long pause) throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        try (InputStream crossRefResp = getClass().getResourceAsStream("crossRef-test.json")) {
+            byte[] body = IOUtils.toByteArray(crossRefResp);
+            AtomicLong lastRequest = new AtomicLong();
+            server.createContext("/works", exchange -> {
+                long now = System.currentTimeMillis();
+                boolean isTooSoon = now - lastRequest.getAndSet(now) < pause;
+                try {
+                    Thread.sleep(delay);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                exchange.sendResponseHeaders(isTooSoon ? 429 : 200, body.length);
+                exchange.getResponseBody().write(body);
+                exchange.close();
+            });
+            server.start();
+            crossRefServiceImpl.setUrl("http://localhost:" + server.getAddress().getPort() + "/works");
+
+            assertEquals(2, crossRefServiceImpl.getRecords("test query", 0, 2).size());
+            assertEquals(10, crossRefServiceImpl.getRecordsCount("test query"));
+        } finally {
+            crossRefServiceImpl.setUrl(configurationService.getProperty("crossref.url"));
+            server.stop(0);
+        }
+    }
+
+    @Test
+    public void crossRefImportMetadataNoAnswerTest() throws Exception {
+        CloseableHttpClient originalHttpClient = liveImportClientImpl.getHttpClient();
+        CloseableHttpClient httpClient = Mockito.mock(CloseableHttpClient.class);
+        try {
+            liveImportClientImpl.setHttpClient(httpClient);
+            when(httpClient.execute(ArgumentMatchers.any())).thenThrow(new SocketTimeoutException("Read timed out"));
+            assertSearchFails();
+
+            CloseableHttpResponse response = mockResponse("", 503, "Service Unavailable");
+            Mockito.doReturn(response).when(httpClient).execute(ArgumentMatchers.any());
+            assertSearchFails();
+        } finally {
+            liveImportClientImpl.setHttpClient(originalHttpClient);
+        }
+    }
+
+    private void assertSearchFails() {
+        assertThrows(MetadataSourceException.class, () -> crossRefServiceImpl.getRecordsCount("test query"));
+        assertThrows(MetadataSourceException.class, () -> crossRefServiceImpl.getRecords("test query", 0, 2));
+        assertThrows(MetadataSourceException.class, () -> crossRefServiceImpl.getRecord("10.26693/jmbs01.02.184"));
     }
 
     @Test(expected = UnsupportedOperationException.class)
