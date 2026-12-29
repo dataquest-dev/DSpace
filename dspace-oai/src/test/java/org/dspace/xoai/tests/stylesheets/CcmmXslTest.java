@@ -1781,6 +1781,16 @@ public class CcmmXslTest extends AbstractXSLTest {
     }
 
     @Test
+    public void ccmmFileUrlWithTheNameInThePathOrQueryIsNoRelatedResource() throws Exception {
+        String base = TEST_SERVER_URL + "/api/core/bitstreams/handle/99999/test-1";
+        for (String link : new String[] {"/a%5B1%5D.txt", "?filename=a%5B1%5D.txt"}) {
+            String result = ccmmOf(add(withOriginalFiles(bitstream("a[1].txt", 1)), "dc",
+                field("relation.haspart", "none", base + link)));
+            assertThat(result, is(ccmm().withXPath("count(//ccmm:related_resource)", equalTo("0"))));
+        }
+    }
+
+    @Test
     public void ccmmAccessUrlCarriesTheConfiguredAnchor() throws Exception {
         String result = apply("ccmm.xsl").withProperty(ANCHOR, "files").to(resource(MAIN));
         assertThat(result, is(ccmm().withXPath(
