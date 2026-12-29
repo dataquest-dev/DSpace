@@ -22,6 +22,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -44,6 +45,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.Arrays;
+import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -108,6 +112,7 @@ import org.dspace.xoai.solr.exceptions.DSpaceSolrIndexerException;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.MockedStatic;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.AutowireCapableBeanFactory;
 import org.springframework.mock.web.MockMultipartFile;
@@ -601,6 +606,24 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
     }
 
     @Test
+    public void nextImportTakesASkippedItemAgainAlsoAfterANewerItem() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Item older = ItemBuilder.createItem(context, context.reloadEntity(collection)).withTitle("Older item").build();
+        context.commit();
+        context.reloadEntity(older).setLastModified(Instant.now().minus(Duration.ofDays(20)));
+        context.commit();
+        context.restoreAuthSystemState();
+        runImport(true);
+        // A change of an item whose record cannot be built takes the item out of the index
+        newIndexerThatCannotIndexTheItem(false).update(Set.of(item.getID()));
+        newIndexerThatCannotIndexTheItem(false).index();
+        createNewerItem();
+
+        runImport(false);
+        assertThat(listRecords(), containsString(TITLE));
+    }
+
+    @Test
     public void indexIsNotClearedWhenTheDateOfTheImportCannotBeStored() throws Exception {
         XOAILastCompilationCacheService brokenService = mock(XOAILastCompilationCacheService.class);
         doThrow(new IOException("Permission denied")).when(brokenService).put(any());
@@ -646,6 +669,14 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
     }
 
     @Test
+    public void importEndsWithAnErrorWhenEveryItemWasSkipped() throws Exception {
+        // The record of an item cannot be built when its last change is in the future
+        context.reloadEntity(item).setLastModified(Instant.now().plus(Duration.ofDays(1)));
+        context.commit();
+        assertThrows(DSpaceSolrIndexerException.class, () -> XOAI.main(new String[] {"import", "-c"}));
+    }
+
+    @Test
     public void embargoOfAFileThatIsNotInTheRecordIsIgnored() throws Exception {
         context.turnOffAuthorisationSystem();
         Bitstream thumbnail;
@@ -683,6 +714,47 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
         assertEquals(open, anonymousAccess(getRecord("ccmm-xml")));
         assertThat(listRecordsFrom(yesterday), containsString(TITLE));
         assertEquals("the item is not imported again every day", 0, countOfItemsThatWillChange());
+    }
+
+    @Test
+    public void importFindsTheEndOfAnEmbargoOfALicenseThatIsNotInTheListOfFiles() throws Exception {
+        configurationService.setProperty("oai.bundle.excluded", "LICENSE");
+        String text = "I grant the license";
+        String textInTheRecord = Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8));
+        context.turnOffAuthorisationSystem();
+        Bitstream license;
+        try (InputStream is = IOUtils.toInputStream(text, StandardCharsets.UTF_8)) {
+            license = BitstreamBuilder.createBitstream(context, context.reloadEntity(item), is, "LICENSE").build();
+        }
+        // A license of an archived item has no rights on its own
+        authorizeService.addPolicy(context, license, Constants.READ,
+            groupService.findByName(context, Group.ANONYMOUS));
+        context.commit();
+        context.restoreAuthSystemState();
+        createNewerItem();
+        runImport(true);
+        assertThat(getCompiledItem(), containsString(textInTheRecord));
+
+        setEmbargoEnd(license, LocalDate.now().plusDays(1));
+        runImport(true);
+        assertThat(getCompiledItem(), not(containsString(textInTheRecord)));
+
+        setEmbargoEnd(license, LocalDate.now().minusDays(1));
+        runImport(false);
+        assertThat(getCompiledItem(), containsString(textInTheRecord));
+    }
+
+    @Test
+    public void embargoIsFollowedWhenTheServerIsBehindUtc() throws Exception {
+        String open = anonymousAccess(getRecord("ccmm-xml"));
+        LocalDate tomorrow = LocalDate.now().plusDays(1);
+        setEmbargoEnd(bitstream, tomorrow);
+        try (MockedStatic<LocalDate> date = mockStatic(LocalDate.class, call ->
+                Arrays.asList(call.getArguments()).contains(ZoneOffset.UTC) ? tomorrow : call.callRealMethod())) {
+            runImport(true);
+        }
+        assertThat(anonymousAccess(getRecord("ccmm-xml")), not(open));
+        assertEquals(1, countOfItemsThatWillChange());
     }
 
     private long countOfItemsThatWillChange() throws Exception {
