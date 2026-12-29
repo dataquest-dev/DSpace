@@ -148,14 +148,13 @@ public class ClarinShibbolethLoginFilter extends StatelessLoginFilter {
             email = clarinVerificationToken.getEmail();
         } else {
             shib_headers = new ShibHeaders(req);
-            email = shib_headers.get_single(emailHeader);
-            if (StringUtils.isNotEmpty(email)) {
-                email = ClarinShibAuthentication.sortEmailsAndGetFirst(email);
-            }
+            email = shibAuthentication.getEmailAcceptedOrNull(
+                    shibAuthentication.findSingleAttribute(req, emailHeader));
         }
 
         try {
-            req.setAttribute(FAILURE_REDIRECT_ATTRIBUTE, failureRedirectUrl(context, shib_headers, email));
+            req.setAttribute(FAILURE_REDIRECT_ATTRIBUTE, failureRedirectUrl(context, shib_headers, email,
+                    Objects.nonNull(clarinVerificationToken)));
         } catch (SQLException e) {
             throw new RuntimeException("Cannot prepare the Shibboleth authentication error redirect because: "
                     + e.getMessage(), e);
@@ -239,7 +238,8 @@ public class ClarinShibbolethLoginFilter extends StatelessLoginFilter {
      * no identity, the e-mail belongs to an account this login must not take over, the IdP sent no e-mail (the user
      * registers through the verification e-mail), generic failure.
      */
-    private String failureRedirectUrl(Context context, ShibHeaders shibHeaders, String email) throws SQLException {
+    private String failureRedirectUrl(Context context, ShibHeaders shibHeaders, String email, boolean emailFromToken)
+            throws SQLException {
         String loginUrl = configurationService.getProperty("dspace.ui.url") + "/login/";
         if (StringUtils.isEmpty(shibHeaders.get_idp())) {
             log.error("Cannot load the idp from the request headers.");
@@ -253,7 +253,8 @@ public class ClarinShibbolethLoginFilter extends StatelessLoginFilter {
             ePerson = ePersonService.findByEmail(context, email);
         }
         if (Objects.nonNull(ePerson) && (foundByNetId
-                || !shibAuthentication.canBindNetIdByEmail(context, ePerson, shibHeaders.get_idp()))) {
+                || !shibAuthentication.canBindNetIdByEmail(context, ePerson, shibHeaders.get_idp(),
+                        emailFromToken))) {
             log.error("The users email is already associated with a different user");
             String encodedEmail = URLEncoder.encode(Objects.toString(email, ""), StandardCharsets.UTF_8);
             return loginUrl + "duplicate-user?email=" + encodedEmail;
