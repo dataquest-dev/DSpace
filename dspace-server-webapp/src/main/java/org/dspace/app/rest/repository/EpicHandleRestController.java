@@ -124,7 +124,7 @@ public class EpicHandleRestController extends DSpaceRestRepository<EpicHandleRes
             throws IOException, URISyntaxException {
         checkPidServiceConfigured();
         try {
-            if (epicHandleService.resolveURLForHandle(prefix, suffix) != null) {
+            if (epicHandleService.handleExists(prefix, suffix)) {
                 throw new UnprocessableEntityException("The handle " + prefix + "/" + suffix + " already exists");
             }
         } catch (WebApplicationException ex) {

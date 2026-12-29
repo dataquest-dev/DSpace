@@ -30,6 +30,16 @@ public interface EpicHandleService {
     String resolveURLForHandle(String prefix, String suffix) throws IOException;
 
     /**
+     * Returns true if the handle exists, also when it has no URL.
+     *
+     * @param prefix        The handle prefix
+     * @param suffix        The handle suffix
+     * @return              true if the handle exists
+     * @throws IOException If request to ePIC handle server fails
+     */
+    boolean handleExists(String prefix, String suffix) throws IOException;
+
+    /**
      * Creates new handle with unique suffix. The suffix is prefixed with subPrefix, and suffixed with subSuffix.
      * Returns the handle created or throws Exception.
      *

@@ -70,6 +70,12 @@ public class EpicHandleServiceImpl implements EpicHandleService {
     }
 
     @Override
+    public boolean handleExists(String prefix, String suffix) throws IOException {
+        initialize();
+        return !getHandleValues(prefix, suffix).isEmpty();
+    }
+
+    @Override
     public List<Handle> searchHandles(String prefix, String urlQuery, Integer page, Integer limit) throws IOException {
         initialize();
         String urlParameter = (urlQuery == null ? "*" : String.format("*%s*", urlQuery));
