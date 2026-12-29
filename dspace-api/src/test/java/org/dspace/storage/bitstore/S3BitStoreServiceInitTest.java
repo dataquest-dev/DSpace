@@ -33,6 +33,7 @@ import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
 import software.amazon.awssdk.core.async.AsyncResponseTransformer;
 import software.amazon.awssdk.services.s3.S3AsyncClient;
 import software.amazon.awssdk.services.s3.model.CreateBucketResponse;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
@@ -40,7 +41,7 @@ import software.amazon.awssdk.services.s3.model.NoSuchBucketException;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
 /**
- * Tests how {@link S3BitStoreService} starts when S3 refuses the check of the bucket.
+ * Tests how {@link S3BitStoreService} starts when S3 refuses the check of the bucket, and the keys it uses.
  */
 @SuppressWarnings("unchecked")
 public class S3BitStoreServiceInitTest extends AbstractDSpaceTest {
@@ -89,26 +90,42 @@ public class S3BitStoreServiceInitTest extends AbstractDSpaceTest {
         verify(s3AsyncClient).createBucket(any(Consumer.class));
     }
 
-    // The flag of a registered bitstream is only in the database, the object in S3 does not have it
     @Test
-    public void onlyTheFlagOfARegisteredBitstreamIsRemovedFromTheKey() throws Exception {
+    public void folderNamedLikeTheFlagIsRead() throws Exception {
         s3BitStoreService.setSubfolder("-Reports");
-        assertKey("-Reports/123456", "123456");
-        assertKey("-Reports/folder/file.pdf", "-Rfolder/file.pdf");
-        s3BitStoreService.setSubfolder(null);
-        assertKey("folder/file.pdf", "-Rfolder/file.pdf");
-        assertKey("-Reports/file.pdf", "-R-Reports/file.pdf");
-        s3BitStoreService.setSubfolder("-Reports");
+        assertReadKey("-Reports/123456", "123456");
         s3BitStoreService.setUseRelativePath(true);
-        assertKey("-Reports/12/34/56/123456", "123456");
-        assertKey("-Reports/folder/file.pdf", "-Rfolder/file.pdf");
+        assertReadKey("-Reports/12/34/56/123456", "123456");
+        assertReadKey("-Reports/folder/file.pdf", "-Rfolder/file.pdf");
     }
 
-    private void assertKey(String expected, String internalId) throws Exception {
-        assertEquals(expected, withSlashes(s3BitStoreService.getFullKey(internalId)));
+    // The flag of a registered bitstream is only in the database, the object in S3 does not have it
+    @Test
+    public void registeredBitstreamIsReadWithoutTheFlag() throws Exception {
+        assertReadKey("folder/file.pdf", "-Rfolder/file.pdf");
+        assertReadKey("-Reports/file.pdf", "-R-Reports/file.pdf");
+        s3BitStoreService.setUseRelativePath(true);
+        assertReadKey("-Reports/file.pdf", "-R-Reports/file.pdf");
+    }
 
-        Bitstream bitstream = mock(Bitstream.class);
-        when(bitstream.getInternalId()).thenReturn(internalId);
+    @Test
+    public void registeredBitstreamMigratedToASubfolderIsReadFromWhereItWasSaved() throws Exception {
+        s3BitStoreService.setSubfolder("assetstore");
+        assertReadKey("assetstore/-Rfolder/file.pdf", "-Rfolder/file.pdf");
+    }
+
+    // Without a subfolder the original file of a registered bitstream stays in the bucket
+    @Test
+    public void registeredBitstreamIsSavedAndRemovedWithTheSameKey() throws Exception {
+        assertRemovedKey("-Rfolder/file.pdf");
+        s3BitStoreService.setSubfolder("assetstore");
+        assertRemovedKey("assetstore/-Rfolder/file.pdf");
+        s3BitStoreService.setUseRelativePath(true);
+        assertRemovedKey("assetstore/folder/file.pdf");
+    }
+
+    private void assertReadKey(String expected, String internalId) throws Exception {
+        Bitstream bitstream = bitstream(internalId);
         when(s3AsyncClient.getObject(any(Consumer.class), any(AsyncResponseTransformer.class)))
                 .thenReturn(CompletableFuture.completedFuture(null));
         when(s3AsyncClient.headObject(any(Consumer.class))).thenReturn(CompletableFuture.completedFuture(
@@ -122,6 +139,24 @@ public class S3BitStoreServiceInitTest extends AbstractDSpaceTest {
         ArgumentCaptor<Consumer<HeadObjectRequest.Builder>> check = ArgumentCaptor.forClass(Consumer.class);
         verify(s3AsyncClient, atLeastOnce()).headObject(check.capture());
         assertEquals(expected, withSlashes(HeadObjectRequest.builder().applyMutation(check.getValue()).build().key()));
+    }
+
+    private void assertRemovedKey(String expected) throws Exception {
+        // put() saves with this key
+        assertEquals(expected, withSlashes(s3BitStoreService.getFullKey("-Rfolder/file.pdf")));
+        when(s3AsyncClient.deleteObject(any(Consumer.class))).thenReturn(CompletableFuture.completedFuture(null));
+        s3BitStoreService.remove(bitstream("-Rfolder/file.pdf"));
+
+        ArgumentCaptor<Consumer<DeleteObjectRequest.Builder>> removed = ArgumentCaptor.forClass(Consumer.class);
+        verify(s3AsyncClient, atLeastOnce()).deleteObject(removed.capture());
+        assertEquals(expected,
+                withSlashes(DeleteObjectRequest.builder().applyMutation(removed.getValue()).build().key()));
+    }
+
+    private Bitstream bitstream(String internalId) {
+        Bitstream bitstream = mock(Bitstream.class);
+        when(bitstream.getInternalId()).thenReturn(internalId);
+        return bitstream;
     }
 
     // The service joins the key with the separator of the operating system

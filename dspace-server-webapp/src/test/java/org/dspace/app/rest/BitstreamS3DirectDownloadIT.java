@@ -18,6 +18,7 @@ import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -228,6 +229,29 @@ public class BitstreamS3DirectDownloadIT extends AbstractControllerIntegrationTe
 
         verify(s3DirectDownloadService)
                 .generatePresignedUrl(eq(BUCKET), anyString(), eq(EXPIRATION_SECONDS), eq(FILE_NAME),
+                        eq(ATTACHMENT_DISPOSITION), eq("text/plain"));
+    }
+
+    @Test
+    public void registeredFileIsSignedWithoutTheFlag() throws Exception {
+        when(s3DirectDownloadService.generatePresignedUrl(anyString(), anyString(), anyInt(), anyString(),
+                nullable(String.class), nullable(String.class)))
+                .thenReturn(PRESIGNED_URL);
+        Bitstream bitstream = originalBundleBitstream();
+        context.turnOffAuthorisationSystem();
+        Bitstream registered = context.reloadEntity(bitstream);
+        registered.setInternalId("-Rfolder/registered.txt");
+        bitstreamService.update(context, registered);
+        context.commit();
+        context.restoreAuthSystemState();
+
+        getClient().perform(get("/api/core/bitstreams/" + bitstream.getID() + "/content"))
+                .andExpect(status().isFound());
+        getClient().perform(get("/api/core/bitstreams/handle/" + item.getHandle() + "/" + FILE_NAME))
+                .andExpect(status().isFound());
+
+        verify(s3DirectDownloadService, times(2))
+                .generatePresignedUrl(eq(BUCKET), eq("folder/registered.txt"), eq(EXPIRATION_SECONDS), eq(FILE_NAME),
                         eq(ATTACHMENT_DISPOSITION), eq("text/plain"));
     }
 
