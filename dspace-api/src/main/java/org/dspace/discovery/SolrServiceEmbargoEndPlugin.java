@@ -12,14 +12,13 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.apache.solr.common.SolrInputDocument;
-import org.dspace.authorize.ResourcePolicy;
-import org.dspace.authorize.service.AuthorizeService;
+import org.dspace.authorize.service.ResourcePolicyService;
 import org.dspace.content.Bundle;
-import org.dspace.content.DSpaceObject;
 import org.dspace.content.Item;
 import org.dspace.core.Constants;
 import org.dspace.core.Context;
@@ -38,7 +37,7 @@ public class SolrServiceEmbargoEndPlugin implements SolrServiceIndexPlugin {
     private static final Logger log = LogManager.getLogger(SolrServiceEmbargoEndPlugin.class);
 
     @Autowired
-    private AuthorizeService authorizeService;
+    private ResourcePolicyService resourcePolicyService;
 
     @Override
     public void additionalIndex(Context context, IndexableObject indexableObject, SolrInputDocument document) {
@@ -58,19 +57,10 @@ public class SolrServiceEmbargoEndPlugin implements SolrServiceIndexPlugin {
     }
 
     private LocalDate findNearestEmbargoEnd(Context context, Item item) throws SQLException {
-        List<DSpaceObject> objects = new ArrayList<>(List.of(item));
+        List<UUID> ids = new ArrayList<>(List.of(item.getID()));
         for (Bundle bundle : item.getBundles()) {
-            objects.addAll(bundle.getBitstreams());
+            bundle.getBitstreams().forEach(bitstream -> ids.add(bitstream.getID()));
         }
-        LocalDate nearest = null;
-        for (DSpaceObject object : objects) {
-            for (ResourcePolicy policy : authorizeService.getPoliciesActionFilter(context, object, Constants.READ)) {
-                LocalDate start = policy.getStartDate();
-                if (start != null && start.isAfter(LocalDate.now()) && (nearest == null || start.isBefore(nearest))) {
-                    nearest = start;
-                }
-            }
-        }
-        return nearest;
+        return resourcePolicyService.findNearestStartDate(context, ids, Constants.READ, LocalDate.now());
     }
 }

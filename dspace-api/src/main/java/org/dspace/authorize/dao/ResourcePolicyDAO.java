@@ -8,6 +8,7 @@
 package org.dspace.authorize.dao;
 
 import java.sql.SQLException;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -287,5 +288,17 @@ public interface ResourcePolicyDAO extends GenericDAO<ResourcePolicy> {
      */
     public int countByDate(Context context, Boolean hasStartDate, Boolean hasEndDate) throws SQLException;
 
+    /**
+     * Find the nearest start date after the given date. Only the date is read, no policy is loaded to the session.
+     *
+     * @param context        DSpace context object
+     * @param dsoIds         ids of the objects with the policies
+     * @param actionId       action of the policies
+     * @param after          the start date must be later than this date
+     * @return               the nearest start date, null if there is none
+     * @throws SQLException  if database error
+     */
+    public LocalDate findNearestStartDate(Context context, List<UUID> dsoIds, int actionId, LocalDate after)
+        throws SQLException;
 
 }

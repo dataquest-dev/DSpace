@@ -8,6 +8,7 @@
 package org.dspace.authorize.dao.impl;
 
 import java.sql.SQLException;
+import java.time.LocalDate;
 import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
@@ -477,5 +478,16 @@ public class ResourcePolicyDAOImpl extends AbstractHibernateDAO<ResourcePolicy> 
         queryBuilder.append(buildDatePresenceWhere(hasStartDate, hasEndDate));
         Query query = createQuery(context, queryBuilder.toString());
         return count(query);
+    }
+
+    @Override
+    public LocalDate findNearestStartDate(Context context, List<UUID> dsoIds, int actionId, LocalDate after)
+        throws SQLException {
+        Query query = createQuery(context, "SELECT MIN(rp.startDate) FROM ResourcePolicy rp WHERE "
+            + "rp.dSpaceObject.id IN (:dsoIds) AND rp.actionId = :actionId AND rp.startDate > :after");
+        query.setParameter("dsoIds", dsoIds);
+        query.setParameter("actionId", actionId);
+        query.setParameter("after", after);
+        return (LocalDate) query.getSingleResult();
     }
 }
