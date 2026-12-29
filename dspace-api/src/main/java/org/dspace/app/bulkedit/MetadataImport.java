@@ -1184,7 +1184,7 @@ public class MetadataImport extends DSpaceRunnable<MetadataImportScriptConfigura
 
         try {
             // The last part of the cell must be a confidence value of Choices
-            int confidence = Integer.parseInt(parts[parts.length - 1]);
+            int confidence = Integer.parseInt(parts[parts.length - 1].trim());
             if (Choices.getConfidenceValue(Choices.getConfidenceText(confidence)) != confidence) {
                 simplyCopyValue(value, dcv);
                 return;

@@ -277,7 +277,7 @@ public class MetadataImportIT extends AbstractIntegrationTestWithDatabase {
                                .withSubject("People::John Doe")
                                .build();
         context.restoreAuthSystemState();
-        String values = "\"People::John Doe||Times::WWII::1945||Smith::abc::600||Novak::virtual::12::600\"";
+        String values = "\"People::John Doe||Times::WWII::1945||Smith::abc::600 ||Novak::virtual::12::600\"";
 
         performImportScript(new String[] {"id,collection,dc.title,dc.subject",
             item.getID() + "," + collection.getHandle() + ",Item with the separator," + values,

@@ -72,6 +72,18 @@ public class RoleIngesterIT extends AbstractIntegrationTestWithDatabase {
     }
 
     @Test
+    public void missingValuesAreRestoredAsMissing() throws Exception {
+        setFields(null, null);
+        String backup = backup();
+        setFields("Changed", true);
+
+        restore(backup);
+
+        assertNull(user.getWelcomeInfo());
+        assertNull(user.getCanEditSubmissionMetadata());
+    }
+
+    @Test
     public void oldBackupWithoutTheValuesKeepsTheFields() throws Exception {
         String backup = backup()
             .replaceAll("<welcomeInfo>[^<]*</welcomeInfo>", "<welcomeInfo></welcomeInfo>")
