@@ -96,7 +96,7 @@
     </xsl:variable>
 
     <xsl:variable name="lr.download.all.limit.max.file.size" select="fn:getProperty('download.all.limit.max.file.size')"/>
-    <xsl:variable name="lr.elg.download-location.exposed" select="fn:getProperty('elg.downloadLocation.exposed')"/>
+    <xsl:variable name="lr.elg.download-location.exposed" select="fn:getProperty('elg.download-location.exposed') = '1'"/>
     <!-- VARIABLES END -->
 
     <xsl:template match="/">
@@ -713,11 +713,11 @@ elg.xml:62: element typeOfVideoContent: Schemas validity error : Element '{http:
                             <ms:downloadLocation><xsl:value-of
                                     select="exsl:node-set($files)[1]/doc:element[@name='bitstream']/doc:field[@name='url']/text()" /></ms:downloadLocation>
                         </xsl:when>
-                        <!-- multiple files within allzip limit -->
+                        <!-- multiple files within the ZIP limit -> the page that downloads all files -->
                         <xsl:when
-                                test="sum(exsl:node-set($files)/doc:element[@name='bitstream']/doc:field[@name='size']/text()) &lt; $lr.download.all.limit.max.file.size ">
+                                test="sum(exsl:node-set($files)/doc:element[@name='bitstream']/doc:field[@name='size']/text()) &lt;= $lr.download.all.limit.max.file.size ">
                             <ms:downloadLocation><xsl:value-of
-                                    select="concat(tokenize(exsl:node-set($files)[1]/doc:element[@name='bitstream']/doc:field[@name='url']/text(), 'bitstream/')[1], $handle, '/allzip')" /></ms:downloadLocation>
+                                    select="concat(tokenize(exsl:node-set($files)[1]/doc:element[@name='bitstream'][1]/doc:field[@name='url']/text(), 'bitstream/')[1], 'items/', /doc:metadata/doc:element[@name='others']/doc:field[@name='itemId'], '/download')" /></ms:downloadLocation>
                         </xsl:when>
                     </xsl:choose>
                 </xsl:if>
@@ -744,9 +744,10 @@ elg.xml:62: element typeOfVideoContent: Schemas validity error : Element '{http:
             </xsl:if>
 
 
+            <!-- ELG requires the name and the url also from an item without a license -->
             <ms:licenceTerms>
-                <ms:licenceTermsName xml:lang="en"><xsl:value-of select="doc:metadata/doc:element[@name='dc']/doc:element[@name='rights']/doc:element/doc:field[@name='value']" /></ms:licenceTermsName>
-                <ms:licenceTermsURL><xsl:value-of select="doc:metadata/doc:element[@name='dc']/doc:element[@name='rights']/doc:element[@name='uri']/doc:element/doc:field[@name='value']" /></ms:licenceTermsURL>
+                <ms:licenceTermsName xml:lang="en"><xsl:value-of select="(doc:metadata/doc:element[@name='dc']/doc:element[@name='rights']/doc:element/doc:field[@name='value'][normalize-space()], 'Not specified')[1]" /></ms:licenceTermsName>
+                <ms:licenceTermsURL><xsl:value-of select="(doc:metadata/doc:element[@name='dc']/doc:element[@name='rights']/doc:element[@name='uri']/doc:element/doc:field[@name='value'][normalize-space()], $identifier_uri)[1]" /></ms:licenceTermsURL>
                 <ms:conditionOfUse>http://w3id.org/meta-share/meta-share/unspecified</ms:conditionOfUse>
             </ms:licenceTerms>
         </xsl:element>
