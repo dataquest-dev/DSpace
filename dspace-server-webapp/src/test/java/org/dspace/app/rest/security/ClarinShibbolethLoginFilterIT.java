@@ -646,6 +646,17 @@ public class ClarinShibbolethLoginFilterIT extends AbstractControllerIntegration
         deleteShibbolethUser(ePerson);
     }
 
+    // The login takes the first e-mail in the alphabet, the page must name the same one.
+    @Test
+    public void duplicateUserPageNamesTheEmailOfTheLogin() throws Exception {
+        getClient().perform(get("/api/authn/shibboleth")
+                        .header("Shib-Identity-Provider", IDP_TEST_EPERSON)
+                        .header("SHIB-NETID", "new-netid")
+                        .header("SHIB-MAIL", clarinEperson.getEmail() + ";" + admin.getEmail()))
+                .andExpect(status().isFound())
+                .andExpect(redirectedUrl(duplicateUserUrl(admin.getEmail())));
+    }
+
     // The user has changed the email. But that email is already used by another user.
     @Test
     public void testDuplicateEmailError() throws Exception {
@@ -1172,8 +1183,14 @@ public class ClarinShibbolethLoginFilterIT extends AbstractControllerIntegration
         getClient().perform(post("/api/autoregistration").param("netid", loginWithoutEmail(netId, IDP_TEST_EPERSON))
                         .param("email", email))
                 .andExpect(status().isOk());
-        getClient().perform(get("/api/autoregistration").param("verification-token", reloadToken(netId).getToken()))
+        String verificationToken = reloadToken(netId).getToken();
+        getClient().perform(get("/api/autoregistration").param("verification-token", verificationToken))
                 .andExpect(status().isForbidden());
+        getClient().perform(post("/api/authn/shibboleth").header("Verification-Token", verificationToken))
+                .andExpect(status().isFound())
+                .andExpect(redirectedUrl(duplicateUserUrl(email)))
+                .andExpect(header().doesNotExist("Authorization"));
+        assertEquals(verificationToken, reloadToken(netId).getToken());
 
         EPerson ePerson = checkUserWasCreated(null, null, email, null);
         assertNull(ePerson.getNetid());
