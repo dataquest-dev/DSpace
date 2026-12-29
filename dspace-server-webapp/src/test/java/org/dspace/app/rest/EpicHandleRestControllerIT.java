@@ -18,6 +18,8 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -275,6 +277,8 @@ public class EpicHandleRestControllerIT extends AbstractControllerIntegrationTes
         String mockedResponse = getResource("/org/dspace/handle/epicCreateHandleResponse.json");
         // String mockedGetResponse = getResource("/org/dspace/handle/epicGetHandleResponse.json");
         try (MockedStatic<EpicHandleRestHelper> mockedHelper = Mockito.mockStatic(EpicHandleRestHelper.class)) {
+            mockedHelper.when(() -> EpicHandleRestHelper.getHandle(pidServiceUrl, PREFIX, SUFFIX))
+                    .thenReturn(Response.status(Response.Status.NOT_FOUND).build());
             // TEST OK Request in case handle is created
             mockedHelper.when(() -> EpicHandleRestHelper.updateHandle(pidServiceUrl, PREFIX, SUFFIX, requestJson))
                     .thenReturn(new MockResponse<>(Response.Status.CREATED, mockedResponse));
@@ -295,6 +299,38 @@ public class EpicHandleRestControllerIT extends AbstractControllerIntegrationTes
             getClient(adminToken).perform(put(PREFIX_URL + "?url=" + UPDATED_TEST_URL)
                             .contentType("application/json").content("{}"))
                     .andExpect(status().isMethodNotAllowed());
+        }
+    }
+
+    @Test
+    public void testCreateHandleWithSuffix() throws Exception {
+        String requestJson = "[{\"type\":\"URL\",\"parsed_data\":\"" + TEST_URL + "\"}]";
+        String mockedResponse = getResource("/org/dspace/handle/epicCreateHandleResponse.json");
+        try (MockedStatic<EpicHandleRestHelper> mockedHelper = Mockito.mockStatic(EpicHandleRestHelper.class)) {
+            mockedHelper.when(() -> EpicHandleRestHelper.getHandle(pidServiceUrl, PREFIX, SUFFIX))
+                    .thenReturn(Response.status(Response.Status.NOT_FOUND).build());
+            mockedHelper.when(() -> EpicHandleRestHelper.updateHandle(pidServiceUrl, PREFIX, SUFFIX, requestJson))
+                    .thenReturn(new MockResponse<>(Response.Status.CREATED, mockedResponse));
+            getClient(adminToken).perform(post(PREFIX_URL + "/" + SUFFIX + "?url=" + TEST_URL))
+                    .andExpect(status().isCreated())
+                    .andExpect(header().string("Location", endsWith(PREFIX + "/" + SUFFIX)))
+                    .andExpect(jsonPath("$.id", is(PREFIX + "/" + SUFFIX)))
+                    .andExpect(jsonPath("$.url", is(TEST_URL)));
+
+            getClient(nonAdminToken).perform(post(PREFIX_URL + "/" + SUFFIX + "?url=" + TEST_URL))
+                    .andExpect(status().isForbidden());
+        }
+    }
+
+    @Test
+    public void testCreateHandleWithSuffixThatExists() throws Exception {
+        String mockedResponse = getResource("/org/dspace/handle/epicGetHandleResponse.json");
+        try (MockedStatic<EpicHandleRestHelper> mockedHelper = Mockito.mockStatic(EpicHandleRestHelper.class)) {
+            mockedHelper.when(() -> EpicHandleRestHelper.getHandle(pidServiceUrl, PREFIX, SUFFIX))
+                    .thenReturn(new MockResponse<>(Response.Status.OK, mockedResponse));
+            getClient(adminToken).perform(post(PREFIX_URL + "/" + SUFFIX + "?url=" + UPDATED_TEST_URL))
+                    .andExpect(status().isUnprocessableEntity());
+            mockedHelper.verify(() -> EpicHandleRestHelper.updateHandle(any(), any(), any(), any()), never());
         }
     }
 
