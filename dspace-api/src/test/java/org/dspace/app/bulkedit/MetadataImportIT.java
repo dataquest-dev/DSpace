@@ -17,6 +17,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStreamWriter;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import org.apache.commons.cli.ParseException;
 import org.apache.commons.collections4.IteratorUtils;
@@ -34,6 +35,7 @@ import org.dspace.content.Collection;
 import org.dspace.content.Community;
 import org.dspace.content.EntityType;
 import org.dspace.content.Item;
+import org.dspace.content.MetadataValue;
 import org.dspace.content.Relationship;
 import org.dspace.content.factory.ContentServiceFactory;
 import org.dspace.content.service.ItemService;
@@ -265,6 +267,33 @@ public class MetadataImportIT extends AbstractIntegrationTestWithDatabase {
         performImportScript(csv);
         item = findItemByName(itemTitle);
         assertEquals(0, itemService.getMetadata(item, "dc", "contributor", "author", Item.ANY).size());
+    }
+
+    @Test
+    public void metadataImportKeepsTheSeparatorInTheValueTest() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Item item = ItemBuilder.createItem(context, collection)
+                               .withTitle("Item with the separator")
+                               .withSubject("People::John Doe")
+                               .build();
+        context.restoreAuthSystemState();
+        String values = "\"People::John Doe||Times::WWII::1945||Smith::abc::600||Novak::virtual::12::600\"";
+
+        performImportScript(new String[] {"id,collection,dc.title,dc.subject",
+            item.getID() + "," + collection.getHandle() + ",Item with the separator," + values,
+            "+," + collection.getHandle() + ",New item with the separator," + values});
+
+        for (String title : List.of("Item with the separator", "New item with the separator")) {
+            List<MetadataValue> subjects = itemService
+                .getMetadata(findItemByName(title), "dc", "subject", null, Item.ANY);
+            assertEquals(title, List.of("People::John Doe", "Times::WWII::1945", "Smith", "Novak"),
+                subjects.stream().map(MetadataValue::getValue).collect(Collectors.toList()));
+            assertTrue(title, subjects.stream().allMatch(subject -> subject.getAuthority() == null));
+        }
+
+        context.turnOffAuthorisationSystem();
+        itemService.delete(context, findItemByName("New item with the separator"));
+        context.restoreAuthSystemState();
     }
 
     private Item findItemByName(String name) throws Exception {

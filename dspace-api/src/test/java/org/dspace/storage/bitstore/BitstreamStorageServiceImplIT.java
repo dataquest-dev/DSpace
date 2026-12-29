@@ -11,13 +11,17 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -228,6 +232,28 @@ public class BitstreamStorageServiceImplIT extends AbstractIntegrationTestWithDa
             syncStorage.afterPropertiesSet();
             context.restoreAuthSystemState();
         }
+    }
+
+    @Test
+    public void cleanupKeepsFilesYoungerThanOneHour() throws Exception {
+        context.turnOffAuthorisationSystem();
+        File young = createDeletedFile(Duration.ofMinutes(50));
+        File old = createDeletedFile(Duration.ofMinutes(70));
+        context.restoreAuthSystemState();
+        context.commit();
+
+        bitstreamStorageService.cleanup(false, false);
+
+        assertTrue("The file is 50 minutes old", young.exists());
+        assertFalse("The file is 70 minutes old", old.exists());
+    }
+
+    private File createDeletedFile(Duration age) throws Exception {
+        Bitstream bitstream = createBitstream("Deleted " + age);
+        File file = ((DSBitStoreService) bitstreamStorageService.getStores().get(SOURCE_STORE)).getFile(bitstream);
+        assertTrue(file.setLastModified(System.currentTimeMillis() - age.toMillis()));
+        bitstreamService.delete(context, bitstream);
+        return file;
     }
 
     private void createBitstreams(Context context, int numBitstreams)
