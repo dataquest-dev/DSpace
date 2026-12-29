@@ -16,6 +16,7 @@ import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.not;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -24,8 +25,10 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.Period;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
@@ -962,7 +965,7 @@ public class DiscoveryIT extends AbstractIntegrationTestWithDatabase {
         Collection collection = CollectionBuilder.createCollection(context, community).build();
         Item plain = ItemBuilder.createItem(context, collection).withTitle("Plain").build();
         Item item = ItemBuilder.createItem(context, collection).withTitle("Embargoed")
-                               .withEmbargoPeriod(Period.ofDays(1)).build();
+                               .withEmbargoPeriod(Period.ofDays(2)).build();
         for (String[] file : new String[][] {{"ORIGINAL", "file.txt"}, {"TEXT", "file.txt.txt"}}) {
             BitstreamBuilder.createBitstream(context, item, toInputStream("wordfromthefile", UTF_8), file[0])
                             .withName(file[1]).withMimeType("text/plain").withEmbargoPeriod(Period.ofDays(1)).build();
@@ -971,6 +974,10 @@ public class DiscoveryIT extends AbstractIntegrationTestWithDatabase {
         context.setCurrentUser(null);
         Object plainIndexed = getLastIndexed(plain);
         Object itemIndexed = getLastIndexed(item);
+        assertEquals("the nearest end of an embargo is indexed",
+                     Date.from(LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant()),
+                     getIndexedField(item, "embargo_end_dt"));
+        assertNull("an item without an embargo has no date", getIndexedField(plain, "embargo_end_dt"));
 
         indexer.updateIndex(context, false);
         assertEquals(0, countItems("wordfromthefile"));
@@ -1011,8 +1018,12 @@ public class DiscoveryIT extends AbstractIntegrationTestWithDatabase {
     }
 
     private Object getLastIndexed(Item item) throws Exception {
+        return getIndexedField(item, SearchUtils.LAST_INDEXED_FIELD);
+    }
+
+    private Object getIndexedField(Item item, String field) throws Exception {
         return solrSearchCore.getSolr().query(new SolrQuery(SearchUtils.RESOURCE_UNIQUE_ID + ":Item-" + item.getID()))
-                             .getResults().get(0).getFieldValue(SearchUtils.LAST_INDEXED_FIELD);
+                             .getResults().get(0).getFieldValue(field);
     }
 
     private long countItems(String query) throws SearchServiceException {
