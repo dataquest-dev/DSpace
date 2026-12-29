@@ -22,6 +22,8 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.data.rest.webmvc.RestMediaTypes.TEXT_URI_LIST_VALUE;
 import static org.springframework.http.MediaType.parseMediaType;
@@ -560,6 +562,17 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
 
         assertThat(listRecords(), allOf(containsString("Newer item"), not(containsString(TITLE))));
         assertThat(err.toString(StandardCharsets.UTF_8), containsString("Skipped because of an error: 1"));
+    }
+
+    @Test
+    public void skippedItemDoesNotStayInTheMemory() throws Exception {
+        XOAI importer = newIndexerThatCannotIndexTheItem(true);
+        Context importContext = spy((Context) ReflectionTestUtils.getField(importer, "context"));
+        ReflectionTestUtils.setField(importer, "context", importContext);
+
+        importer.index();
+
+        verify(importContext).uncacheEntity(item);
     }
 
     @Test
