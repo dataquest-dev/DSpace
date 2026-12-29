@@ -531,9 +531,10 @@ public class ScriptRestRepositoryIT extends AbstractControllerIntegrationTest {
         int processes = processService.countTotal(context);
 
         // a path in the name of the file
-        postMetadataImport(token, "../a.csv", "../a.csv");
+        postMetadataImport(token, "{\"name\": \"-f\", \"value\": \"../a.csv\"}", "../a.csv");
         // the file from the parameter is not in the request
-        postMetadataImport(token, "b.csv", "a.csv");
+        postMetadataImport(token, "{\"name\": \"-f\", \"value\": \"b.csv\"}", "a.csv");
+        postMetadataImport(token, "{\"name\": \"--file=b.csv\"}", "a.csv");
 
         assertEquals(processes, processService.countTotal(context));
     }
@@ -542,7 +543,7 @@ public class ScriptRestRepositoryIT extends AbstractControllerIntegrationTest {
         getClient(token)
             .perform(multipart("/api/system/scripts/metadata-import/processes")
                          .file(new MockMultipartFile("file", fileName, MediaType.TEXT_PLAIN_VALUE, "id".getBytes()))
-                         .param("properties", "[{\"name\": \"-f\", \"value\": \"" + parameter + "\"}]"))
+                         .param("properties", "[" + parameter + "]"))
             .andExpect(status().isUnprocessableEntity());
     }
 
