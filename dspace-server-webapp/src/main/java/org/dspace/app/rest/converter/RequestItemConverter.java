@@ -49,12 +49,9 @@ public class RequestItemConverter
         requestItemRest.setToken(requestItem.getToken());
         requestItemRest.setAccessToken(requestItem.getAccess_token());
         requestItemRest.setAccessExpiry(requestItem.getAccess_expiry());
-        if ( requestItem.getAccess_expiry() == null ||
-                requestItem.getAccess_expiry().isBefore(Instant.now())) {
-            requestItemRest.setAccessExpired(true);
-        } else {
-            requestItemRest.setAccessExpired(false);
-        }
+        // Access without an end date does not expire
+        requestItemRest.setAccessExpired(requestItem.getAccess_expiry() != null &&
+                requestItem.getAccess_expiry().isBefore(Instant.now()));
         return requestItemRest;
     }
 

@@ -37,6 +37,7 @@ import org.dspace.content.Bitstream;
 import org.dspace.content.Bundle;
 import org.dspace.content.DSpaceObject;
 import org.dspace.content.Item;
+import org.dspace.content.service.clarin.ClarinLicenseResourceMappingService;
 import org.dspace.core.Constants;
 import org.dspace.core.Context;
 import org.dspace.core.LogHelper;
@@ -73,6 +74,9 @@ public class RequestItemServiceImpl implements RequestItemService {
 
     @Autowired
     protected AuthorizationBitstreamUtils authorizationBitstreamUtils;
+
+    @Autowired
+    protected ClarinLicenseResourceMappingService clarinLicenseResourceMappingService;
 
     /**
      * Always set UTC for dateMathParser for consistent database date handling
@@ -147,12 +151,12 @@ public class RequestItemServiceImpl implements RequestItemService {
         if (reachesLinkFileSize(requestItem)) {
             return true;
         }
-        for (Bitstream bitstream : getRequestedBitstreams(requestItem, "ORIGINAL")) {
-            if (authorizationBitstreamUtils.hasClarinLicense(context, bitstream)) {
-                return true;
-            }
+        List<Bitstream> bitstreams = getRequestedBitstreams(requestItem, "ORIGINAL");
+        if (requestItem.isAllfiles()) {
+            return !clarinLicenseResourceMappingService.findByBitstreamUUIDs(context,
+                    bitstreams.stream().map(Bitstream::getID).toList()).isEmpty();
         }
-        return false;
+        return !bitstreams.isEmpty() && authorizationBitstreamUtils.hasClarinLicense(context, bitstreams.get(0));
     }
 
     private boolean reachesLinkFileSize(RequestItem requestItem) {
