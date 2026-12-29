@@ -20,6 +20,7 @@ import org.dspace.builder.GroupBuilder;
 import org.dspace.core.I18nUtil;
 import org.dspace.eperson.EPerson;
 import org.dspace.services.ConfigurationService;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -61,6 +62,13 @@ public class ClarinShibbolethAuthAssing2GroupsIT extends AbstractControllerInteg
                 .withNetId(Util.formatNetId(NET_ID_TEST_EPERSON, IDP_TEST_EPERSON))
                 .build();
         context.turnOffAuthorisationSystem();
+    }
+
+    @After
+    public void destroy() throws Exception {
+        // The login creates a user registration, it is deleted with the account
+        EPersonBuilder.deleteEPerson(clarinEperson.getID());
+        super.destroy();
     }
 
 

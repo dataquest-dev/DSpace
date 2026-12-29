@@ -35,6 +35,7 @@ import org.dspace.core.I18nUtil;
 import org.dspace.eperson.EPerson;
 import org.dspace.eperson.Group;
 import org.dspace.services.ConfigurationService;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -108,6 +109,13 @@ public class ClarinShibbolethSpecialGroupsIT extends AbstractControllerIntegrati
         }
 
         context.restoreAuthSystemState();
+    }
+
+    @After
+    public void destroy() throws Exception {
+        // The login creates a user registration, it is deleted with the account
+        EPersonBuilder.deleteEPerson(clarinEperson.getID());
+        super.destroy();
     }
 
     /**
