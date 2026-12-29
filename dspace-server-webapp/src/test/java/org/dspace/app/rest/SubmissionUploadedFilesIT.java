@@ -13,9 +13,11 @@ import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -40,6 +42,8 @@ import org.dspace.builder.ClarinLicenseBuilder;
 import org.dspace.builder.ClarinLicenseLabelBuilder;
 import org.dspace.builder.CollectionBuilder;
 import org.dspace.builder.CommunityBuilder;
+import org.dspace.builder.EPersonBuilder;
+import org.dspace.builder.GroupBuilder;
 import org.dspace.builder.WorkspaceItemBuilder;
 import org.dspace.content.Bitstream;
 import org.dspace.content.Collection;
@@ -47,10 +51,13 @@ import org.dspace.content.Item;
 import org.dspace.content.WorkspaceItem;
 import org.dspace.content.clarin.ClarinLicense;
 import org.dspace.content.clarin.ClarinLicenseLabel;
+import org.dspace.content.service.ItemService;
 import org.dspace.content.service.clarin.ClarinLicenseLabelService;
 import org.dspace.content.service.clarin.ClarinLicenseResourceMappingService;
 import org.dspace.content.service.clarin.ClarinLicenseService;
 import org.dspace.core.Constants;
+import org.dspace.eperson.EPerson;
+import org.dspace.eperson.Group;
 import org.dspace.xmlworkflow.storedcomponents.ClaimedTask;
 import org.junit.Before;
 import org.junit.Test;
@@ -74,6 +81,9 @@ public class SubmissionUploadedFilesIT extends AbstractControllerIntegrationTest
     private ClarinLicenseLabelService clarinLicenseLabelService;
     @Autowired
     private ClarinLicenseResourceMappingService clarinLicenseResourceMappingService;
+
+    @Autowired
+    private ItemService itemService;
 
     private Collection collection;
 
@@ -211,7 +221,102 @@ public class SubmissionUploadedFilesIT extends AbstractControllerIntegrationTest
     }
 
     @Test
+    public void cmdiFileRenamedToAnotherEndingReturnsToTheOtherFiles() throws Exception {
+        WorkspaceItem witem = createSubmission("true");
+        attachLicense(createFile(witem.getItem(), "data.zip", Constants.CONTENT_BUNDLE_NAME));
+        Bitstream manifest = createFile(witem.getItem(), "mets.xml", Constants.METADATA_BUNDLE_NAME);
+        Bitstream cmdi = createFile(witem.getItem(), "a.cmdi", Constants.METADATA_BUNDLE_NAME, "first");
+        patchAsSubmitter(witem, new AddOperation(LAST_FILE + "/accessConditions/-", Map.of("name", "administrator")))
+                .andExpect(status().isOk());
+
+        patchAsSubmitter(witem, new AddOperation(LAST_FILE + "/metadata/dc.title", List.of(Map.of("value", "a.xml"))))
+                .andExpect(status().isOk());
+
+        assertBundle(cmdi, Constants.CONTENT_BUNDLE_NAME);
+        assertBundle(manifest, Constants.METADATA_BUNDLE_NAME);
+        assertEquals(1, clarinLicenseResourceMappingService.findByBitstreamUUID(context, cmdi.getID()).size());
+        assertFiles(witem, "data.zip", "mets.xml", "a.xml");
+        getSubmission(witem)
+                .andExpect(jsonPath("$.sections.upload.files[2].uuid", is(cmdi.getID().toString())))
+                .andExpect(jsonPath(DESCRIPTIONS, 2).value(contains("first")))
+                .andExpect(jsonPath(CONDITIONS, 2).value(contains("administrator")));
+        getClient(getAuthToken(admin.getEmail(), password))
+                .perform(get("/api/submission/workspaceitems/" + witem.getID() + "/item"))
+                .andExpect(jsonPath("$.metadata['local.files.count'][0].value", is("2")));
+    }
+
+    @Test
+    public void supervisorRenamesACmdiFileToAnotherEnding() throws Exception {
+        context.turnOffAuthorisationSystem();
+        EPerson supervisor = EPersonBuilder.createEPerson(context).withEmail("supervisor@example.com")
+                .withPassword(password).withCanLogin(true).build();
+        Group supervisors = GroupBuilder.createGroup(context).withName("Supervisors").addMember(supervisor).build();
+        context.restoreAuthSystemState();
+        WorkspaceItem witem = createSubmission("true");
+        createFile(witem.getItem(), "data.zip", Constants.CONTENT_BUNDLE_NAME);
+        Bitstream cmdi = createFile(witem.getItem(), "a.cmdi", Constants.METADATA_BUNDLE_NAME);
+        getClient(getAuthToken(admin.getEmail(), password)).perform(post("/api/core/supervisionorders")
+                        .param("uuid", witem.getItem().getID().toString())
+                        .param("group", supervisors.getID().toString())
+                        .param("type", "EDITOR")
+                        .contentType(contentType))
+                .andExpect(status().isCreated());
+
+        patchAs(getAuthToken(supervisor.getEmail(), password), witem,
+                new ReplaceOperation(FILES + "1/metadata/dc.title/0", Map.of("value", "a.xml")))
+                .andExpect(status().isOk());
+
+        assertBundle(cmdi, Constants.CONTENT_BUNDLE_NAME);
+        assertFiles(witem, "data.zip", "a.xml");
+    }
+
+    @Test
+    public void otherFileOfTheMetadataBundleStaysThereWhenItIsRenamed() throws Exception {
+        WorkspaceItem witem = createSubmission("true");
+        Bitstream manifest = createFile(witem.getItem(), "mets.xml", Constants.METADATA_BUNDLE_NAME);
+
+        patchAsSubmitter(witem, new ReplaceOperation(FILES + "0/metadata/dc.title/0", Map.of("value", "manifest.xml")))
+                .andExpect(status().isOk());
+
+        assertBundle(manifest, Constants.METADATA_BUNDLE_NAME);
+    }
+
+    @Test
+    public void cmdiFileRenamedThereAndBackByAReviewerIsInTheMetadataBundle() throws Exception {
+        ClaimedTask task = createTaskOfAReviewer();
+        Item item = task.getWorkflowItem().getItem();
+        context.turnOffAuthorisationSystem();
+        itemService.addMetadata(context, item, "local", "hasCMDI", null, null, "true");
+        itemService.update(context, item);
+        context.restoreAuthSystemState();
+        Bitstream cmdi = createFile(item, "a.cmdi", Constants.METADATA_BUNDLE_NAME);
+
+        patchAsReviewer(task, new ReplaceOperation(FILES + "0/metadata/dc.title/0", Map.of("value", "a.xml")))
+                .andExpect(status().isOk());
+        assertBundle(cmdi, Constants.CONTENT_BUNDLE_NAME);
+
+        patchAsReviewer(task, new ReplaceOperation(FILES + "0/metadata/dc.title/0", Map.of("value", "a.cmdi")))
+                .andExpect(status().isOk());
+        assertBundle(cmdi, Constants.METADATA_BUNDLE_NAME);
+    }
+
+    @Test
     public void reviewerRemovesAFileWithoutTheAgreementButCannotReadIt() throws Exception {
+        ClaimedTask task = createTaskOfAReviewer();
+        Item item = task.getWorkflowItem().getItem();
+        Bitstream file = createFile(item, "data.zip", Constants.CONTENT_BUNDLE_NAME);
+        attachLicense(file);
+
+        getClient(getAuthToken(eperson.getEmail(), password))
+                .perform(get("/api/core/bitstreams/" + file.getID() + "/content"))
+                .andExpect(status().isForbidden());
+
+        patchAsReviewer(task, new RemoveOperation(FILES + "0"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sections.upload.files", hasSize(0)));
+    }
+
+    private ClaimedTask createTaskOfAReviewer() throws Exception {
         context.turnOffAuthorisationSystem();
         context.setCurrentUser(admin);
         ClaimedTask task = ClaimedTaskBuilder.createClaimedTask(context, collection, eperson)
@@ -219,19 +324,14 @@ public class SubmissionUploadedFilesIT extends AbstractControllerIntegrationTest
         task.setStepID("editstep");
         task.setActionID("editaction");
         context.restoreAuthSystemState();
-        Item item = task.getWorkflowItem().getItem();
-        Bitstream file = createFile(item, "data.zip", Constants.CONTENT_BUNDLE_NAME);
-        attachLicense(file);
-        String reviewer = getAuthToken(eperson.getEmail(), password);
+        return task;
+    }
 
-        getClient(reviewer).perform(get("/api/core/bitstreams/" + file.getID() + "/content"))
-                .andExpect(status().isForbidden());
-
-        getClient(reviewer).perform(patch("/api/workflow/workflowitems/" + task.getWorkflowItem().getID())
-                        .content(getPatchContent(List.of(new RemoveOperation(FILES + "0"))))
-                        .contentType(MediaType.APPLICATION_JSON_PATCH_JSON))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.sections.upload.files", hasSize(0)));
+    private ResultActions patchAsReviewer(ClaimedTask task, Operation operation) throws Exception {
+        return getClient(getAuthToken(eperson.getEmail(), password))
+                .perform(patch("/api/workflow/workflowitems/" + task.getWorkflowItem().getID())
+                        .content(getPatchContent(List.of(operation)))
+                        .contentType(MediaType.APPLICATION_JSON_PATCH_JSON));
     }
 
     private WorkspaceItem createSubmission(String... hasCMDI) {
@@ -322,12 +422,17 @@ public class SubmissionUploadedFilesIT extends AbstractControllerIntegrationTest
                 .andExpect(jsonPath(DESCRIPTIONS, 2).value(contains(descriptions)));
     }
 
-    private void assertSameFileInBundle(WorkspaceItem witem, Bitstream file, String bundle) throws Exception {
-        String url = "/api/core/bitstreams/" + file.getID();
-        getClient(getAuthToken(admin.getEmail(), password)).perform(get(url + "/bundle"))
+    private void assertBundle(Bitstream file, String bundle) throws Exception {
+        getClient(getAuthToken(admin.getEmail(), password))
+                .perform(get("/api/core/bitstreams/" + file.getID() + "/bundle"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name", is(bundle)));
-        getClient(getAuthToken(eperson.getEmail(), password)).perform(get(url + "/content"))
+    }
+
+    private void assertSameFileInBundle(WorkspaceItem witem, Bitstream file, String bundle) throws Exception {
+        assertBundle(file, bundle);
+        getClient(getAuthToken(eperson.getEmail(), password))
+                .perform(get("/api/core/bitstreams/" + file.getID() + "/content"))
                 .andExpect(status().isOk());
         getSubmission(witem)
                 .andExpect(jsonPath("$.sections.upload.files[*].uuid", contains(file.getID().toString())))
