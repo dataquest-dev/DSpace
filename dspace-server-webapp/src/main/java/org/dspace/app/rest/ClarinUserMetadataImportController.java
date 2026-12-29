@@ -113,7 +113,7 @@ public class ClarinUserMetadataImportController {
             log.error("Required parameter created_on is null!");
             throw new RuntimeException("Created_on is null!");
         }
-        // A date without a time zone, it is in the time zone of the server
+        // A date without a time zone, it is read as UTC, the default time zone of the server
         Timestamp createdOn = Timestamp.valueOf(LocalDateTime.parse(createdOnString));
 
         //we don't control token, because it can be null

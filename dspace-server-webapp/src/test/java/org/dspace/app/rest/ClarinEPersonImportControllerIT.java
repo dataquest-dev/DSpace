@@ -210,8 +210,12 @@ public class ClarinEPersonImportControllerIT  extends AbstractControllerIntegrat
     }
 
     @Test
-    public void lastActiveIsOptionalAndExactTest() throws Exception {
+    public void lastActiveIsOptionalTest() throws Exception {
         assertNull(importLastActive(null));
+    }
+
+    @Test
+    public void lastActiveIsExactTest() throws Exception {
         assertEquals(LocalDateTime.parse("2018-02-10T13:21:29.741633"), importLastActive("2018-02-10T13:21:29.741633"));
         assertEquals(LocalDateTime.parse("2018-02-10T13:21:29.7"), importLastActive("2018-02-10T13:21:29.7"));
         assertEquals(LocalDateTime.parse("2018-02-10T13:21:29"), importLastActive("2018-02-10T13:21:29"));

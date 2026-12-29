@@ -269,7 +269,7 @@ public class ClarinEPersonImportController {
     }
 
     /**
-     * Convert a date without a time zone, it is in the time zone of the server.
+     * Convert a date without a time zone, it is read as UTC, the default time zone of the server.
      * @param value for example 2012-09-19T10:30:03.741633, the fraction of the second is optional
      * @return converted input value, null when the value is blank
      */
