@@ -397,12 +397,15 @@ public class XOAI {
                     } else {
                         list.add(this.index(item));
                     }
-                    // Uncache the item to keep memory consumption low
-                    context.uncacheEntity(item);
-
                 } catch (SQLException | IOException | XMLStreamException | WritingXmlException | RuntimeException ex) {
                     log.error("Skipped the item {}", item.getHandle(), ex);
                     skipped++;
+                }
+                // Uncache the item to keep memory consumption low
+                try {
+                    context.uncacheEntity(item);
+                } catch (SQLException | RuntimeException ex) {
+                    log.error("Error uncaching the item {}", item.getID(), ex);
                 }
                 i++;
                 if (i % 1000 == 0 && batchSize != 1000) {
