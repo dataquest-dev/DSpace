@@ -301,6 +301,8 @@ public class ClarinShibAuthentication implements AuthenticationMethod {
         try {
             // Step 1: Identify User
             EPerson eperson = findEPerson(context, request, netidHeaders);
+            // An account found by its e-mail has no netid yet
+            boolean foundByNetId = eperson != null && eperson.getNetid() != null;
 
             // Step 2: Register New User, if necessary
             if (eperson == null && autoRegister && !isDuplicateUser) {
@@ -313,6 +315,9 @@ public class ClarinShibAuthentication implements AuthenticationMethod {
 
             // Step 3: Update User's Metadata
             updateEPerson(context, request, eperson, netidHeaders);
+            if (foundByNetId) {
+                createRegistrationIfMissing(context, eperson, organization);
+            }
 
             // Step 4: Log the user in.
             context.setCurrentUser(eperson);
@@ -716,6 +721,27 @@ public class ClarinShibAuthentication implements AuthenticationMethod {
                     .anyMatch(registration -> idp.equals(registration.getOrganization()));
         } catch (AuthorizeException e) {
             throw new IllegalStateException(e);
+        } finally {
+            context.restoreAuthSystemState();
+        }
+    }
+
+    /**
+     * Create the CLARIN user registration of an account that has none, the user could not sign a license without it.
+     */
+    private void createRegistrationIfMissing(Context context, EPerson eperson, String organization)
+            throws SQLException, AuthorizeException {
+        context.turnOffAuthorisationSystem();
+        try {
+            if (!clarinUserRegistrationService.findByEPersonUUID(context, eperson.getID()).isEmpty()) {
+                return;
+            }
+            ClarinUserRegistration clarinUserRegistration = new ClarinUserRegistration();
+            clarinUserRegistration.setConfirmation(true);
+            clarinUserRegistration.setEmail(eperson.getEmail());
+            clarinUserRegistration.setPersonID(eperson.getID());
+            clarinUserRegistration.setOrganization(organization);
+            clarinUserRegistrationService.create(context, clarinUserRegistration);
         } finally {
             context.restoreAuthSystemState();
         }

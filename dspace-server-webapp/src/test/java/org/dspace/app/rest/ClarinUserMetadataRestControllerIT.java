@@ -51,6 +51,7 @@ import org.dspace.app.rest.model.ClarinUserMetadataRest;
 import org.dspace.app.rest.model.patch.Operation;
 import org.dspace.app.rest.model.patch.ReplaceOperation;
 import org.dspace.app.rest.test.AbstractControllerIntegrationTest;
+import org.dspace.app.util.Util;
 import org.dspace.authorize.AuthorizeException;
 import org.dspace.authorize.service.AuthorizeService;
 import org.dspace.builder.BitstreamBuilder;
@@ -61,6 +62,7 @@ import org.dspace.builder.ClarinUserMetadataBuilder;
 import org.dspace.builder.ClarinUserRegistrationBuilder;
 import org.dspace.builder.CollectionBuilder;
 import org.dspace.builder.CommunityBuilder;
+import org.dspace.builder.EPersonBuilder;
 import org.dspace.builder.ItemBuilder;
 import org.dspace.builder.RequestItemBuilder;
 import org.dspace.builder.WorkspaceItemBuilder;
@@ -613,6 +615,39 @@ public class ClarinUserMetadataRestControllerIT extends AbstractControllerIntegr
         ArgumentCaptor<Object> arguments = ArgumentCaptor.forClass(Object.class);
         verify(email, atLeastOnce()).addArgument(arguments.capture());
         return arguments.getAllValues();
+    }
+
+    @Test
+    public void userOfAnOlderAccountSignsTheLicenceAfterShibbolethLogin() throws Exception {
+        prepareEnvironment("NAME", Confirmation.ALLOW_ANONYMOUS);
+        configurationService.setProperty("plugin.sequence.org.dspace.authenticate.AuthenticationMethod",
+                "org.dspace.authenticate.clarin.ClarinShibAuthentication");
+        context.turnOffAuthorisationSystem();
+        EPerson olderAccount = EPersonBuilder.createEPerson(context)
+                .withEmail("older-account@email.com")
+                .withNetId(Util.formatNetId("older-account", "Test Idp"))
+                .build();
+        context.restoreAuthSystemState();
+
+        String token = getClient().perform(get("/api/authn/shibboleth")
+                        .header("Shib-Identity-Provider", "Test Idp")
+                        .header("SHIB-NETID", "older-account")
+                        .header("SHIB-MAIL", olderAccount.getEmail()))
+                .andExpect(status().isFound())
+                .andReturn().getResponse().getHeader("Authorization").replace("Bearer ", "");
+
+        getClient(token).perform(post("/api/core/clarinusermetadata/manage?bitstreamUUID=" + bitstream.getID())
+                        .content(userMetadataBody())
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", notNullValue()));
+
+        // The registration can be deleted only after the signed license
+        context.turnOffAuthorisationSystem();
+        clarinLicenseResourceMappingService.detachLicenses(context, context.reloadEntity(bitstream));
+        context.commit();
+        context.restoreAuthSystemState();
+        EPersonBuilder.deleteEPerson(olderAccount.getID());
     }
 
     @Test

@@ -208,6 +208,9 @@ public class ClarinAuthenticationRestControllerIT extends AbstractControllerInte
         //Logout, invalidating the token
         getClient(headerToken).perform(post("/api/authn/logout").header("Origin", uiURL))
                 .andExpect(status().isNoContent());
+
+        // The login creates a user registration, it is deleted with the account
+        EPersonBuilder.deleteEPerson(clarinEperson.getID());
     }
 
     /**
