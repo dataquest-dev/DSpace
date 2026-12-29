@@ -7,23 +7,35 @@
  */
 package org.dspace.storage.bitstore;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.File;
+import java.time.Instant;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
 import org.dspace.AbstractDSpaceTest;
+import org.dspace.content.Bitstream;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
+import software.amazon.awssdk.core.async.AsyncResponseTransformer;
 import software.amazon.awssdk.services.s3.S3AsyncClient;
 import software.amazon.awssdk.services.s3.model.CreateBucketResponse;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchBucketException;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
@@ -75,6 +87,46 @@ public class S3BitStoreServiceInitTest extends AbstractDSpaceTest {
 
         assertTrue(s3BitStoreService.isInitialized());
         verify(s3AsyncClient).createBucket(any(Consumer.class));
+    }
+
+    // The flag of a registered bitstream is only in the database, the object in S3 does not have it
+    @Test
+    public void onlyTheFlagOfARegisteredBitstreamIsRemovedFromTheKey() throws Exception {
+        s3BitStoreService.setSubfolder("-Reports");
+        assertKey("-Reports/123456", "123456");
+        assertKey("-Reports/folder/file.pdf", "-Rfolder/file.pdf");
+        s3BitStoreService.setSubfolder(null);
+        assertKey("folder/file.pdf", "-Rfolder/file.pdf");
+        assertKey("-Reports/file.pdf", "-R-Reports/file.pdf");
+        s3BitStoreService.setSubfolder("-Reports");
+        s3BitStoreService.setUseRelativePath(true);
+        assertKey("-Reports/12/34/56/123456", "123456");
+        assertKey("-Reports/folder/file.pdf", "-Rfolder/file.pdf");
+    }
+
+    private void assertKey(String expected, String internalId) throws Exception {
+        assertEquals(expected, withSlashes(s3BitStoreService.getFullKey(internalId)));
+
+        Bitstream bitstream = mock(Bitstream.class);
+        when(bitstream.getInternalId()).thenReturn(internalId);
+        when(s3AsyncClient.getObject(any(Consumer.class), any(AsyncResponseTransformer.class)))
+                .thenReturn(CompletableFuture.completedFuture(null));
+        when(s3AsyncClient.headObject(any(Consumer.class))).thenReturn(CompletableFuture.completedFuture(
+                HeadObjectResponse.builder().contentLength(1L).lastModified(Instant.EPOCH).build()));
+        s3BitStoreService.get(bitstream);
+        s3BitStoreService.about(bitstream, List.of());
+
+        ArgumentCaptor<Consumer<GetObjectRequest.Builder>> read = ArgumentCaptor.forClass(Consumer.class);
+        verify(s3AsyncClient, atLeastOnce()).getObject(read.capture(), any(AsyncResponseTransformer.class));
+        assertEquals(expected, withSlashes(GetObjectRequest.builder().applyMutation(read.getValue()).build().key()));
+        ArgumentCaptor<Consumer<HeadObjectRequest.Builder>> check = ArgumentCaptor.forClass(Consumer.class);
+        verify(s3AsyncClient, atLeastOnce()).headObject(check.capture());
+        assertEquals(expected, withSlashes(HeadObjectRequest.builder().applyMutation(check.getValue()).build().key()));
+    }
+
+    // The service joins the key with the separator of the operating system
+    private String withSlashes(String key) {
+        return key.replace(File.separatorChar, '/');
     }
 
     private void refuseTheCheckWith(String errorCode) {

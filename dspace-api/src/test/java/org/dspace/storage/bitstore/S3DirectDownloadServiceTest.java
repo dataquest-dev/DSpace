@@ -152,17 +152,16 @@ public class S3DirectDownloadServiceTest extends AbstractDSpaceTest {
         }
     }
 
-    // The flag of a registered bitstream is only in the database, the object in S3 does not have it
     @Test
     @SuppressWarnings("unchecked")
-    public void registeredBitstreamIsSignedWithoutTheFlag() {
-        URI url = URI.create(s3DirectDownloadService.generatePresignedUrl(BUCKET, "-Rfolder/file.pdf",
+    public void keyIsSignedUnchanged() {
+        URI url = URI.create(s3DirectDownloadService.generatePresignedUrl(BUCKET, "-Reports/file.pdf",
                 EXPIRATION_SECONDS, "file.pdf"));
 
-        assertEquals("/" + BUCKET + "/folder/file.pdf", url.getPath());
+        assertEquals("/" + BUCKET + "/-Reports/file.pdf", url.getPath());
         ArgumentCaptor<Consumer<HeadObjectRequest.Builder>> check = ArgumentCaptor.forClass(Consumer.class);
         verify(s3AsyncClient).headObject(check.capture());
-        assertEquals("folder/file.pdf", HeadObjectRequest.builder().applyMutation(check.getValue()).build().key());
+        assertEquals("-Reports/file.pdf", HeadObjectRequest.builder().applyMutation(check.getValue()).build().key());
     }
 
     @Test
