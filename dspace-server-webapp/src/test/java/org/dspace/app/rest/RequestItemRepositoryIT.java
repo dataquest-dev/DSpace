@@ -11,6 +11,7 @@ import static com.jayway.jsonpath.JsonPath.read;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.nullValue;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -63,9 +64,13 @@ import org.dspace.content.Bitstream;
 import org.dspace.content.Collection;
 import org.dspace.content.Item;
 import org.dspace.content.factory.ContentServiceFactory;
+import org.dspace.content.service.ItemService;
+import org.dspace.core.Context;
+import org.dspace.core.HibernateTestUtil;
 import org.dspace.services.ConfigurationService;
 import org.exparity.hamcrest.date.LocalDateTimeMatchers;
 import org.hamcrest.Matchers;
+import org.hibernate.stat.Statistics;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -92,6 +97,9 @@ public class RequestItemRepositoryIT
 
     @Autowired(required = true)
     RequestItemService requestItemService;
+
+    @Autowired
+    private ItemService itemService;
 
     @Autowired
     ApplicationContext applicationContext;
@@ -760,6 +768,74 @@ public class RequestItemRepositoryIT
                 .contentType(contentType)
                 .content(content))
                 .andExpect(status().isUnprocessableEntity());
+    }
+
+    @Test
+    public void accessWithoutPeriodDoesNotExpire() throws Exception {
+        RequestItem itemRequest = RequestItemBuilder.createRequestItem(context, item, bitstream).build();
+        String content = mapper.writeValueAsString(Map.of("acceptRequest", "true", "suggestOpenAccess", "false"));
+
+        getClient(getAuthToken(eperson.getEmail(), password)).perform(put(URI_ROOT + '/' + itemRequest.getToken())
+                .contentType(contentType)
+                .content(content))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.acceptRequest", is(true)))
+                .andExpect(jsonPath("$.accessExpiry", nullValue()))
+                .andExpect(jsonPath("$.accessExpired", is(false)));
+    }
+
+    @Test
+    public void accessWithPeriodExpires() throws Exception {
+        assertAccessExpired(Instant.now().plus(1, ChronoUnit.DAYS), false);
+        assertAccessExpired(Instant.now().minus(1, ChronoUnit.DAYS), true);
+    }
+
+    private void assertAccessExpired(Instant accessExpiry, boolean expired) throws Exception {
+        RequestItem itemRequest = RequestItemBuilder.createRequestItem(context, item, bitstream)
+                .withAcceptRequest(true)
+                .withAccessExpiry(accessExpiry)
+                .build();
+        getClient().perform(get(URI_ROOT + '/' + itemRequest.getToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessExpired", is(expired)));
+    }
+
+    /**
+     * The licenses of all requested files are read at once, not file by file.
+     */
+    @Test
+    public void requestOfMoreFilesNeedsTheSameNumberOfQueries() throws Exception {
+        // Small files are sent as an attachment, unless one of them has a license
+        configurationService.setProperty("request.item.grant.link.filesize", 20);
+        long oneFile = queriesOfRequestForAllFiles(item);
+        context.turnOffAuthorisationSystem();
+        Item moreFiles = ItemBuilder.createItem(context, collection).withTitle("Item with more files").build();
+        for (int i = 0; i < 5; i++) {
+            BitstreamBuilder.createBitstream(context, moreFiles, new ByteArrayInputStream(new byte[0]))
+                    .withName("Bitstream " + i)
+                    .build();
+        }
+        context.restoreAuthSystemState();
+
+        assertEquals("queries of a request for all files", oneFile, queriesOfRequestForAllFiles(moreFiles));
+    }
+
+    private long queriesOfRequestForAllFiles(Item requested) throws Exception {
+        context.commit();
+        Statistics statistics = HibernateTestUtil.getHibernateSessionFactory(context).getStatistics();
+        boolean wasEnabled = statistics.isStatisticsEnabled();
+        // A new context has nothing loaded yet, the same as a request over REST
+        Context fresh = new Context();
+        try {
+            Item found = itemService.find(fresh, requested.getID());
+            statistics.setStatisticsEnabled(true);
+            statistics.clear();
+            requestItemService.createRequest(fresh, null, found, true, "requester@example.com", "Requester", "Message");
+            return statistics.getQueryExecutionCount();
+        } finally {
+            statistics.setStatisticsEnabled(wasEnabled);
+            fresh.abort();
+        }
     }
 
     /**
