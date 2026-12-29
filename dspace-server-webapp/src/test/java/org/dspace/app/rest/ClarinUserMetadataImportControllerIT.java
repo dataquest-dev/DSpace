@@ -20,17 +20,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.io.InputStream;
 import java.sql.SQLException;
-import java.text.SimpleDateFormat;
+import java.sql.Timestamp;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.commons.collections4.CollectionUtils;
-import org.apache.commons.lang3.StringUtils;
 import org.dspace.app.rest.model.ClarinUserMetadataRest;
 import org.dspace.app.rest.model.patch.Operation;
 import org.dspace.app.rest.model.patch.ReplaceOperation;
@@ -169,8 +169,8 @@ public class ClarinUserMetadataImportControllerIT extends AbstractEntityIntegrat
         assertEquals(clarinUserMetadata.getMetadataKey(), "NAME");
         assertEquals(clarinUserMetadata.getMetadataValue(), "Test");
         assertEquals(clarinUserMetadata.getEperson().getPersonID(), admin.getID());
-        assertEquals(clarinUserMetadata.getTransaction().getCreatedOn().getTime(),
-                getDateFromString("2012-09-19T10:30:03.741633").getTime());
+        assertEquals(Timestamp.valueOf("2012-09-19 10:30:03.741633"),
+                clarinUserMetadata.getTransaction().getCreatedOn());
         assertEquals(clarinUserMetadata.getTransaction().getToken(), "111");
 
         //clean all
@@ -219,8 +219,8 @@ public class ClarinUserMetadataImportControllerIT extends AbstractEntityIntegrat
         assertEquals(clarinUserMetadata.getMetadataKey(), "NAME");
         assertEquals(clarinUserMetadata.getMetadataValue(), "Test");
         assertEquals(clarinUserMetadata.getEperson().getPersonID(), null);
-        assertEquals(clarinUserMetadata.getTransaction().getCreatedOn().getTime(),
-                getDateFromString("2012-09-19T10:30:03.741633").getTime());
+        assertEquals(Timestamp.valueOf("2012-09-19 10:30:03.741633"),
+                clarinUserMetadata.getTransaction().getCreatedOn());
         assertEquals(clarinUserMetadata.getTransaction().getToken(), "111");
 
         //clean all
@@ -266,7 +266,7 @@ public class ClarinUserMetadataImportControllerIT extends AbstractEntityIntegrat
                         .contentType(MediaType.APPLICATION_JSON)
                         .param("userRegistrationId", clarinUserRegistration.getID().toString())
                         .param("bitstreamUUID", bitstream.getID().toString())
-                        .param("createdOn", "2012-09-19T10:30:03.741633")
+                        .param("createdOn", "2012-09-19T10:30:03")
                         .param("token", "111"))
                 .andExpect(status().isOk());
 
@@ -276,14 +276,15 @@ public class ClarinUserMetadataImportControllerIT extends AbstractEntityIntegrat
         context.setCurrentUser(currentUser);
         // UserMetadata should be created and not updated
         assertEquals(2, allUserMetadata.size());
+        assertEquals(Set.of(Timestamp.valueOf("2012-09-19 10:30:03.741633"), Timestamp.valueOf("2012-09-19 10:30:03")),
+                allUserMetadata.stream().map(metadata -> metadata.getTransaction().getCreatedOn())
+                        .collect(Collectors.toSet()));
 
         // get first created data and check it
         ClarinUserMetadata clarinUserMetadata = allUserMetadata.get(0);
         assertEquals(clarinUserMetadata.getMetadataKey(), "NAME");
         assertEquals(clarinUserMetadata.getMetadataValue(), "Test");
         assertEquals(clarinUserMetadata.getEperson().getPersonID(), admin.getID());
-        assertEquals(clarinUserMetadata.getTransaction().getCreatedOn().getTime(),
-                getDateFromString("2012-09-19T10:30:03.741633").getTime());
         assertEquals(clarinUserMetadata.getTransaction().getToken(), "111");
 
         //clean all
@@ -352,23 +353,5 @@ public class ClarinUserMetadataImportControllerIT extends AbstractEntityIntegrat
 
         clarinLicenseService.update(context, clarinLicense);
         return clarinLicense;
-    }
-
-    /**
-     * Convert String date to Date.
-     */
-    private Date getDateFromString(String value) throws java.text.ParseException {
-        Date output = null;
-        if (StringUtils.isBlank(value)) {
-            return null;
-        }
-
-        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSSSS");
-        try {
-            output = sdf.parse(value);
-        } catch (java.text.ParseException e) {
-            throw new RuntimeException("Cannot convert date: " + value + " from String to Date.");
-        }
-        return output;
     }
 }

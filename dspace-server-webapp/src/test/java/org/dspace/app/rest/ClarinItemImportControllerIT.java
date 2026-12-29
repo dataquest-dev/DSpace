@@ -143,6 +143,36 @@ public class ClarinItemImportControllerIT extends AbstractControllerIntegrationT
     }
 
     @Test
+    public void importWithLastModifiedTest() throws Exception {
+        String token = getAuthToken(admin.getEmail(), password);
+        ObjectMapper mapper = new ObjectMapper();
+        // the second format is from the import script, it is what PostgreSQL gives for a column with a time zone
+        for (String lastModified : List.of("2018-02-10T13:21:29.733Z", "2018-02-10T13:21:29.733628+01:00")) {
+            byte[] body = mapper.writeValueAsBytes(jsonNodeFactory.objectNode().put("lastModified", lastModified));
+
+            int workspaceItemId = read(getClient(token).perform(post("/api/clarin/import/workspaceitem")
+                    .content(body)
+                    .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                    .param("owningCollection", col.getID().toString())
+                    .param("stageReached", "1")
+                    .param("pageReached", "1")
+                    .param("epersonUUID", submitter.getID().toString()))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString(), "$.id");
+            WorkspaceItemBuilder.deleteWorkspaceItem(workspaceItemId);
+
+            String itemId = read(getClient(token).perform(post("/api/clarin/import/item")
+                    .content(body)
+                    .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                    .param("owningCollection", col.getID().toString())
+                    .param("epersonUUID", submitter.getID().toString()))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString(), "$.id");
+            ItemBuilder.deleteItem(UUID.fromString(itemId));
+        }
+    }
+
+    @Test
     public void importWorkflowItemTest() throws Exception {
         context.turnOffAuthorisationSystem();
         ObjectNode node = jsonNodeFactory.objectNode();

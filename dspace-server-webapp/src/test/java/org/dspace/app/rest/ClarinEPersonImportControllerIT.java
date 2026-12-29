@@ -10,6 +10,7 @@ package org.dspace.app.rest;
 import static com.jayway.jsonpath.JsonPath.read;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -17,6 +18,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.text.DateFormat;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Date;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -35,6 +39,7 @@ import org.dspace.eperson.EPerson;
 import org.dspace.eperson.service.EPersonService;
 import org.junit.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /**
  * Integration test to test the /api/clarin/import/* endpoints
@@ -201,6 +206,34 @@ public class ClarinEPersonImportControllerIT  extends AbstractControllerIntegrat
 
         } finally {
             EPersonBuilder.deleteEPerson(idRef.get());
+        }
+    }
+
+    @Test
+    public void lastActiveIsOptionalAndExactTest() throws Exception {
+        assertNull(importLastActive(null));
+        assertEquals(LocalDateTime.parse("2018-02-10T13:21:29.741633"), importLastActive("2018-02-10T13:21:29.741633"));
+        assertEquals(LocalDateTime.parse("2018-02-10T13:21:29.7"), importLastActive("2018-02-10T13:21:29.7"));
+        assertEquals(LocalDateTime.parse("2018-02-10T13:21:29"), importLastActive("2018-02-10T13:21:29"));
+    }
+
+    private LocalDateTime importLastActive(String lastActive) throws Exception {
+        EPersonRest data = new EPersonRest();
+        data.setEmail("lastactive@example.com");
+        MockHttpServletRequestBuilder request = post("/api/clarin/import/eperson")
+                .content(new ObjectMapper().writeValueAsBytes(data))
+                .contentType(contentType);
+        if (lastActive != null) {
+            request.param("lastActive", lastActive);
+        }
+        UUID id = UUID.fromString(read(getClient(getAuthToken(admin.getEmail(), password)).perform(request)
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(), "$.id"));
+        try {
+            Instant stored = ePersonService.find(context, id).getLastActive();
+            return stored == null ? null : LocalDateTime.ofInstant(stored, ZoneId.systemDefault());
+        } finally {
+            EPersonBuilder.deleteEPerson(id);
         }
     }
 
