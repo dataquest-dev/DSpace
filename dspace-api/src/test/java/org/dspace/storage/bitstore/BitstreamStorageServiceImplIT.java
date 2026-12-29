@@ -239,8 +239,8 @@ public class BitstreamStorageServiceImplIT extends AbstractIntegrationTestWithDa
     @Test
     public void cleanupKeepsFilesYoungerThanOneHour() throws Exception {
         context.turnOffAuthorisationSystem();
-        File young = createDeletedFile(Duration.ofMinutes(50));
-        File old = createDeletedFile(Duration.ofMinutes(70));
+        File young = createDeletedFile(createItem(), Duration.ofMinutes(50));
+        File old = createDeletedFile(createItem(), Duration.ofMinutes(70));
         context.restoreAuthSystemState();
         context.commit();
 
@@ -252,11 +252,12 @@ public class BitstreamStorageServiceImplIT extends AbstractIntegrationTestWithDa
 
     @Test
     public void cleanupDeletesOldFilesBehindManyYoungFiles() throws Exception {
-        // Cleanup reads 100 records at once: one old file and 99 young ones, then two old files
+        // Cleanup reads 100 records at once: twice one old file and 99 young ones, then two old files
         List<File> files = new ArrayList<>();
         context.turnOffAuthorisationSystem();
-        for (int i = 0; i < 102; i++) {
-            files.add(createDeletedFile(Duration.ofMinutes(10)));
+        Item item = createItem();
+        for (int i = 0; i < 202; i++) {
+            files.add(createDeletedFile(item, Duration.ofMinutes(10)));
         }
         context.restoreAuthSystemState();
         context.commit();
@@ -265,7 +266,7 @@ public class BitstreamStorageServiceImplIT extends AbstractIntegrationTestWithDa
             inOrder.add(getFile(bitstream));
         }
         inOrder.retainAll(files);
-        List<File> old = List.of(inOrder.get(0), inOrder.get(100), inOrder.get(101));
+        List<File> old = List.of(inOrder.get(0), inOrder.get(100), inOrder.get(200), inOrder.get(201));
         for (File file : old) {
             assertTrue(file.setLastModified(System.currentTimeMillis() - Duration.ofMinutes(70).toMillis()));
         }
@@ -273,15 +274,15 @@ public class BitstreamStorageServiceImplIT extends AbstractIntegrationTestWithDa
         bitstreamStorageService.cleanup(true, false);
 
         assertEquals("All old files are deleted", 0, old.stream().filter(File::exists).count());
-        assertEquals("The young files stay", 99, files.stream().filter(File::exists).count());
+        assertEquals("The young files stay", 198, files.stream().filter(File::exists).count());
     }
 
     private File getFile(Bitstream bitstream) throws IOException {
         return ((DSBitStoreService) bitstreamStorageService.getStores().get(SOURCE_STORE)).getFile(bitstream);
     }
 
-    private File createDeletedFile(Duration age) throws Exception {
-        Bitstream bitstream = createBitstream("Deleted " + age);
+    private File createDeletedFile(Item item, Duration age) throws Exception {
+        Bitstream bitstream = BitstreamBuilder.createBitstream(context, item, toInputStream("Deleted " + age)).build();
         File file = getFile(bitstream);
         assertTrue(file.setLastModified(System.currentTimeMillis() - age.toMillis()));
         bitstreamService.delete(context, bitstream);

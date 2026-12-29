@@ -314,14 +314,21 @@ public class MetadataImportIT extends AbstractIntegrationTestWithDatabase {
         assertEquals("abc", relation.getAuthority());
     }
 
-    private MetadataValue importOneValue(String element, String cell) throws Exception {
+    @Test
+    public void metadataImportReadsTheAuthorityOfAFieldWithALanguageTest() throws Exception {
+        configurationService.setProperty("authority.controlled.dc.subject[en]", true);
+        assertEquals("Smith", importOneValue("subject[en]", "Smith::abc::600").getValue());
+    }
+
+    private MetadataValue importOneValue(String field, String cell) throws Exception {
         context.turnOffAuthorisationSystem();
         Item item = ItemBuilder.createItem(context, collection).withTitle("Item with one value").build();
         context.restoreAuthSystemState();
-        performImportScript(new String[] {"id,collection,dc.title,dc." + element,
+        performImportScript(new String[] {"id,collection,dc.title,dc." + field,
             item.getID() + "," + collection.getHandle() + ",Item with one value," + cell});
         List<MetadataValue> values = itemService
-            .getMetadata(findItemByName("Item with one value"), "dc", element, null, Item.ANY);
+            .getMetadata(findItemByName("Item with one value"), "dc", StringUtils.substringBefore(field, "["), null,
+                         Item.ANY);
         assertEquals("The value is saved", 1, values.size());
         return values.get(0);
     }
