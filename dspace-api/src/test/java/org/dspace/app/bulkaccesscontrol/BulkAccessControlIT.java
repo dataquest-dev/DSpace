@@ -50,6 +50,8 @@ import org.dspace.app.mediafilter.factory.MediaFilterServiceFactory;
 import org.dspace.app.mediafilter.service.MediaFilterService;
 import org.dspace.app.scripts.handler.impl.TestDSpaceRunnableHandler;
 import org.dspace.authorize.ResourcePolicy;
+import org.dspace.authorize.factory.AuthorizeServiceFactory;
+import org.dspace.authorize.service.AuthorizeService;
 import org.dspace.builder.BitstreamBuilder;
 import org.dspace.builder.BundleBuilder;
 import org.dspace.builder.CollectionBuilder;
@@ -98,6 +100,7 @@ public class BulkAccessControlIT extends AbstractIntegrationTestWithDatabase {
     private String tempFilePath;
 
     private GroupService groupService = EPersonServiceFactory.getInstance().getGroupService();
+    private AuthorizeService authorizeService = AuthorizeServiceFactory.getInstance().getAuthorizeService();
     private SearchService searchService = SearchUtils.getSearchService();
     private ConfigurationService configurationService = DSpaceServicesFactory.getInstance().getConfigurationService();
 
@@ -1640,6 +1643,100 @@ public class BulkAccessControlIT extends AbstractIntegrationTestWithDatabase {
         assertThat(textBundle.getBitstreams().get(0).getResourcePolicies(), hasSize(0));
     }
 
+    /**
+     * The policies of a derivative (here a thumbnail) must follow those of its source bitstream, also when the
+     * filter-media script has not been run before in the same JVM.
+     */
+    @Test
+    public void performBulkAccessUpdatesDerivativeBitstreamsWithoutPriorMediaFilterRunTest() throws Exception {
+        context.turnOffAuthorisationSystem();
+
+        Group anonymousGroup = groupService.findByName(context, Group.ANONYMOUS);
+        Group adminGroup = groupService.findByName(context, Group.ADMIN);
+
+        Community community = CommunityBuilder.createCommunity(context)
+                                              .withName("parent community")
+                                              .build();
+
+        Collection collection = CollectionBuilder.createCollection(context, community)
+                                                 .withName("collection one")
+                                                 .build();
+
+        Item item = ItemBuilder.createItem(context, collection).build();
+
+        Bundle originalBundle = BundleBuilder.createBundle(context, item)
+                                             .withName("ORIGINAL")
+                                             .build();
+
+        Bundle thumbnailBundle = BundleBuilder.createBundle(context, item)
+                                              .withName("THUMBNAIL")
+                                              .build();
+
+        Bitstream original;
+        Bitstream thumbnail;
+        String bitstreamContent = "Dummy content";
+        try (InputStream is = IOUtils.toInputStream(bitstreamContent, CharEncoding.UTF_8)) {
+            original = BitstreamBuilder.createBitstream(context, originalBundle, is)
+                                       .withName("image.png")
+                                       .build();
+        }
+
+        // the name a thumbnail gets from the "JPEG Thumbnail" filter
+        try (InputStream is = IOUtils.toInputStream(bitstreamContent, CharEncoding.UTF_8)) {
+            thumbnail = BitstreamBuilder.createBitstream(context, thumbnailBundle, is)
+                                        .withName("image.png.jpg")
+                                        .build();
+        }
+
+        // the state of a JVM in which the filter-media script has not been run
+        MediaFilterServiceFactory.getInstance().getMediaFilterService().setFilterClasses(null);
+
+        context.restoreAuthSystemState();
+
+        assertThat(authorizeService.getPoliciesActionFilter(context, thumbnail, READ), hasItem(
+            matches(READ, anonymousGroup, ResourcePolicy.TYPE_INHERITED)
+        ));
+
+        String json = "{\n" +
+            "  \"bitstream\": {\n" +
+            "    \"mode\": \"replace\",\n" +
+            "    \"accessConditions\": [\n" +
+            "      {\n" +
+            "        \"name\": \"administrator\"\n" +
+            "      }\n" +
+            "    ]\n" +
+            "  }\n" +
+            "}";
+
+        buildJsonFile(json);
+
+        String[] args = new String[] {
+            "bulk-access-control",
+            "-u", item.getID().toString(),
+            "-f", tempFilePath,
+            "-e", admin.getEmail()
+        };
+
+        TestDSpaceRunnableHandler testDSpaceRunnableHandler = new TestDSpaceRunnableHandler();
+        ScriptLauncher.handleScript(args, ScriptLauncher.getConfig(kernelImpl), testDSpaceRunnableHandler, kernelImpl);
+
+        assertThat(testDSpaceRunnableHandler.getErrorMessages(), empty());
+        assertThat(testDSpaceRunnableHandler.getWarningMessages(), empty());
+
+        original = context.reloadEntity(original);
+        thumbnail = context.reloadEntity(thumbnail);
+
+        assertThat(original.getResourcePolicies(), hasSize(1));
+        assertThat(original.getResourcePolicies(), hasItem(
+            matches(READ, adminGroup, "administrator", TYPE_CUSTOM)
+        ));
+
+        assertThat(thumbnail.getResourcePolicies(), hasSize(1));
+        assertThat(thumbnail.getResourcePolicies(), hasItem(
+            matches(READ, adminGroup, "administrator", TYPE_CUSTOM)
+        ));
+    }
+
     @Test
     public void performBulkAccessWithReplaceModeAndAppendModeIsEnabledTest() throws Exception {
         context.turnOffAuthorisationSystem();
@@ -1912,6 +2009,67 @@ public class BulkAccessControlIT extends AbstractIntegrationTestWithDatabase {
                    createdItemIDs, containsInAnyOrder(uniqueUpdatedItemIDs.toArray()));
     }
 
+    @Test
+    public void derivativesAreRestrictedAndOpenedWithTheirFileTest() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Group anonymousGroup = groupService.findByName(context, Group.ANONYMOUS);
+        Group adminGroup = groupService.findByName(context, Group.ADMIN);
+        Community community = CommunityBuilder.createCommunity(context).withName("community").build();
+        Collection collection = CollectionBuilder.createCollection(context, community).withName("collection").build();
+        Item item = ItemBuilder.createItem(context, collection).build();
+        Bitstream image = createBitstream(item, DEFAULT_BUNDLE_NAME, "image.png");
+        Bitstream withoutDerivatives = createBitstream(item, DEFAULT_BUNDLE_NAME, "data.bin");
+        Bitstream thumbnail = createBitstream(item, "THUMBNAIL", "image.png.jpg");
+        Bitstream text = createBitstream(item, "TEXT", "image.png.txt");
+        // text from before the bundle TEXT was restricted
+        authorizeService.addPolicy(context, text, READ, anonymousGroup);
+        // as after a start of the server, filter-media has not run yet
+        MediaFilterServiceFactory.getInstance().getMediaFilterService().setFilterClasses(null);
+        context.restoreAuthSystemState();
+
+        replaceBitstreamPolicies(item, "administrator");
+        // TEXT is one of the restricted bundles
+        assertThat(context.reloadEntity(text).getResourcePolicies(), empty());
+        for (Bitstream bitstream : List.of(image, withoutDerivatives, thumbnail)) {
+            assertThat(context.reloadEntity(bitstream).getResourcePolicies(), containsInAnyOrder(
+                matches(READ, adminGroup, "administrator", TYPE_CUSTOM)));
+        }
+
+        replaceBitstreamPolicies(item, "openaccess");
+        for (Bitstream bitstream : List.of(image, withoutDerivatives, thumbnail)) {
+            assertThat(context.reloadEntity(bitstream).getResourcePolicies(), containsInAnyOrder(
+                matches(READ, anonymousGroup, "openaccess", TYPE_CUSTOM)));
+        }
+        assertThat(context.reloadEntity(text).getResourcePolicies(), empty());
+    }
+
+    private Bitstream createBitstream(Item item, String bundleName, String name) throws Exception {
+        try (InputStream content = IOUtils.toInputStream(name, CharEncoding.UTF_8)) {
+            return BitstreamBuilder.createBitstream(context, item, content, bundleName).withName(name).build();
+        }
+    }
+
+    private void replaceBitstreamPolicies(Item item, String accessCondition) throws Exception {
+        buildJsonFile("""
+            { "bitstream": {
+                  "mode": "replace",
+                  "accessConditions": [
+                      {
+                        "name": "%s"
+                      }
+                  ]
+               }}
+            """.formatted(accessCondition));
+        String[] args = {
+            "bulk-access-control", "-u", item.getID().toString(), "-f", tempFilePath, "-e", admin.getEmail()
+        };
+        TestDSpaceRunnableHandler handler = new TestDSpaceRunnableHandler();
+
+        ScriptLauncher.handleScript(args, ScriptLauncher.getConfig(kernelImpl), handler, kernelImpl);
+
+        assertThat(handler.getErrorMessages(), empty());
+        assertThat(handler.getWarningMessages(), empty());
+    }
 
     private List<Item> findItems(String query) throws SearchServiceException {
 
