@@ -25,9 +25,11 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import javax.xml.stream.XMLStreamException;
@@ -488,10 +490,17 @@ public class XOAI {
         boolean isPublic = isEmbargoed ? (isIndexed ? isCurrentlyVisible : false) : true;
         doc.addField("item.public", isPublic);
 
+        // Message output before processing - for debugging purposes
+        if (verbose) {
+            println(String.format("Item %s with handle %s is about to be indexed", item.getID().toString(), handle));
+        }
+
         // if the visibility of the item or of its files will change in the
         // future due to an embargo, mark it as such.
 
-        List<ResourcePolicy> policies = getAnonymousReadPolicies(context, item);
+        Map<UUID, List<ResourcePolicy>> policiesByBitstream = new HashMap<>();
+        Metadata metadata = retrieveMetadata(context, item, policiesByBitstream);
+        List<ResourcePolicy> policies = getAnonymousReadPolicies(context, item, policiesByBitstream);
         doc.addField("item.willChangeStatus", willChangeStatus(policies));
 
         /*
@@ -565,14 +574,8 @@ public class XOAI {
             doc.addField("metadata.dc.format.mimetype", f);
         }
 
-        // Message output before processing - for debugging purposes
-        if (verbose) {
-            println(String.format("Item %s with handle %s is about to be indexed", item.getID().toString(), handle));
-        }
-
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         XmlOutputContext xmlContext = XmlOutputContext.emptyContext(out, Second);
-        Metadata metadata = retrieveMetadata(context, item);
 
         // Do any additional metadata element, depends on the plugins
         for (XOAIExtensionItemCompilePlugin plugin : extensionPlugins) {

@@ -42,7 +42,6 @@ import org.dspace.authorize.service.AuthorizeService;
 import org.dspace.authorize.service.ResourcePolicyService;
 import org.dspace.content.Bitstream;
 import org.dspace.content.Bundle;
-import org.dspace.content.DSpaceObject;
 import org.dspace.content.Item;
 import org.dspace.content.MetadataField;
 import org.dspace.content.MetadataValue;
@@ -483,26 +482,22 @@ public class ItemUtils {
     /**
      * The record says who can read the item and each of its files, so it can change on the dates of all these policies.
      *
-     * @param context DSpace context
-     * @param item    the item
-     * @return the READ policies of the item and of its exposed files for groups anonymous users belong to
+     * @param context             DSpace context
+     * @param item                the item
+     * @param policiesByBitstream the READ policies of the files in the record, see {@link #retrieveMetadata}
+     * @return the READ policies of the item and of these files for groups anonymous users belong to
      * @throws SQLException if database error
      */
-    public static List<ResourcePolicy> getAnonymousReadPolicies(Context context, Item item) throws SQLException {
-        Set<String> excludedBundleNames = getExcludedBundleNames();
-        List<DSpaceObject> objects = new ArrayList<>(List.of(item));
-        for (Bundle bundle : item.getBundles()) {
-            if (!excludedBundleNames.contains(bundle.getName())) {
-                objects.addAll(getFiles(bundle));
-            }
-        }
+    public static List<ResourcePolicy> getAnonymousReadPolicies(Context context, Item item,
+            Map<UUID, List<ResourcePolicy>> policiesByBitstream) throws SQLException {
+        List<ResourcePolicy> all = new ArrayList<>(
+                authorizeService.getPoliciesActionFilter(context, item, Constants.READ));
+        policiesByBitstream.values().forEach(all::addAll);
         Group anonymous = groupService.findByName(context, Group.ANONYMOUS);
         List<ResourcePolicy> policies = new ArrayList<>();
-        for (DSpaceObject dso : objects) {
-            for (ResourcePolicy policy : authorizeService.getPoliciesActionFilter(context, dso, Constants.READ)) {
-                if (includesAnonymous(context, policy.getGroup(), anonymous)) {
-                    policies.add(policy);
-                }
+        for (ResourcePolicy policy : all) {
+            if (includesAnonymous(context, policy.getGroup(), anonymous)) {
+                policies.add(policy);
             }
         }
         return policies;
@@ -597,6 +592,18 @@ public class ItemUtils {
      * @return Structured XML Metadata in XOAI format
      */
     public static Metadata retrieveMetadata(Context context, Item item) {
+        return retrieveMetadata(context, item, new HashMap<>());
+    }
+
+    /**
+     * Utility method to retrieve a structured XML in XOAI format
+     * @param context
+     * @param item
+     * @param policiesByBitstream an empty map, it gets the READ policies of the files that are in the record
+     * @return Structured XML Metadata in XOAI format
+     */
+    public static Metadata retrieveMetadata(Context context, Item item,
+            Map<UUID, List<ResourcePolicy>> policiesByBitstream) {
         Metadata metadata;
 
         // read all metadata into Metadata Object
@@ -629,7 +636,6 @@ public class ItemUtils {
 
         //indicate restricted bitstreams -> restricted access
         AtomicBoolean restricted = new AtomicBoolean(false);
-        Map<UUID, List<ResourcePolicy>> policiesByBitstream = new HashMap<>();
         Map<UUID, List<ClarinLicenseResourceMapping>> mappingsByBitstream = new HashMap<>();
 
         try {
