@@ -12,12 +12,14 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.apache.solr.common.SolrInputDocument;
 import org.dspace.authorize.service.ResourcePolicyService;
+import org.dspace.content.Bitstream;
 import org.dspace.content.Bundle;
 import org.dspace.content.Item;
 import org.dspace.core.Constants;
@@ -59,7 +61,8 @@ public class SolrServiceEmbargoEndPlugin implements SolrServiceIndexPlugin {
     private LocalDate findNearestEmbargoEnd(Context context, Item item) throws SQLException {
         List<UUID> ids = new ArrayList<>(List.of(item.getID()));
         for (Bundle bundle : item.getBundles()) {
-            bundle.getBitstreams().forEach(bitstream -> ids.add(bitstream.getID()));
+            // A gap in the order of the files is null in the list
+            bundle.getBitstreams().stream().filter(Objects::nonNull).map(Bitstream::getID).forEach(ids::add);
         }
         return resourcePolicyService.findNearestStartDate(context, ids, Constants.READ, LocalDate.now());
     }
