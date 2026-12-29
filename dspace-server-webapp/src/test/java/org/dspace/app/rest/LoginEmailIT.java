@@ -99,6 +99,18 @@ public class LoginEmailIT extends AbstractControllerIntegrationTest {
     }
 
     @Test
+    public void oidcLoginNeedsVerifiedEmailWithoutClaimSetting() throws Exception {
+        configurationService.setProperty("authentication-oidc.user-info.email-verified", null);
+        assertEquals(first.getID().toString(), oidcLogin(Map.of("email", FIRST, "email_verified", true)));
+        assertEquals("no login", oidcLogin(Map.of("email", FIRST, "email_verified", false)));
+    }
+
+    @Test
+    public void orcidLoginNeedsEmail() throws Exception {
+        assertEquals("no login", orcidLogin());
+    }
+
+    @Test
     public void orcidLoginPrefersPrimaryEmail() throws Exception {
         assertEquals(second.getID().toString(), orcidLogin(email(FIRST, true, false), email(SECOND, true, true)));
     }
