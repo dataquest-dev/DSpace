@@ -190,7 +190,7 @@ public class XOAI {
             if (skipped > 0) {
                 // The date of the last import stays, so the next import takes these items again
                 System.err.println("Skipped because of an error: " + skipped + " items, see the log. "
-                        + "After the repair run 'dspace oai import -c'");
+                        + "The next import takes them again");
             } else {
                 // Set last compilation date
                 xoaiLastCompilationCacheService.put(start);
@@ -329,6 +329,8 @@ public class XOAI {
     private int indexAll() throws DSpaceSolrIndexerException {
         System.out.println("Full import");
         try {
+            // When this import does not end without an error, the next one has to take all items too
+            xoaiLastCompilationCacheService.put(Instant.EPOCH);
             // Index both in_archive items AND withdrawn items. Withdrawn items
             // will be flagged withdrawn
             // (in order to notify external OAI harvesters of their new status)
@@ -337,7 +339,7 @@ public class XOAI {
             Iterator<Item> nonDiscoverableItems = itemService
                     .findInArchiveOrWithdrawnNonDiscoverableModifiedSince(context, null);
             return this.index(discoverableItems, true) + this.index(nonDiscoverableItems, true);
-        } catch (SQLException ex) {
+        } catch (SQLException | IOException ex) {
             throw new DSpaceSolrIndexerException(ex.getMessage(), ex);
         }
     }
