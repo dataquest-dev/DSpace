@@ -151,6 +151,7 @@ public class DefaultAccessStatusHelper implements AccessStatusHelper {
             bitstream = bundles.stream()
                 .map(bundle -> bundle.getBitstreams())
                 .flatMap(List::stream)
+                .filter(Objects::nonNull)
                 .findFirst()
                 .orElse(null);
         }

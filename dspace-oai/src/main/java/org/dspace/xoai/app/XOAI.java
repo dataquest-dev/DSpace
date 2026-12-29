@@ -32,7 +32,6 @@ import java.util.Set;
 import java.util.UUID;
 import javax.xml.stream.XMLStreamException;
 
-import com.lyncode.xoai.dataprovider.exceptions.ConfigurationException;
 import com.lyncode.xoai.dataprovider.exceptions.WritingXmlException;
 import com.lyncode.xoai.dataprovider.xml.XmlOutputContext;
 import com.lyncode.xoai.dataprovider.xml.xoai.Metadata;
@@ -111,6 +110,8 @@ public class XOAI {
 
     private List<XOAIExtensionItemCompilePlugin> extensionPlugins;
 
+    private int skipped = 0;
+
     private List<String> getFileFormats(Item item) {
         List<String> formats = new ArrayList<>();
         try {
@@ -184,6 +185,9 @@ public class XOAI {
 
             }
             solrServerResolver.getServer().commit();
+            if (skipped > 0) {
+                System.err.println("Skipped because of an error: " + skipped + " items, see the log");
+            }
 
             // Set last compilation date
             xoaiLastCompilationCacheService.put(start);
@@ -378,8 +382,8 @@ public class XOAI {
             SolrClient server = solrServerResolver.getServer();
             ArrayList<SolrInputDocument> list = new ArrayList<>();
             while (iterator.hasNext()) {
+                Item item = iterator.next();
                 try {
-                    Item item = iterator.next();
                     if (item.getHandle() == null) {
                         log.warn("Skipped item without handle: " + item.getID());
                     } else {
@@ -388,8 +392,9 @@ public class XOAI {
                     // Uncache the item to keep memory consumption low
                     context.uncacheEntity(item);
 
-                } catch (SQLException | IOException | XMLStreamException | WritingXmlException ex) {
-                    log.error(ex.getMessage(), ex);
+                } catch (SQLException | IOException | XMLStreamException | WritingXmlException | RuntimeException ex) {
+                    log.error("Skipped the item {}", item.getHandle(), ex);
+                    skipped++;
                 }
                 i++;
                 if (i % 1000 == 0 && batchSize != 1000) {
@@ -652,7 +657,7 @@ public class XOAI {
     private static final String COMMAND_COMPILE_ITEMS = "compile-items";
     private static final String COMMAND_ERASE_COMPILED_ITEMS = "erase-compiled-items";
 
-    public static void main(String[] argv) throws IOException, ConfigurationException {
+    public static void main(String[] argv) throws Exception {
 
         AnnotationConfigApplicationContext applicationContext = new AnnotationConfigApplicationContext(
                 new Class[] { BasicConfiguration.class });
@@ -729,10 +734,10 @@ public class XOAI {
                 usage();
             }
         } catch (Throwable ex) {
-            if (!searchForReason(ex)) {
-                ex.printStackTrace();
-            }
+            searchForReason(ex);
             log.error(ex.getMessage(), ex);
+            // The launcher prints the error and ends with the code 1
+            throw ex;
         } finally {
             // Abort our context, if still open
             if (ctx != null && ctx.isValid()) {

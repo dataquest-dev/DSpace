@@ -25,6 +25,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import com.lyncode.xoai.dataprovider.xml.xoai.Element;
 import com.lyncode.xoai.dataprovider.xml.xoai.Metadata;
@@ -145,6 +146,14 @@ public class ItemUtils {
     };
 
     /**
+     * @param bundle the bundle
+     * @return the files of the bundle, without the nulls that a gap in their order leaves in the list
+     */
+    public static List<Bitstream> getFiles(Bundle bundle) {
+        return bundle.getBitstreams().stream().filter(Objects::nonNull).collect(Collectors.toList());
+    }
+
+    /**
      * @return the effective names of bundles excluded from OAI-PMH exposure,
      * using {@code oai.bundle.excluded} when configured, or the default
      * excluded bundle list otherwise.
@@ -191,13 +200,8 @@ public class ItemUtils {
 
             Element bitstreams = create("bitstreams");
             bundle.getElement().add(bitstreams);
-            List<Bitstream> bits = b.getBitstreams();
+            List<Bitstream> bits = getFiles(b);
             for (Bitstream bit : bits) {
-                // Check if bitstream is null and log the error
-                if (bit == null) {
-                    log.error("Null bitstream found, check item uuid: " + item.getID());
-                    break;
-                }
                 boolean primary = false;
                 // Check if current bitstream is in original bundle + 1 of the 2 following
                 // Bitstream = primary bitstream in bundle -> true
@@ -313,7 +317,7 @@ public class ItemUtils {
         int embargoed = 0;
         Group anonymous = groupService.findByName(context, Group.ANONYMOUS);
         for (Bundle bundle : itemService.getBundles(item, Constants.CONTENT_BUNDLE_NAME)) {
-            for (Bitstream bitstream : bundle.getBitstreams()) {
+            for (Bitstream bitstream : getFiles(bundle)) {
                 files++;
                 boolean readNow = false;
                 boolean readLater = false;
@@ -489,11 +493,9 @@ public class ItemUtils {
         List<DSpaceObject> objects = new ArrayList<>(List.of(item));
         for (Bundle bundle : item.getBundles()) {
             if (!excludedBundleNames.contains(bundle.getName())) {
-                objects.addAll(bundle.getBitstreams());
+                objects.addAll(getFiles(bundle));
             }
         }
-        // A gap in the order of the files is null in the list
-        objects.removeIf(Objects::isNull);
         Group anonymous = groupService.findByName(context, Group.ANONYMOUS);
         List<ResourcePolicy> policies = new ArrayList<>();
         for (DSpaceObject dso : objects) {
@@ -513,7 +515,7 @@ public class ItemUtils {
         licBundles = itemService.getBundles(item, Constants.LICENSE_BUNDLE_NAME);
         if (!licBundles.isEmpty()) {
             Bundle licBundle = licBundles.get(0);
-            List<Bitstream> licBits = licBundle.getBitstreams();
+            List<Bitstream> licBits = getFiles(licBundle);
             if (!licBits.isEmpty()) {
                 Bitstream licBit = licBits.get(0);
                 if (authorizeService.authorizeActionBoolean(context, licBit, Constants.READ)) {
