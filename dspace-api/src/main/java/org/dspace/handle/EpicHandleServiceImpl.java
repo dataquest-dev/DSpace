@@ -119,6 +119,19 @@ public class EpicHandleServiceImpl implements EpicHandleService {
     }
 
     @Override
+    public String createHandleWithSuffix(String prefix, String suffix, String url) throws IOException {
+        initialize();
+        String jsonData = getJsonDataForUrl(objectMapper, url).toString();
+        try (Response response =
+                     EpicHandleRestHelper.createHandleWithSuffix(pidServiceUrl, prefix, suffix, jsonData)) {
+            if (response.getStatus() != Response.Status.CREATED.getStatusCode()) {
+                throw new WebApplicationException(response);
+            }
+            return objectMapper.readValue(response.readEntity(String.class), EpicPid.class).getHandle();
+        }
+    }
+
+    @Override
     public String createOrUpdateHandle(String prefix, String suffix, String url) throws IOException {
         initialize();
         ArrayNode values = getJsonDataForUrl(objectMapper, url);

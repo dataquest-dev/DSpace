@@ -123,17 +123,24 @@ public class EpicHandleRestController extends DSpaceRestRepository<EpicHandleRes
                                                     HttpServletRequest request)
             throws IOException, URISyntaxException {
         checkPidServiceConfigured();
-        if (request.getParameter("url") == null) {
+        String url = request.getParameter("url");
+        if (url == null) {
             throw new DSpaceBadRequestException("Epic handle URL is required");
         }
+        String existsMessage = "The handle " + prefix + "/" + suffix + " already exists";
         try {
             if (epicHandleService.handleExists(prefix, suffix)) {
-                throw new UnprocessableEntityException("The handle " + prefix + "/" + suffix + " already exists");
+                throw new UnprocessableEntityException(existsMessage);
             }
+            String pid = epicHandleService.createHandleWithSuffix(prefix, suffix, url);
+            return getResponseForNewHandle(request, pid, url, false);
         } catch (WebApplicationException ex) {
+            // somebody created the handle after the check above
+            if (ex.getResponse().getStatus() == Response.Status.PRECONDITION_FAILED.getStatusCode()) {
+                throw new UnprocessableEntityException(existsMessage);
+            }
             throw toDSpaceException(ex);
         }
-        return updateHandle(prefix, suffix, request);
     }
 
     @PreAuthorize("hasAuthority('ADMIN')")

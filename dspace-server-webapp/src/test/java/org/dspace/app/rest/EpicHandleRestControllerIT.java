@@ -312,7 +312,8 @@ public class EpicHandleRestControllerIT extends AbstractControllerIntegrationTes
         try (MockedStatic<EpicHandleRestHelper> mockedHelper = Mockito.mockStatic(EpicHandleRestHelper.class)) {
             mockedHelper.when(() -> EpicHandleRestHelper.getHandle(pidServiceUrl, PREFIX, SUFFIX))
                     .thenReturn(Response.status(Response.Status.NOT_FOUND).build());
-            mockedHelper.when(() -> EpicHandleRestHelper.updateHandle(pidServiceUrl, PREFIX, SUFFIX, requestJson))
+            mockedHelper.when(() ->
+                            EpicHandleRestHelper.createHandleWithSuffix(pidServiceUrl, PREFIX, SUFFIX, requestJson))
                     .thenReturn(new MockResponse<>(Response.Status.CREATED, mockedResponse));
             getClient(adminToken).perform(post(PREFIX_URL + "/" + SUFFIX + "?url=" + TEST_URL))
                     .andExpect(status().isCreated())
@@ -342,11 +343,9 @@ public class EpicHandleRestControllerIT extends AbstractControllerIntegrationTes
             mockedHelper.when(() -> EpicHandleRestHelper.getHandle(pidServiceUrl, PREFIX, SUFFIX))
                     .thenReturn(new MockResponse<>(Response.Status.OK,
                             "[{\"idx\":1,\"type\":\"TITLE\",\"parsed_data\":\"Record without URL\"}]"));
-            mockedHelper.when(() -> EpicHandleRestHelper.updateHandle(any(), any(), any(), any()))
-                    .thenReturn(Response.status(Response.Status.NO_CONTENT).build());
             getClient(adminToken).perform(post(PREFIX_URL + "/" + SUFFIX + "?url=" + TEST_URL))
                     .andExpect(status().isUnprocessableEntity());
-            mockedHelper.verify(() -> EpicHandleRestHelper.updateHandle(any(), any(), any(), any()), never());
+            mockedHelper.verify(() -> EpicHandleRestHelper.createHandleWithSuffix(any(), any(), any(), any()), never());
         }
     }
 
@@ -358,7 +357,7 @@ public class EpicHandleRestControllerIT extends AbstractControllerIntegrationTes
                     .thenReturn(new MockResponse<>(Response.Status.OK, mockedResponse));
             getClient(adminToken).perform(post(PREFIX_URL + "/" + SUFFIX + "?url=" + UPDATED_TEST_URL))
                     .andExpect(status().isUnprocessableEntity());
-            mockedHelper.verify(() -> EpicHandleRestHelper.updateHandle(any(), any(), any(), any()), never());
+            mockedHelper.verify(() -> EpicHandleRestHelper.createHandleWithSuffix(any(), any(), any(), any()), never());
         }
     }
 

@@ -53,6 +53,17 @@ public interface EpicHandleService {
     String createHandle(String prefix, String subPrefix, String subSuffix, String url) throws IOException;
 
     /**
+     * Creates new handle with given prefix/suffix. A handle that already exists is not changed.
+     *
+     * @param prefix            The handle prefix
+     * @param suffix            The handle suffix
+     * @param url               url associated with the handle (required)
+     * @return                  The full handle String (prefix/suffix)
+     * @throws IOException      If request to ePIC handle server fails
+     */
+    String createHandleWithSuffix(String prefix, String suffix, String url) throws IOException;
+
+    /**
      * Creates new handle with given prefix/suffix or updates handle when this handle already exists.
      * Returns the handle when handle is created or null when handle is updated, or throws Exception.
      *
