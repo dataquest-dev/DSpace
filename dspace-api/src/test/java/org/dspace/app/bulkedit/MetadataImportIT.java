@@ -277,7 +277,8 @@ public class MetadataImportIT extends AbstractIntegrationTestWithDatabase {
                                .withSubject("People::John Doe")
                                .build();
         context.restoreAuthSystemState();
-        String values = "\"People::John Doe||Times::WWII::1945||Smith::abc::600 ||Novak::virtual::12::600\"";
+        String values = "\"People::John Doe||Times::WWII::1945||Rooms::A::600::"
+            + "||Smith::abc::600 ||Novak::virtual::12::600\"";
 
         performImportScript(new String[] {"id,collection,dc.title,dc.subject",
             item.getID() + "," + collection.getHandle() + ",Item with the separator," + values,
@@ -286,7 +287,8 @@ public class MetadataImportIT extends AbstractIntegrationTestWithDatabase {
         for (String title : List.of("Item with the separator", "New item with the separator")) {
             List<MetadataValue> subjects = itemService
                 .getMetadata(findItemByName(title), "dc", "subject", null, Item.ANY);
-            assertEquals(title, List.of("People::John Doe", "Times::WWII::1945", "Smith", "Novak"),
+            assertEquals(title,
+                List.of("People::John Doe", "Times::WWII::1945", "Rooms::A::600::", "Smith", "Novak"),
                 subjects.stream().map(MetadataValue::getValue).collect(Collectors.toList()));
             assertTrue(title, subjects.stream().allMatch(subject -> subject.getAuthority() == null));
         }

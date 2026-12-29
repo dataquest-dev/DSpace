@@ -1174,7 +1174,7 @@ public class MetadataImport extends DSpaceRunnable<MetadataImportScriptConfigura
     private void resolveValueAndAuthority(String value, BulkEditMetadataValue dcv) {
         // Cells with valid authority are composed of three parts ~ <value>, <authority>, <confidence>
         // The value itself may also include the authority separator though
-        String[] parts = value.split(csv.getEscapedAuthoritySeparator());
+        String[] parts = value.split(csv.getEscapedAuthoritySeparator(), -1);
 
         // If we don't have enough parts, assume the whole string is the value
         if (parts.length < 3) {
