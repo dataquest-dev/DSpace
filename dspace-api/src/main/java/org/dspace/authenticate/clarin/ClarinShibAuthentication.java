@@ -696,10 +696,20 @@ public class ClarinShibAuthentication implements AuthenticationMethod {
      * @throws SQLException if database error
      */
     public boolean canBindNetIdByEmail(Context context, EPerson eperson, String idp) throws SQLException {
+        return canBindNetIdByEmail(context, eperson, idp, headersFromToken);
+    }
+
+    /**
+     * The same as {@link #canBindNetIdByEmail(Context, EPerson, String)} for a caller that decides before the login.
+     *
+     * @param emailFromToken whether the e-mail comes from a verification token
+     */
+    public boolean canBindNetIdByEmail(Context context, EPerson eperson, String idp, boolean emailFromToken)
+            throws SQLException {
         return eperson.getNetid() == null
                 && !authorizeService.isAdmin(context, eperson)
                 && (configurationService.getBooleanProperty(EMAIL_FALLBACK_PROPERTY, false)
-                    || (!headersFromToken && isRegisteredThroughIdp(context, eperson, idp)));
+                    || (!emailFromToken && isRegisteredThroughIdp(context, eperson, idp)));
     }
 
     /**
