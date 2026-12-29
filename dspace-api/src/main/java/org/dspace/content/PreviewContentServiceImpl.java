@@ -91,6 +91,9 @@ public class PreviewContentServiceImpl implements PreviewContentService {
     // Entries nested deeper, or with a longer path, are left out of the preview.
     private static final int MAX_PATH_DEPTH = 100;
     private static final int MAX_PATH_LENGTH = 2000;
+    // A proxy that rewrites the path decodes it, and Tomcat or Spring then refuse these characters.
+    // The same list is in lindat_cmdi.xsl and ccmm.xsl.
+    private static final String UNSAFE_IN_PATH = "\"%/;<>[\\]^`{|}";
     // Initial capacity for the list of extracted file paths, set to 200 based on typical archive file counts.
     private static final int ESTIMATED_FILE_COUNT = 200;
 
@@ -288,12 +291,14 @@ public class PreviewContentServiceImpl implements PreviewContentService {
         String url = contextPath + "/api/core/bitstreams/" + identifier;
         try {
             if (bitstream.getName() != null) {
-                url += "/" + Util.encodeBitstreamName(bitstream.getName(), "UTF-8");
+                boolean nameInQuery = identifier.startsWith("handle/")
+                        && StringUtils.containsAny(bitstream.getName(), UNSAFE_IN_PATH);
+                url += (nameInQuery ? "?filename=" : "/") + Util.encodeBitstreamName(bitstream.getName(), "UTF-8");
             }
         } catch (UnsupportedEncodingException uee) {
             log.error("UnsupportedEncodingException", uee);
         }
-        url += "?sequence=" + bitstream.getSequenceID();
+        url += (url.contains("?") ? "&" : "?") + "sequence=" + bitstream.getSequenceID();
 
         String isAllowed = "n";
         try {
@@ -597,7 +602,9 @@ public class PreviewContentServiceImpl implements PreviewContentService {
             throw e; // Optional: rethrow if you want the exception to propagate
         }
 
-        return cutResult ? ensureMaxLength(content.toString()) : content.toString();
+        // PostgreSQL cannot store a text with NUL characters, a file in UTF-16 is full of them
+        String text = content.toString().replace("\0", "");
+        return cutResult ? ensureMaxLength(text) : text;
     }
 
     /**

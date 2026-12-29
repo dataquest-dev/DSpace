@@ -316,6 +316,9 @@
         select="if (matches($serverUrl, '^https?://\S+$'))
                 then concat(replace($serverUrl, '/+$', ''), '/api/core/bitstreams/handle/')
                 else ''"/>
+    <!-- a proxy that rewrites the path decodes it, and Tomcat or Spring then refuse these characters,
+         so such a file name goes in the query string; the same list is in lindat_cmdi.xsl -->
+    <xsl:variable name="unsafeInPath">"%/;&lt;>[\]^`{|}</xsl:variable>
     <!-- the bare Handle the endpoint takes, from whichever of the two places carries it -->
     <xsl:variable name="itemHandle"
         select="if (normalize-space(string($handleField)) != '')
@@ -1977,7 +1980,9 @@
                 select="cw:iri(if ($nameShared and $downloadBase != '' and $uuid != '')
                                then concat(replace($downloadBase, 'handle/$', ''), encode-for-uri($uuid), '/content')
                                else if ($downloadBase != '' and $itemHandle != '' and $fileName != '')
-                               then concat($downloadBase, $itemHandle, '/', encode-for-uri($fileName))
+                               then concat($downloadBase, $itemHandle,
+                                           if (translate($fileName, $unsafeInPath, '') != $fileName) then '?filename=' else '/',
+                                           encode-for-uri($fileName))
                                else $url)"/>
             <xsl:variable name="sum" select="normalize-space((doc:field[@name='checksum'])[1])"/>
             <xsl:variable name="alg" select="normalize-space((doc:field[@name='checksumAlgorithm'])[1])"/>
