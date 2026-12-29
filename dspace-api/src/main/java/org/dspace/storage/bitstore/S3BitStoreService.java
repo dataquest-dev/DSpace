@@ -351,13 +351,7 @@ public class S3BitStoreService extends BaseBitStoreService {
      */
     @Override
     public InputStream get(Bitstream bitstream) throws IOException {
-        String key = getFullKey(bitstream.getInternalId());
-        // Strip -R from bitstream key if it's registered
-        if (isRegisteredBitstream(key)) {
-            key = key.substring(REGISTERED_FLAG.length());
-        }
-
-        final String objectKey = key;
+        String objectKey = getFullKey(bitstream.getInternalId());
 
         try {
             return s3AsyncClient.getObject(r -> r.bucket(bucketName).key(objectKey),
@@ -426,16 +420,11 @@ public class S3BitStoreService extends BaseBitStoreService {
     @Override
     public Map<String, Object> about(Bitstream bitstream, List<String> attrs) throws IOException {
         String key = getFullKey(bitstream.getInternalId());
-        // If this is a registered bitstream, strip the -R prefix before retrieving
-        if (isRegisteredBitstream(key)) {
-            key = key.substring(REGISTERED_FLAG.length());
-        }
 
         Map<String, Object> metadata = new HashMap<>();
 
         try {
-            final String objectKey = key;
-            HeadObjectResponse response = s3AsyncClient.headObject(r -> r.bucket(bucketName).key(objectKey)).join();
+            HeadObjectResponse response = s3AsyncClient.headObject(r -> r.bucket(bucketName).key(key)).join();
 
             putValueIfExistsKey(attrs, metadata, "size_bytes", response.contentLength());
             putValueIfExistsKey(attrs, metadata, "modified", valueOf(response.lastModified().toEpochMilli()));
@@ -484,7 +473,8 @@ public class S3BitStoreService extends BaseBitStoreService {
     }
 
     /**
-     * Utility Method: Prefix the key with a subfolder, if this instance assets are stored within subfolder
+     * Utility Method: Prefix the key with a subfolder, if this instance assets are stored within subfolder.
+     * The flag of a registered bitstream is removed, the object in S3 does not have it.
      *
      * @param id DSpace bitstream internal ID
      * @return full key prefixed with a subfolder, if applicable
@@ -499,7 +489,7 @@ public class S3BitStoreService extends BaseBitStoreService {
         if (this.useRelativePath) {
             bufFilename.append(getRelativePath(id));
         } else {
-            bufFilename.append(id);
+            bufFilename.append(StringUtils.removeStart(id, REGISTERED_FLAG));
         }
 
         if (log.isDebugEnabled()) {
