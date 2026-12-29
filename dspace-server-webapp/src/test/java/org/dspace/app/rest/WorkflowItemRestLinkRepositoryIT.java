@@ -23,15 +23,20 @@ import org.dspace.builder.EPersonBuilder;
 import org.dspace.builder.WorkflowItemBuilder;
 import org.dspace.content.Collection;
 import org.dspace.content.Community;
+import org.dspace.content.service.ItemService;
 import org.dspace.eperson.EPerson;
 import org.dspace.xmlworkflow.storedcomponents.XmlWorkflowItem;
 import org.hamcrest.Matchers;
 import org.junit.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * Test suite for the WorkflowItem Link repositories
  */
 public class WorkflowItemRestLinkRepositoryIT extends AbstractControllerIntegrationTest {
+
+    @Autowired
+    private ItemService itemService;
 
     @Test
     /**
@@ -222,5 +227,24 @@ public class WorkflowItemRestLinkRepositoryIT extends AbstractControllerIntegrat
 
     }
 
+    @Test
+    public void workflowItemWithoutASubmitterHasNoSubmitter() throws Exception {
+        context.turnOffAuthorisationSystem();
+        parentCommunity = CommunityBuilder.createCommunity(context).build();
+        Collection collection = CollectionBuilder.createCollection(context, parentCommunity)
+            .withWorkflowGroup("reviewer", admin).build();
+        XmlWorkflowItem witem = WorkflowItemBuilder.createWorkflowItem(context, collection)
+            .withTitle("Item of a deleted person").build();
+        witem.getItem().setSubmitter(null);
+        itemService.update(context, witem.getItem());
+        context.restoreAuthSystemState();
 
+        String token = getAuthToken(admin.getEmail(), password);
+        getClient(token).perform(get("/api/workflow/workflowitems/" + witem.getID() + "/submitter"))
+                        .andExpect(status().isNoContent());
+        getClient(token).perform(get("/api/workflow/workflowitems/" + witem.getID()).param("embed", "submitter"))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.id", Matchers.is(witem.getID())))
+                        .andExpect(jsonPath("$._embedded.submitter").doesNotExist());
+    }
 }
