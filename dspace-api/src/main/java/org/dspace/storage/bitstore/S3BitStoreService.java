@@ -351,7 +351,7 @@ public class S3BitStoreService extends BaseBitStoreService {
      */
     @Override
     public InputStream get(Bitstream bitstream) throws IOException {
-        String objectKey = getFullKey(bitstream.getInternalId());
+        String objectKey = getObjectKey(bitstream.getInternalId());
 
         try {
             return s3AsyncClient.getObject(r -> r.bucket(bucketName).key(objectKey),
@@ -419,7 +419,7 @@ public class S3BitStoreService extends BaseBitStoreService {
      */
     @Override
     public Map<String, Object> about(Bitstream bitstream, List<String> attrs) throws IOException {
-        String key = getFullKey(bitstream.getInternalId());
+        String key = getObjectKey(bitstream.getInternalId());
 
         Map<String, Object> metadata = new HashMap<>();
 
@@ -473,8 +473,7 @@ public class S3BitStoreService extends BaseBitStoreService {
     }
 
     /**
-     * Utility Method: Prefix the key with a subfolder, if this instance assets are stored within subfolder.
-     * The flag of a registered bitstream is removed, the object in S3 does not have it.
+     * Utility Method: Prefix the key with a subfolder, if this instance assets are stored within subfolder
      *
      * @param id DSpace bitstream internal ID
      * @return full key prefixed with a subfolder, if applicable
@@ -489,7 +488,7 @@ public class S3BitStoreService extends BaseBitStoreService {
         if (this.useRelativePath) {
             bufFilename.append(getRelativePath(id));
         } else {
-            bufFilename.append(StringUtils.removeStart(id, REGISTERED_FLAG));
+            bufFilename.append(id);
         }
 
         if (log.isDebugEnabled()) {
@@ -498,6 +497,18 @@ public class S3BitStoreService extends BaseBitStoreService {
         }
 
         return bufFilename.toString();
+    }
+
+    /**
+     * Key of the object to read. A file registered in the bucket has the flag only in the database.
+     * A registered file that was migrated to a subfolder has it in the key too.
+     *
+     * @param internalId DSpace bitstream internal ID
+     * @return key of the object in S3
+     */
+    public String getObjectKey(String internalId) {
+        String key = getFullKey(internalId);
+        return key.equals(internalId) ? StringUtils.removeStart(key, REGISTERED_FLAG) : key;
     }
 
     /**

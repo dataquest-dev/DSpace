@@ -289,7 +289,7 @@ public class BitstreamRestController {
                 throw new IllegalStateException("S3 bucket name is not configured");
             }
 
-            String bitstreamPath = s3BitStoreService.getFullKey(bitInternalId);
+            String bitstreamPath = s3BitStoreService.getObjectKey(bitInternalId);
             if (StringUtils.isBlank(bitstreamPath)) {
                 throw new IllegalStateException("Failed to get bitstream path for internal ID: " + bitInternalId);
             }
