@@ -22,7 +22,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.apache.commons.io.IOUtils;
@@ -248,9 +250,39 @@ public class BitstreamStorageServiceImplIT extends AbstractIntegrationTestWithDa
         assertFalse("The file is 70 minutes old", old.exists());
     }
 
+    @Test
+    public void cleanupDeletesOldFilesBehindManyYoungFiles() throws Exception {
+        // Cleanup reads 100 records at once: one old file and 99 young ones, then two old files
+        List<File> files = new ArrayList<>();
+        context.turnOffAuthorisationSystem();
+        for (int i = 0; i < 102; i++) {
+            files.add(createDeletedFile(Duration.ofMinutes(10)));
+        }
+        context.restoreAuthSystemState();
+        context.commit();
+        List<File> inOrder = new ArrayList<>();
+        for (Bitstream bitstream : bitstreamService.findDeletedBitstreams(context, -1, -1)) {
+            inOrder.add(getFile(bitstream));
+        }
+        inOrder.retainAll(files);
+        List<File> old = List.of(inOrder.get(0), inOrder.get(100), inOrder.get(101));
+        for (File file : old) {
+            assertTrue(file.setLastModified(System.currentTimeMillis() - Duration.ofMinutes(70).toMillis()));
+        }
+
+        bitstreamStorageService.cleanup(true, false);
+
+        assertEquals("All old files are deleted", 0, old.stream().filter(File::exists).count());
+        assertEquals("The young files stay", 99, files.stream().filter(File::exists).count());
+    }
+
+    private File getFile(Bitstream bitstream) throws IOException {
+        return ((DSBitStoreService) bitstreamStorageService.getStores().get(SOURCE_STORE)).getFile(bitstream);
+    }
+
     private File createDeletedFile(Duration age) throws Exception {
         Bitstream bitstream = createBitstream("Deleted " + age);
-        File file = ((DSBitStoreService) bitstreamStorageService.getStores().get(SOURCE_STORE)).getFile(bitstream);
+        File file = getFile(bitstream);
         assertTrue(file.setLastModified(System.currentTimeMillis() - age.toMillis()));
         bitstreamService.delete(context, bitstream);
         return file;

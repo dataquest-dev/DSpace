@@ -11,6 +11,7 @@ import static junit.framework.TestCase.assertEquals;
 import static junit.framework.TestCase.assertTrue;
 import static junit.framework.TestCase.fail;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 
 import java.io.BufferedWriter;
 import java.io.File;
@@ -296,6 +297,33 @@ public class MetadataImportIT extends AbstractIntegrationTestWithDatabase {
         context.turnOffAuthorisationSystem();
         itemService.delete(context, findItemByName("New item with the separator"));
         context.restoreAuthSystemState();
+    }
+
+    @Test
+    public void metadataImportReadsTheAuthorityInACellOnlyOnceTest() throws Exception {
+        MetadataValue subject = importOneValue("subject", "Rooms::A::600::abc::600");
+        assertEquals("Rooms::A::600", subject.getValue());
+        assertNull(subject.getAuthority());
+    }
+
+    @Test
+    public void metadataImportKeepsTheWordVirtualInTheValueTest() throws Exception {
+        // dc.relation has authorities in the configuration of the tests
+        MetadataValue relation = importOneValue("relation", "Smith::virtual::abc::600");
+        assertEquals("Smith::virtual", relation.getValue());
+        assertEquals("abc", relation.getAuthority());
+    }
+
+    private MetadataValue importOneValue(String element, String cell) throws Exception {
+        context.turnOffAuthorisationSystem();
+        Item item = ItemBuilder.createItem(context, collection).withTitle("Item with one value").build();
+        context.restoreAuthSystemState();
+        performImportScript(new String[] {"id,collection,dc.title,dc." + element,
+            item.getID() + "," + collection.getHandle() + ",Item with one value," + cell});
+        List<MetadataValue> values = itemService
+            .getMetadata(findItemByName("Item with one value"), "dc", element, null, Item.ANY);
+        assertEquals("The value is saved", 1, values.size());
+        return values.get(0);
     }
 
     private Item findItemByName(String name) throws Exception {
