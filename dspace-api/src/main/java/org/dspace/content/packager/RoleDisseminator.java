@@ -465,11 +465,15 @@ public class RoleDisseminator implements PackageDisseminator {
         }
 
         if (Objects.nonNull(eperson.getWelcomeInfo())) {
-            writer.writeEmptyElement(WELCOME_INFO);
+            writer.writeStartElement(WELCOME_INFO);
+            writer.writeCharacters(eperson.getWelcomeInfo());
+            writer.writeEndElement();
         }
 
         if (Objects.nonNull(eperson.getCanEditSubmissionMetadata())) {
-            writer.writeEmptyElement(CAN_EDIT_SUBMISSION_METADATA);
+            writer.writeStartElement(CAN_EDIT_SUBMISSION_METADATA);
+            writer.writeCharacters(eperson.getCanEditSubmissionMetadata().toString());
+            writer.writeEndElement();
         }
         writer.writeEndElement();
     }
