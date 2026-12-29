@@ -42,7 +42,7 @@ public class DSpaceSolrSearch {
     }
 
     public static SolrDocument querySingle(SolrClient server, SolrQuery solrParams)
-        throws SolrSearchEmptyException, IOException {
+        throws DSpaceSolrException, SolrSearchEmptyException, IOException {
         try {
             solrParams.addSort("item.id", ORDER.asc);
             QueryResponse response = server.query(solrParams);
@@ -52,7 +52,7 @@ public class DSpaceSolrSearch {
                 throw new SolrSearchEmptyException();
             }
         } catch (SolrServerException ex) {
-            throw new SolrSearchEmptyException(ex.getMessage(), ex);
+            throw new DSpaceSolrException(ex.getMessage(), ex);
         }
     }
 }
