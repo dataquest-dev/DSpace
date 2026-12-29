@@ -56,6 +56,7 @@ import org.dspace.content.service.WorkspaceItemService;
 import org.dspace.core.Constants;
 import org.dspace.core.Context;
 import org.dspace.core.LogHelper;
+import org.dspace.core.Utils;
 import org.dspace.eperson.EPerson;
 import org.dspace.eperson.factory.EPersonServiceFactory;
 import org.dspace.handle.factory.HandleServiceFactory;
@@ -415,12 +416,7 @@ public class MetadataImport extends DSpaceRunnable<MetadataImportScriptConfigura
                         String[] fromCSV = line.get(md).toArray(new String[line.get(md).size()]);
                         // Remove authority unless the md is not authority controlled
                         if (!isAuthorityControlledField(md)) {
-                            for (int i = 0; i < fromCSV.length; i++) {
-                                int pos = fromCSV[i].indexOf(csv.getAuthoritySeparator());
-                                if (pos > -1) {
-                                    fromCSV[i] = fromCSV[i].substring(0, pos);
-                                }
-                            }
+                            removeAuthorities(fromCSV);
                         }
                         // Compare
                         compareAndUpdate(c, item, fromCSV, change, md, whatHasChanged, line);
@@ -490,12 +486,7 @@ public class MetadataImport extends DSpaceRunnable<MetadataImportScriptConfigura
 
                         // Remove authority unless the md is not authority controlled
                         if (!isAuthorityControlledField(md)) {
-                            for (int i = 0; i < fromCSV.length; i++) {
-                                int pos = fromCSV[i].indexOf(csv.getAuthoritySeparator());
-                                if (pos > -1) {
-                                    fromCSV[i] = fromCSV[i].substring(0, pos);
-                                }
-                            }
+                            removeAuthorities(fromCSV);
                         }
 
                         // Add all the values from the CSV line
@@ -750,11 +741,7 @@ public class MetadataImport extends DSpaceRunnable<MetadataImportScriptConfigura
             dcv.setElement(element);
             dcv.setQualifier(qualifier);
             dcv.setLanguage(language);
-            if (value == null || !value.contains(csv.getAuthoritySeparator())) {
-                simplyCopyValue(value, dcv);
-            } else {
-                resolveValueAndAuthority(value, dcv);
-            }
+            copyValueAndAuthority(value, dcv);
 
             // fromAuthority==null: with the current implementation metadata values from external authority sources
             // can only be used to add metadata, not to change or remove them
@@ -1167,10 +1154,8 @@ public class MetadataImport extends DSpaceRunnable<MetadataImportScriptConfigura
 
             dcv.setValue(authorityValue.getValue());
             dcv.setConfidence(Choices.CF_ACCEPTED);
-        } else if (value == null || !value.contains(csv.getAuthoritySeparator())) {
-            simplyCopyValue(value, dcv);
         } else {
-            resolveValueAndAuthority(value, dcv);
+            copyValueAndAuthority(value, dcv);
         }
         return dcv;
     }
@@ -1181,10 +1166,25 @@ public class MetadataImport extends DSpaceRunnable<MetadataImportScriptConfigura
         dcv.setConfidence(Choices.CF_UNSET);
     }
 
+    /**
+     * Read the authority only when the field can have one, the value of another field stays as it is.
+     */
+    private void copyValueAndAuthority(String value, BulkEditMetadataValue dcv) {
+        String md = Utils.standardize(dcv.getSchema(), dcv.getElement(), dcv.getQualifier(), ".");
+        if (dcv.getLanguage() != null) {
+            md += "[" + dcv.getLanguage() + "]";
+        }
+        if (value == null || !isAuthorityControlledField(md)) {
+            simplyCopyValue(value, dcv);
+        } else {
+            resolveValueAndAuthority(value, dcv);
+        }
+    }
+
     private void resolveValueAndAuthority(String value, BulkEditMetadataValue dcv) {
         // Cells with valid authority are composed of three parts ~ <value>, <authority>, <confidence>
         // The value itself may also include the authority separator though
-        String[] parts = value.split(csv.getEscapedAuthoritySeparator());
+        String[] parts = value.split(csv.getEscapedAuthoritySeparator(), -1);
 
         // If we don't have enough parts, assume the whole string is the value
         if (parts.length < 3) {
@@ -1193,20 +1193,41 @@ public class MetadataImport extends DSpaceRunnable<MetadataImportScriptConfigura
         }
 
         try {
-            // The last part of the cell must be a confidence value (integer)
-            int confidence = Integer.parseInt(parts[parts.length - 1]);
-            String authority = parts[parts.length - 2];
-            String plainValue = String.join(
-                csv.getAuthoritySeparator(),
-                ArrayUtils.subarray(parts, 0, parts.length - 2)
-            );
+            // The last part of the cell must be a confidence value of Choices
+            int confidence = Integer.parseInt(parts[parts.length - 1].trim());
+            if (Choices.getConfidenceValue(Choices.getConfidenceText(confidence)) != confidence) {
+                simplyCopyValue(value, dcv);
+                return;
+            }
 
-            dcv.setValue(plainValue);
-            dcv.setAuthority(authority);
+            // The authority of virtual metadata has two parts, the second one is a number, for example virtual::12
+            int valueParts = parts.length - 2;
+            if (valueParts > 1 && Constants.VIRTUAL_AUTHORITY_PREFIX.equals(parts[valueParts - 1] + "::")
+                && StringUtils.isNumeric(parts[valueParts])) {
+                valueParts--;
+            }
+
+            dcv.setValue(join(ArrayUtils.subarray(parts, 0, valueParts)));
+            dcv.setAuthority(join(ArrayUtils.subarray(parts, valueParts, parts.length - 1)));
             dcv.setConfidence(confidence);
         } catch (NumberFormatException e) {
             // Otherwise assume the whole string is the value
             simplyCopyValue(value, dcv);
+        }
+    }
+
+    private String join(String[] parts) {
+        return String.join(csv.getAuthoritySeparator(), parts);
+    }
+
+    /**
+     * Remove the authority and the confidence from the end of the cells. A separator in the value itself stays.
+     */
+    private void removeAuthorities(String[] fromCSV) {
+        for (int i = 0; i < fromCSV.length; i++) {
+            BulkEditMetadataValue dcv = new BulkEditMetadataValue();
+            resolveValueAndAuthority(fromCSV[i], dcv);
+            fromCSV[i] = dcv.getValue();
         }
     }
 

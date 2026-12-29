@@ -158,6 +158,21 @@ public class RoleIngester implements PackageIngester {
             data = user.getElementsByTagName(RoleDisseminator.SELF_REGISTERED);
             eperson.setSelfRegistered(data.getLength() > 0);
 
+            // An empty element is from an old backup, it does not say the value
+            data = user.getElementsByTagName(RoleDisseminator.WELCOME_INFO);
+            if (data.getLength() == 0) {
+                eperson.setWelcomeInfo(null);
+            } else if (!data.item(0).getTextContent().isEmpty()) {
+                eperson.setWelcomeInfo(data.item(0).getTextContent());
+            }
+
+            data = user.getElementsByTagName(RoleDisseminator.CAN_EDIT_SUBMISSION_METADATA);
+            if (data.getLength() == 0) {
+                eperson.setCanEditSubmissionMetadata(null);
+            } else if (!data.item(0).getTextContent().isEmpty()) {
+                eperson.setCanEditSubmissionMetadata(Boolean.valueOf(data.item(0).getTextContent()));
+            }
+
             data = user.getElementsByTagName(RoleDisseminator.PASSWORD_HASH);
             if (data.getLength() > 0) {
                 Node element = data.item(0);

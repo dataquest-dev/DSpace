@@ -11,12 +11,14 @@ import static junit.framework.TestCase.assertEquals;
 import static junit.framework.TestCase.assertTrue;
 import static junit.framework.TestCase.fail;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStreamWriter;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import org.apache.commons.cli.ParseException;
 import org.apache.commons.collections4.IteratorUtils;
@@ -34,6 +36,7 @@ import org.dspace.content.Collection;
 import org.dspace.content.Community;
 import org.dspace.content.EntityType;
 import org.dspace.content.Item;
+import org.dspace.content.MetadataValue;
 import org.dspace.content.Relationship;
 import org.dspace.content.factory.ContentServiceFactory;
 import org.dspace.content.service.ItemService;
@@ -265,6 +268,69 @@ public class MetadataImportIT extends AbstractIntegrationTestWithDatabase {
         performImportScript(csv);
         item = findItemByName(itemTitle);
         assertEquals(0, itemService.getMetadata(item, "dc", "contributor", "author", Item.ANY).size());
+    }
+
+    @Test
+    public void metadataImportKeepsTheSeparatorInTheValueTest() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Item item = ItemBuilder.createItem(context, collection)
+                               .withTitle("Item with the separator")
+                               .withSubject("People::John Doe")
+                               .build();
+        context.restoreAuthSystemState();
+        String values = "\"People::John Doe||Times::WWII::1945||Rooms::A::600::"
+            + "||Smith::abc::600 ||Novak::virtual::12::600\"";
+
+        performImportScript(new String[] {"id,collection,dc.title,dc.subject",
+            item.getID() + "," + collection.getHandle() + ",Item with the separator," + values,
+            "+," + collection.getHandle() + ",New item with the separator," + values});
+
+        for (String title : List.of("Item with the separator", "New item with the separator")) {
+            List<MetadataValue> subjects = itemService
+                .getMetadata(findItemByName(title), "dc", "subject", null, Item.ANY);
+            assertEquals(title,
+                List.of("People::John Doe", "Times::WWII::1945", "Rooms::A::600::", "Smith", "Novak"),
+                subjects.stream().map(MetadataValue::getValue).collect(Collectors.toList()));
+            assertTrue(title, subjects.stream().allMatch(subject -> subject.getAuthority() == null));
+        }
+
+        context.turnOffAuthorisationSystem();
+        itemService.delete(context, findItemByName("New item with the separator"));
+        context.restoreAuthSystemState();
+    }
+
+    @Test
+    public void metadataImportReadsTheAuthorityInACellOnlyOnceTest() throws Exception {
+        MetadataValue subject = importOneValue("subject", "Rooms::A::600::abc::600");
+        assertEquals("Rooms::A::600", subject.getValue());
+        assertNull(subject.getAuthority());
+    }
+
+    @Test
+    public void metadataImportKeepsTheWordVirtualInTheValueTest() throws Exception {
+        // dc.relation has authorities in the configuration of the tests
+        MetadataValue relation = importOneValue("relation", "Smith::virtual::abc::600");
+        assertEquals("Smith::virtual", relation.getValue());
+        assertEquals("abc", relation.getAuthority());
+    }
+
+    @Test
+    public void metadataImportReadsTheAuthorityOfAFieldWithALanguageTest() throws Exception {
+        configurationService.setProperty("authority.controlled.dc.subject[en]", true);
+        assertEquals("Smith", importOneValue("subject[en]", "Smith::abc::600").getValue());
+    }
+
+    private MetadataValue importOneValue(String field, String cell) throws Exception {
+        context.turnOffAuthorisationSystem();
+        Item item = ItemBuilder.createItem(context, collection).withTitle("Item with one value").build();
+        context.restoreAuthSystemState();
+        performImportScript(new String[] {"id,collection,dc.title,dc." + field,
+            item.getID() + "," + collection.getHandle() + ",Item with one value," + cell});
+        List<MetadataValue> values = itemService
+            .getMetadata(findItemByName("Item with one value"), "dc", StringUtils.substringBefore(field, "["), null,
+                         Item.ANY);
+        assertEquals("The value is saved", 1, values.size());
+        return values.get(0);
     }
 
     private Item findItemByName(String name) throws Exception {

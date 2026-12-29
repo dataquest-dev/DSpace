@@ -11,14 +11,20 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.sql.SQLException;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.apache.commons.io.IOUtils;
@@ -228,6 +234,59 @@ public class BitstreamStorageServiceImplIT extends AbstractIntegrationTestWithDa
             syncStorage.afterPropertiesSet();
             context.restoreAuthSystemState();
         }
+    }
+
+    @Test
+    public void cleanupKeepsFilesYoungerThanOneHour() throws Exception {
+        context.turnOffAuthorisationSystem();
+        File young = createDeletedFile(createItem(), Duration.ofMinutes(50));
+        File old = createDeletedFile(createItem(), Duration.ofMinutes(70));
+        context.restoreAuthSystemState();
+        context.commit();
+
+        bitstreamStorageService.cleanup(false, false);
+
+        assertTrue("The file is 50 minutes old", young.exists());
+        assertFalse("The file is 70 minutes old", old.exists());
+    }
+
+    @Test
+    public void cleanupDeletesOldFilesBehindManyYoungFiles() throws Exception {
+        // Cleanup reads 100 records at once: twice one old file and 99 young ones, then two old files
+        List<File> files = new ArrayList<>();
+        context.turnOffAuthorisationSystem();
+        Item item = createItem();
+        for (int i = 0; i < 202; i++) {
+            files.add(createDeletedFile(item, Duration.ofMinutes(10)));
+        }
+        context.restoreAuthSystemState();
+        context.commit();
+        List<File> inOrder = new ArrayList<>();
+        for (Bitstream bitstream : bitstreamService.findDeletedBitstreams(context, -1, -1)) {
+            inOrder.add(getFile(bitstream));
+        }
+        inOrder.retainAll(files);
+        List<File> old = List.of(inOrder.get(0), inOrder.get(100), inOrder.get(200), inOrder.get(201));
+        for (File file : old) {
+            assertTrue(file.setLastModified(System.currentTimeMillis() - Duration.ofMinutes(70).toMillis()));
+        }
+
+        bitstreamStorageService.cleanup(true, false);
+
+        assertEquals("All old files are deleted", 0, old.stream().filter(File::exists).count());
+        assertEquals("The young files stay", 198, files.stream().filter(File::exists).count());
+    }
+
+    private File getFile(Bitstream bitstream) throws IOException {
+        return ((DSBitStoreService) bitstreamStorageService.getStores().get(SOURCE_STORE)).getFile(bitstream);
+    }
+
+    private File createDeletedFile(Item item, Duration age) throws Exception {
+        Bitstream bitstream = BitstreamBuilder.createBitstream(context, item, toInputStream("Deleted " + age)).build();
+        File file = getFile(bitstream);
+        assertTrue(file.setLastModified(System.currentTimeMillis() - age.toMillis()));
+        bitstreamService.delete(context, bitstream);
+        return file;
     }
 
     private void createBitstreams(Context context, int numBitstreams)
