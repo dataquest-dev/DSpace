@@ -323,6 +323,17 @@ public class EpicHandleRestControllerIT extends AbstractControllerIntegrationTes
     }
 
     @Test
+    public void testCreateHandleWithSuffixWithoutUrlParameter() throws Exception {
+        String mockedResponse = getResource("/org/dspace/handle/epicGetHandleResponse.json");
+        try (MockedStatic<EpicHandleRestHelper> mockedHelper = Mockito.mockStatic(EpicHandleRestHelper.class)) {
+            mockedHelper.when(() -> EpicHandleRestHelper.getHandle(pidServiceUrl, PREFIX, SUFFIX))
+                    .thenReturn(new MockResponse<>(Response.Status.OK, mockedResponse));
+            getClient(adminToken).perform(post(PREFIX_URL + "/" + SUFFIX))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
     public void testCreateHandleWithSuffixThatExistsWithoutUrl() throws Exception {
         try (MockedStatic<EpicHandleRestHelper> mockedHelper = Mockito.mockStatic(EpicHandleRestHelper.class)) {
             mockedHelper.when(() -> EpicHandleRestHelper.getHandle(pidServiceUrl, PREFIX, SUFFIX))
