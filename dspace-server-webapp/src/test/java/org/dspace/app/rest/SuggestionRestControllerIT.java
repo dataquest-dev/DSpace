@@ -104,6 +104,26 @@ public class SuggestionRestControllerIT extends AbstractControllerIntegrationTes
     }
 
     /**
+     * Characters with a special meaning for Java or Solr are searched as any other
+     */
+    @Test
+    public void testSearchBySubjectAcSolrIndex_specialCharacters() throws Exception {
+        context.turnOffAuthorisationSystem();
+        String subject = "Book (100$)";
+        ItemBuilder.createItem(context, col).withMetadata("dc", "subject", null, subject).build();
+        context.restoreAuthSystemState();
+
+        String userToken = getAuthToken(eperson.getEmail(), password);
+        for (String searchValue : List.of("100$", "(100")) {
+            getClient(userToken).perform(get("/api/suggestions")
+                            .param("autocompleteCustom", "solr-subject_ac")
+                            .param("searchValue", searchValue))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$._embedded.vocabularyEntryRests[*].value", Matchers.contains(subject)));
+        }
+    }
+
+    /**
      * Should return suggestions from the JSON file
      */
     @Test
