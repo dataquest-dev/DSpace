@@ -389,14 +389,8 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
         XOAI importer = newIndexer();
         importer.index();
 
-        // The dispatcher without the OAI consumer stands for a change that did not get into the index
+        changeTitleWithoutOai("Title that OAI missed");
         context.turnOffAuthorisationSystem();
-        context.setDispatcher("noindex");
-        item = context.reloadEntity(item);
-        itemService.setMetadataSingleValue(context, item, "dc", "title", null, null, "Title that OAI missed");
-        itemService.update(context, item);
-        context.commit();
-        context.setDispatcher(null);
         ItemBuilder.createItem(context, context.reloadEntity(collection)).withTitle("Newer item").build();
         context.commit();
         context.restoreAuthSystemState();
@@ -406,6 +400,20 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
         beanFactory.getBean(XOAICacheService.class).deleteAll();
 
         assertThat(listRecords(), containsString("Title that OAI missed"));
+    }
+
+    /**
+     * The dispatcher without the OAI consumer stands for a change that did not get into the index.
+     */
+    private void changeTitleWithoutOai(String title) throws Exception {
+        context.turnOffAuthorisationSystem();
+        context.setDispatcher("noindex");
+        item = context.reloadEntity(item);
+        itemService.setMetadataSingleValue(context, item, "dc", "title", null, null, title);
+        itemService.update(context, item);
+        context.commit();
+        context.setDispatcher(null);
+        context.restoreAuthSystemState();
     }
 
     @Test
@@ -536,12 +544,7 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
     @Test
     public void importSkipsAnItemThatCannotBeIndexed() throws Exception {
         createNewerItem();
-        AuthorizeService brokenService = mock(AuthorizeService.class, delegatesTo(authorizeService));
-        doThrow(new IllegalStateException("broken item")).when(brokenService)
-                .authorizeActionBoolean(any(), eq(item), anyInt());
-        XOAI importer = new XOAI(new Context(), true, false);
-        beanFactory.autowireBean(importer);
-        ReflectionTestUtils.setField(importer, "authorizeService", brokenService);
+        XOAI importer = newIndexerThatCannotIndexTheItem(true);
 
         PrintStream originalErr = System.err;
         ByteArrayOutputStream err = new ByteArrayOutputStream();
@@ -554,6 +557,29 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
 
         assertThat(listRecords(), allOf(containsString("Newer item"), not(containsString(TITLE))));
         assertThat(err.toString(StandardCharsets.UTF_8), containsString("Skipped because of an error: 1"));
+    }
+
+    @Test
+    public void nextImportTakesASkippedItemAgain() throws Exception {
+        runImport(true);
+        changeTitleWithoutOai("Title that OAI missed");
+        createNewerItem();
+        newIndexerThatCannotIndexTheItem(false).index();
+        beanFactory.getBean(XOAICacheService.class).deleteAll();
+        assertThat(listRecords(), containsString(TITLE));
+
+        runImport(false);
+        assertThat(listRecords(), containsString("Title that OAI missed"));
+    }
+
+    private XOAI newIndexerThatCannotIndexTheItem(boolean clean) throws Exception {
+        AuthorizeService brokenService = mock(AuthorizeService.class, delegatesTo(authorizeService));
+        doThrow(new IllegalStateException("broken item")).when(brokenService)
+                .authorizeActionBoolean(any(), eq(item), anyInt());
+        XOAI indexer = new XOAI(new Context(), clean, false);
+        beanFactory.autowireBean(indexer);
+        ReflectionTestUtils.setField(indexer, "authorizeService", brokenService);
+        return indexer;
     }
 
     @Test
@@ -573,6 +599,14 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
         setEmbargoEnd(thumbnail, LocalDate.now().plusDays(1));
         runImport(true);
         assertEquals(0, countOfItemsThatWillChange());
+    }
+
+    @Test
+    public void embargoOfAFileCountsAlsoWhenTheFilesAreNotInTheRecord() throws Exception {
+        configurationService.setProperty("oai.bundle.excluded", "ORIGINAL");
+        setEmbargoEnd(bitstream, LocalDate.now().plusDays(1));
+        runImport(true);
+        assertEquals(1, countOfItemsThatWillChange());
     }
 
     @Test
