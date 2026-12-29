@@ -1171,6 +1171,9 @@ public class MetadataImport extends DSpaceRunnable<MetadataImportScriptConfigura
      */
     private void copyValueAndAuthority(String value, BulkEditMetadataValue dcv) {
         String md = Utils.standardize(dcv.getSchema(), dcv.getElement(), dcv.getQualifier(), ".");
+        if (dcv.getLanguage() != null) {
+            md += "[" + dcv.getLanguage() + "]";
+        }
         if (value == null || !isAuthorityControlledField(md)) {
             simplyCopyValue(value, dcv);
         } else {
