@@ -558,7 +558,7 @@ public class MatomoHelper {
         return sb.toString();
     }
 
-    private SortedMap<String, String> buildViewsURL() throws UnsupportedEncodingException, ParseException {
+    SortedMap<String, String> buildViewsURL() throws UnsupportedEncodingException, ParseException {
         // use Actions.getPageUrl; call it twice; once with ?show=full
         String paramsFmt = "method=Actions.getPageUrl&pageUrl=%s";
         String summaryItemView = buildURL(MATOMO_SITE_ID,
@@ -572,7 +572,7 @@ public class MatomoHelper {
         return ret;
     }
 
-    private String buildDownloadsURL() throws UnsupportedEncodingException, ParseException {
+    String buildDownloadsURL() throws UnsupportedEncodingException, ParseException {
         String filterPattern =  URLEncoder.encode(DSPACE_URL + "/bitstream/handle/" + handle, "UTF-8");
         String params =
                 "method=Actions.getPageUrls" +
