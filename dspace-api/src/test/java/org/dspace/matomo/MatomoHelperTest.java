@@ -52,6 +52,7 @@ public class MatomoHelperTest extends AbstractDSpaceTest {
     }
 
     // The address and the site must be the ones that ClarinMatomoBitstreamEnricher tracks the downloads with.
+    // Without the last slash the pattern would match the files of 123456789/12 too.
     @Test
     public void requestsAskForTheAddressAndTheSiteOfTheDownloads() throws Exception {
         ConfigurationService configurationService = kernelImpl.getConfigurationService();
@@ -62,7 +63,7 @@ public class MatomoHelperTest extends AbstractDSpaceTest {
         assertThat(decode(helper.buildViewsURL().get("summaryItemView")),
                 containsString("&pageUrl=" + ui + "/handle/123456789/1&"));
         String downloads = decode(helper.buildDownloadsURL());
-        assertThat(downloads, containsString("&filter_pattern=" + ui + "/bitstream/handle/123456789/1&"));
+        assertThat(downloads, containsString("&filter_pattern=" + ui + "/bitstream/handle/123456789/1/&"));
         assertThat(downloads, containsString("&idSite=7"));
     }
 
