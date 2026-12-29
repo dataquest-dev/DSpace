@@ -29,6 +29,7 @@ import org.apache.logging.log4j.Logger;
 import org.dspace.app.rest.converter.ConverterService;
 import org.dspace.app.rest.exception.DSpaceBadRequestException;
 import org.dspace.app.rest.exception.RepositoryMethodNotImplementedException;
+import org.dspace.app.rest.exception.UnprocessableEntityException;
 import org.dspace.app.rest.model.EpicHandleRest;
 import org.dspace.app.rest.model.hateoas.EpicHandleResource;
 import org.dspace.app.rest.projection.Projection;
@@ -110,6 +111,26 @@ public class EpicHandleRestController extends DSpaceRestRepository<EpicHandleRes
         } catch (WebApplicationException ex) {
             throw toDSpaceException(ex);
         }
+    }
+
+    /**
+     * Create a handle with the given suffix. Unlike PUT, it does not change a handle that already exists.
+     */
+    @PreAuthorize("hasAuthority('ADMIN')")
+    @RequestMapping(method = RequestMethod.POST, path = "{prefix}/{suffix}")
+    public ResponseEntity<?> createHandleWithSuffix(@PathVariable String prefix,
+                                                    @PathVariable String suffix,
+                                                    HttpServletRequest request)
+            throws IOException, URISyntaxException {
+        checkPidServiceConfigured();
+        try {
+            if (epicHandleService.resolveURLForHandle(prefix, suffix) != null) {
+                throw new UnprocessableEntityException("The handle " + prefix + "/" + suffix + " already exists");
+            }
+        } catch (WebApplicationException ex) {
+            throw toDSpaceException(ex);
+        }
+        return updateHandle(prefix, suffix, request);
     }
 
     @PreAuthorize("hasAuthority('ADMIN')")
