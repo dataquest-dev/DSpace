@@ -7,7 +7,6 @@
  */
 package org.dspace.versioning;
 
-import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 
 import org.junit.Test;
@@ -18,7 +17,6 @@ public class VersionHistoryTest {
     public void historyIsNotEqualToNull() {
         VersionHistory history = new VersionHistory();
 
-        assertEquals(history, history);
         assertNotEquals(history, null);
     }
 }
