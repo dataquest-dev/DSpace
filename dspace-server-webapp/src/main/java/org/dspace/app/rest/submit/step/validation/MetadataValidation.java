@@ -53,7 +53,7 @@ public class MetadataValidation extends AbstractValidation {
 
     private static final String ERROR_VALIDATION_REGEX = "error.validation.regex";
 
-    private static final String LOCAL_METADATA_HAS_CMDI = "local.hasCMDI";
+    static final String LOCAL_METADATA_HAS_CMDI = "local.hasCMDI";
 
     private static final Logger log = org.apache.logging.log4j.LogManager.getLogger(MetadataValidation.class);
 

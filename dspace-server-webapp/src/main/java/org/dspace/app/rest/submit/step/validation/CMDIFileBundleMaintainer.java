@@ -69,20 +69,65 @@ public class CMDIFileBundleMaintainer {
 
         for (Bundle bundle : CollectionUtils.emptyIfNull(bundleToProcess)) {
             for (Bitstream bitstream : bundle.getBitstreams()) {
-                if (!bitstream.getName().toLowerCase().endsWith(".cmdi")) {
+                if (!isCMDIFile(bitstream)) {
                     continue;
                 }
 
                 // change bundle only for cmdi file
-                List<Bundle> targetBundles = itemService.getBundles(item, targetBundle);
-                Bundle target = targetBundles.isEmpty() ? bundleService.create(context, item, targetBundle)
-                        : targetBundles.get(0);
-                bundleService.moveBitstreamToBundle(context, target, bitstream);
+                moveToBundle(context, item, bitstream, targetBundle);
                 if (Constants.METADATA_BUNDLE_NAME.equals(targetBundle)) {
                     // only the files in the ORIGINAL bundle have a license
                     clarinLicenseResourceMappingService.detachLicenses(context, bitstream);
                 }
             }
         }
+    }
+
+    /**
+     * The CMDI files of the METADATA bundle. The bundle can have other files too, for example a METS manifest.
+     */
+    public static List<Bitstream> getCMDIFiles(Item item) {
+        return item.getBundles(Constants.METADATA_BUNDLE_NAME).stream()
+                .flatMap(bundle -> bundle.getBitstreams().stream())
+                .filter(CMDIFileBundleMaintainer::isCMDIFile)
+                .toList();
+    }
+
+    /**
+     * Move the files that the user has renamed. A file that is not a CMDI file any more goes to the ORIGINAL bundle,
+     * a new CMDI file goes to the METADATA bundle when the item has the option to upload it.
+     *
+     * @param cmdiFiles the CMDI files of the METADATA bundle before the change
+     */
+    public static void moveRenamedFiles(Context context, Item item, List<Bitstream> cmdiFiles)
+            throws SQLException, AuthorizeException, IOException {
+        // a supervisor can rename a file, but has no right to remove it from a bundle
+        context.turnOffAuthorisationSystem();
+        try {
+            for (Bitstream bitstream : cmdiFiles) {
+                if (!isCMDIFile(bitstream)) {
+                    moveToBundle(context, item, bitstream, Constants.CONTENT_BUNDLE_NAME);
+                }
+            }
+            List<MetadataValue> hasCMDI =
+                    itemService.getMetadataByMetadataString(item, MetadataValidation.LOCAL_METADATA_HAS_CMDI);
+            if (!hasCMDI.isEmpty()) {
+                updateCMDIFileBundle(context, item, hasCMDI);
+            }
+        } finally {
+            context.restoreAuthSystemState();
+        }
+    }
+
+    private static boolean isCMDIFile(Bitstream bitstream) {
+        return StringUtils.endsWithIgnoreCase(bitstream.getName(), ".cmdi");
+    }
+
+    private static void moveToBundle(Context context, Item item, Bitstream bitstream, String targetBundle)
+            throws SQLException, AuthorizeException, IOException {
+        List<Bundle> targetBundles = itemService.getBundles(item, targetBundle);
+        Bundle target = targetBundles.isEmpty() ? bundleService.create(context, item, targetBundle)
+                : targetBundles.get(0);
+        bundleService.moveBitstreamToBundle(context, target, bitstream);
     }
 }
