@@ -77,13 +77,13 @@ public class MatomoHelper {
     private static void initProperties() {
         ConfigurationService configurationService = DSpaceServicesFactory.getInstance()
                 .getConfigurationService();
-        DSPACE_URL = configurationService.getProperty("dspace.url");
+        DSPACE_URL = configurationService.getProperty("dspace.ui.url");
         MATOMO_API_MODE = configurationService.getProperty("lr.statistics.api.mode", "cached");
         MATOMO_API_URL = configurationService.getProperty("lr.statistics.api.url");
         MATOMO_API_URL_CACHED = configurationService.getProperty("lr.statistics.api.cached.url");
         AUTH_TOKEN = configurationService.getProperty("lr.statistics.api.auth.token");
         MATOMO_SITE_ID = configurationService.getProperty("lr.statistics.api.site_id");
-        MATOMO_DOWNLOAD_SITE_ID = configurationService.getProperty("lr.tracker.bitstream.site_id");
+        MATOMO_DOWNLOAD_SITE_ID = configurationService.getProperty("matomo.tracker.bitstream.site_id");
     }
 
     /**

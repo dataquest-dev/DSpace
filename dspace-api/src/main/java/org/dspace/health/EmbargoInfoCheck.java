@@ -32,12 +32,6 @@ import org.dspace.core.Context;
  */
 public class EmbargoInfoCheck extends Check {
 
-    private final List<EmbargoInfo> embItems = new ArrayList<>();
-    private final List<EmbargoInfo> embBitstreams = new ArrayList<>();
-    private final List<EmbargoInfo> embBundles = new ArrayList<>();
-    private final List<EmbargoInfo> embComs = new ArrayList<>();
-    private final List<EmbargoInfo> embCols = new ArrayList<>();
-
     private static final int DISPLAY_THRESHOLD = 50;
     // Separator line width chosen to align with table column layout
     private static final int TABLE_WIDTH = 113;
@@ -45,6 +39,11 @@ public class EmbargoInfoCheck extends Check {
     @Override
     public String run(ReportInfo ri) {
         StringBuilder sb = new StringBuilder();
+        List<EmbargoInfo> embItems = new ArrayList<>();
+        List<EmbargoInfo> embBitstreams = new ArrayList<>();
+        List<EmbargoInfo> embBundles = new ArrayList<>();
+        List<EmbargoInfo> embComs = new ArrayList<>();
+        List<EmbargoInfo> embCols = new ArrayList<>();
 
         ItemService itemService = ContentServiceFactory.getInstance().getItemService();
         CollectionService collectionService = ContentServiceFactory.getInstance().getCollectionService();
