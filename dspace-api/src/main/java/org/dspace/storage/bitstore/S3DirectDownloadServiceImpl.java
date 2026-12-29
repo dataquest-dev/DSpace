@@ -239,7 +239,7 @@ public class S3DirectDownloadServiceImpl implements S3DirectDownloadService {
     /** Resolves the region the assetstore client picks for the same kind of credentials. */
     private Region resolveRegion(boolean staticCredentials) {
         String regionName = s3BitStoreService.getAwsRegionName();
-        if (StringUtils.isNotBlank(regionName)) {
+        if (staticCredentials && StringUtils.isNotBlank(regionName)) {
             try {
                 return Region.of(regionName);
             } catch (IllegalArgumentException e) {

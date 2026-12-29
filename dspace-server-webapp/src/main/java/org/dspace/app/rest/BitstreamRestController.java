@@ -194,7 +194,8 @@ public class BitstreamRestController {
 
             // Only ORIGINAL bundle files are redirected; a redirect breaks bundles the UI reads back itself.
             // Resolved here because reading the bundles needs the context, closed further down.
-            boolean redirectToS3 = isS3DirectDownload(bit) && bit.getBundles().stream()
+            // The cover page is added here in the backend, S3 does not have it.
+            boolean redirectToS3 = !citationEnabledForBitstream && isS3DirectDownload(bit) && bit.getBundles().stream()
                     .anyMatch(bundle -> CONTENT_BUNDLE_NAME.equals(bundle.getName()));
 
 
@@ -288,7 +289,7 @@ public class BitstreamRestController {
                 throw new IllegalStateException("S3 bucket name is not configured");
             }
 
-            String bitstreamPath = s3BitStoreService.getFullKey(bitInternalId);
+            String bitstreamPath = s3BitStoreService.getObjectKey(bitInternalId);
             if (StringUtils.isBlank(bitstreamPath)) {
                 throw new IllegalStateException("Failed to get bitstream path for internal ID: " + bitInternalId);
             }

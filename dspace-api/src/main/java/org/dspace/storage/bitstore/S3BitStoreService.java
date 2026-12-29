@@ -310,18 +310,24 @@ public class S3BitStoreService extends BaseBitStoreService {
 
     /**
      * @param bucketName
-     * @return whether or not the specified bucket exists
+     * @return whether or not the specified bucket exists. It exists also when the key may not list it.
+     * @throws CompletionException if S3 refuses the check for another reason, for example a wrong key
      */
     public boolean doesBucketExist(String bucketName ) {
         try {
-            s3AsyncClient.headBucket(r -> r.bucket(bucketName)).join();
+            // Not headBucket: its answer has no body, so it does not say why the check was refused
+            s3AsyncClient.listObjectsV2(r -> r.bucket(bucketName).maxKeys(1)).join();
             return true;
         } catch (CompletionException ce) {
-            if (!(ce.getCause() instanceof NoSuchBucketException)) {
-                log.error("headBucket(" + bucketName + ")", ce.getCause());
+            if (ce.getCause() instanceof NoSuchBucketException) {
+                return false;
             }
-
-            return false;
+            if (ce.getCause() instanceof AwsServiceException awsEx && awsEx.awsErrorDetails() != null
+                    && "AccessDenied".equals(awsEx.awsErrorDetails().errorCode())) {
+                log.warn("The S3 key may not list the bucket {}, so DSpace cannot check that it exists", bucketName);
+                return true;
+            }
+            throw ce;
         }
     }
 
@@ -345,13 +351,7 @@ public class S3BitStoreService extends BaseBitStoreService {
      */
     @Override
     public InputStream get(Bitstream bitstream) throws IOException {
-        String key = getFullKey(bitstream.getInternalId());
-        // Strip -R from bitstream key if it's registered
-        if (isRegisteredBitstream(key)) {
-            key = key.substring(REGISTERED_FLAG.length());
-        }
-
-        final String objectKey = key;
+        String objectKey = getObjectKey(bitstream.getInternalId());
 
         try {
             return s3AsyncClient.getObject(r -> r.bucket(bucketName).key(objectKey),
@@ -419,17 +419,12 @@ public class S3BitStoreService extends BaseBitStoreService {
      */
     @Override
     public Map<String, Object> about(Bitstream bitstream, List<String> attrs) throws IOException {
-        String key = getFullKey(bitstream.getInternalId());
-        // If this is a registered bitstream, strip the -R prefix before retrieving
-        if (isRegisteredBitstream(key)) {
-            key = key.substring(REGISTERED_FLAG.length());
-        }
+        String key = getObjectKey(bitstream.getInternalId());
 
         Map<String, Object> metadata = new HashMap<>();
 
         try {
-            final String objectKey = key;
-            HeadObjectResponse response = s3AsyncClient.headObject(r -> r.bucket(bucketName).key(objectKey)).join();
+            HeadObjectResponse response = s3AsyncClient.headObject(r -> r.bucket(bucketName).key(key)).join();
 
             putValueIfExistsKey(attrs, metadata, "size_bytes", response.contentLength());
             putValueIfExistsKey(attrs, metadata, "modified", valueOf(response.lastModified().toEpochMilli()));
@@ -502,6 +497,18 @@ public class S3BitStoreService extends BaseBitStoreService {
         }
 
         return bufFilename.toString();
+    }
+
+    /**
+     * Key of the object to read. A file registered in the bucket has the flag only in the database.
+     * A registered file that was migrated to a subfolder has it in the key too.
+     *
+     * @param internalId DSpace bitstream internal ID
+     * @return key of the object in S3
+     */
+    public String getObjectKey(String internalId) {
+        String key = getFullKey(internalId);
+        return key.equals(internalId) ? StringUtils.removeStart(key, REGISTERED_FLAG) : key;
     }
 
     /**
