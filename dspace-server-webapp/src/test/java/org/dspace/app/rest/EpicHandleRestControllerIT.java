@@ -29,8 +29,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.net.Authenticator;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
+import com.sun.net.httpserver.HttpServer;
 import jakarta.ws.rs.core.Response;
 import org.dspace.app.rest.test.AbstractControllerIntegrationTest;
 import org.dspace.handle.EpicHandleRestHelper;
@@ -356,6 +359,36 @@ public class EpicHandleRestControllerIT extends AbstractControllerIntegrationTes
             getClient(adminToken).perform(post(PREFIX_URL + "/" + SUFFIX + "?url=" + UPDATED_TEST_URL))
                     .andExpect(status().isUnprocessableEntity());
             mockedHelper.verify(() -> EpicHandleRestHelper.updateHandle(any(), any(), any(), any()), never());
+        }
+    }
+
+    /**
+     * The handle does not exist when DSpace asks for it, but somebody creates it before DSpace writes it.
+     */
+    @Test
+    public void testCreateHandleWithSuffixThatSomebodyCreatedMeanwhile() throws Exception {
+        byte[] created = ("{\"epic-pid\":\"" + PREFIX + "/" + SUFFIX + "\"}").getBytes(StandardCharsets.UTF_8);
+        HttpServer pidService = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        pidService.createContext("/", exchange -> {
+            if ("GET".equals(exchange.getRequestMethod())) {
+                exchange.sendResponseHeaders(404, -1);
+            } else if ("*".equals(exchange.getRequestHeaders().getFirst("If-None-Match"))) {
+                exchange.sendResponseHeaders(412, -1);
+            } else {
+                exchange.sendResponseHeaders(201, created.length);
+                exchange.getResponseBody().write(created);
+            }
+            exchange.close();
+        });
+        pidService.start();
+        try {
+            configurationService.setProperty("lr.pid.service.url",
+                    "http://localhost:" + pidService.getAddress().getPort() + "/handles/");
+            getClient(adminToken).perform(post(PREFIX_URL + "/" + SUFFIX + "?url=" + TEST_URL))
+                    .andExpect(status().isUnprocessableEntity());
+        } finally {
+            configurationService.setProperty("lr.pid.service.url", pidServiceUrl);
+            pidService.stop(0);
         }
     }
 
