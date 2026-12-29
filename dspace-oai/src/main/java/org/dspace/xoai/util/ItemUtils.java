@@ -323,12 +323,7 @@ public class ItemUtils {
                 files++;
                 boolean readNow = false;
                 boolean readLater = false;
-                List<ResourcePolicy> policies = policiesByBitstream.get(bitstream.getID());
-                if (policies == null) {
-                    policies = authorizeService.getPoliciesActionFilter(context, bitstream, Constants.READ);
-                    policiesByBitstream.put(bitstream.getID(), policies);
-                }
-                for (ResourcePolicy policy : policies) {
+                for (ResourcePolicy policy : getReadPolicies(context, bitstream, policiesByBitstream)) {
                     if (!includesAnonymous(context, policy.getGroup(), anonymous)) {
                         continue;
                     }
@@ -361,6 +356,19 @@ public class ItemUtils {
             return ACCESS_EMBARGO;
         }
         return ACCESS_RESTRICTED;
+    }
+
+    /**
+     * @return the READ policies of the file, they are read only once for one record
+     */
+    private static List<ResourcePolicy> getReadPolicies(Context context, Bitstream bitstream,
+            Map<UUID, List<ResourcePolicy>> policiesByBitstream) throws SQLException {
+        List<ResourcePolicy> policies = policiesByBitstream.get(bitstream.getID());
+        if (policies == null) {
+            policies = authorizeService.getPoliciesActionFilter(context, bitstream, Constants.READ);
+            policiesByBitstream.put(bitstream.getID(), policies);
+        }
+        return policies;
     }
 
     /**
@@ -508,7 +516,8 @@ public class ItemUtils {
         return policies;
     }
 
-    private static Element createLicenseElement(Context context, Item item)
+    private static Element createLicenseElement(Context context, Item item,
+            Map<UUID, List<ResourcePolicy>> policiesByBitstream)
             throws SQLException, AuthorizeException, IOException {
         Element license = create("license");
         List<Bundle> licBundles;
@@ -518,6 +527,8 @@ public class ItemUtils {
             List<Bitstream> licBits = getFiles(licBundle);
             if (!licBits.isEmpty()) {
                 Bitstream licBit = licBits.get(0);
+                // The caller looks at the dates in them, also when the bundle is not in the record
+                getReadPolicies(context, licBit, policiesByBitstream);
                 if (authorizeService.authorizeActionBoolean(context, licBit, Constants.READ)) {
                     InputStream in;
 
@@ -683,7 +694,7 @@ public class ItemUtils {
 
         // Licensing info
         try {
-            Element license = createLicenseElement(context, item);
+            Element license = createLicenseElement(context, item, policiesByBitstream);
             metadata.getElement().add(license);
         } catch (AuthorizeException | IOException | SQLException e) {
             log.warn(e.getMessage(), e);

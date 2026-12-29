@@ -181,7 +181,10 @@ public class XOAI {
                 } else {
                     Instant newest = ((java.util.Date) results.get(0).getFieldValue("item.lastmodified")).toInstant();
                     // OAIConsumer updates the index between two imports, so an older change can be missing in it
-                    result = this.index(lastImport.isBefore(newest) ? lastImport : newest);
+                    Instant last = lastImport.isBefore(newest) ? lastImport : newest;
+                    // When this import skips an item, the next one has to take the same changes again
+                    xoaiLastCompilationCacheService.put(last);
+                    result = this.index(last);
                 }
 
             }
@@ -604,11 +607,13 @@ public class XOAI {
     }
 
     private boolean willChangeStatus(List<ResourcePolicy> policies) {
+        // The access changes at midnight of the server and the date of the record at midnight UTC, wait for both
+        LocalDate today = Collections.min(List.of(LocalDate.now(), LocalDate.now(ZoneOffset.UTC)));
         for (ResourcePolicy policy : policies) {
-            if (policy.getStartDate() != null && policy.getStartDate().isAfter(LocalDate.now(ZoneOffset.UTC))) {
+            if (policy.getStartDate() != null && policy.getStartDate().isAfter(today)) {
                 return true;
             }
-            if (policy.getEndDate() != null && policy.getEndDate().isAfter(LocalDate.now(ZoneOffset.UTC))) {
+            if (policy.getEndDate() != null && policy.getEndDate().isAfter(today)) {
                 return true;
             }
         }
@@ -723,6 +728,9 @@ public class XOAI {
                     int imported = indexer.index();
                     if (imported > 0) {
                         cleanCache(itemCacheService, cacheService);
+                    }
+                    if (imported > 0 && indexer.skipped == imported) {
+                        throw new DSpaceSolrIndexerException("No item was imported, see the log");
                     }
                 } else if (COMMAND_CLEAN_CACHE.equals(command)) {
                     cleanCache(itemCacheService, cacheService);
