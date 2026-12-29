@@ -35,6 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -52,6 +53,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.pool2.KeyedObjectPool;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrQuery;
+import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.common.SolrException;
 import org.dspace.app.rest.model.ResourcePolicyRest;
 import org.dspace.app.rest.model.patch.ReplaceOperation;
@@ -100,6 +102,7 @@ import org.dspace.xoai.services.api.cache.XOAICacheService;
 import org.dspace.xoai.services.api.cache.XOAILastCompilationCacheService;
 import org.dspace.xoai.services.api.xoai.ItemRepositoryResolver;
 import org.dspace.xoai.services.impl.solr.DSpaceSolrServerResolver;
+import org.dspace.xoai.solr.exceptions.DSpaceSolrIndexerException;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -582,6 +585,35 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
 
         runImport(false);
         assertThat(listRecords(), containsString(TITLE));
+    }
+
+    @Test
+    public void indexIsNotClearedWhenTheDateOfTheImportCannotBeStored() throws Exception {
+        XOAILastCompilationCacheService brokenService = mock(XOAILastCompilationCacheService.class);
+        doThrow(new IOException("Permission denied")).when(brokenService).put(any());
+        XOAI importer = new XOAI(new Context(), true, false);
+        beanFactory.autowireBean(importer);
+        ReflectionTestUtils.setField(importer, "xoaiLastCompilationCacheService", brokenService);
+        assertThrows(DSpaceSolrIndexerException.class, importer::index);
+
+        beanFactory.getBean(XOAICacheService.class).deleteAll();
+        assertThat(listRecords(), containsString(TITLE));
+    }
+
+    @Test
+    public void nextImportTakesAllItemsWhenAFullImportEndedAfterTheIndexWasCleared() throws Exception {
+        runImport(true);
+        SolrClient solr = mockOAISolr.getSolrServer();
+        SolrClient solrWithTimeout = mock(SolrClient.class, delegatesTo(solr));
+        doThrow(new SolrServerException("timeout")).when(solrWithTimeout).commit();
+        useSolr(solrWithTimeout);
+        assertThrows(DSpaceSolrIndexerException.class, () -> runImport(true));
+        useSolr(solr);
+        solr.commit();
+        createNewerItem();
+
+        runImport(false);
+        assertThat(listRecords(), allOf(containsString(TITLE), containsString("Newer item")));
     }
 
     private XOAI newIndexerThatCannotIndexTheItem(boolean clean) throws Exception {
