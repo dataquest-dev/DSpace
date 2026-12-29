@@ -572,6 +572,18 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
         assertThat(listRecords(), containsString("Title that OAI missed"));
     }
 
+    @Test
+    public void nextImportTakesAnItemThatAFullImportSkipped() throws Exception {
+        createNewerItem();
+        runImport(true);
+        newIndexerThatCannotIndexTheItem(true).index();
+        beanFactory.getBean(XOAICacheService.class).deleteAll();
+        assertThat(listRecords(), not(containsString(TITLE)));
+
+        runImport(false);
+        assertThat(listRecords(), containsString(TITLE));
+    }
+
     private XOAI newIndexerThatCannotIndexTheItem(boolean clean) throws Exception {
         AuthorizeService brokenService = mock(AuthorizeService.class, delegatesTo(authorizeService));
         doThrow(new IllegalStateException("broken item")).when(brokenService)
