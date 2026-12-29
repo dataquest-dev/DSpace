@@ -21,6 +21,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import org.apache.commons.collections4.CollectionUtils;
@@ -131,7 +132,7 @@ public class ClarinItemImportController {
             throw new RuntimeException("Context is null!");
         }
 
-        ObjectMapper mapper = new ObjectMapper();
+        ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
         ItemRest itemRest = null;
         try {
             ServletInputStream input = request.getInputStream();
@@ -293,7 +294,7 @@ public class ClarinItemImportController {
 
         //each item has owning collection
         String owningCollectionUuidString = request.getParameter("owningCollection");
-        ObjectMapper mapper = new ObjectMapper();
+        ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
         ItemRest itemRest = null;
         try {
             ServletInputStream input = request.getInputStream();
