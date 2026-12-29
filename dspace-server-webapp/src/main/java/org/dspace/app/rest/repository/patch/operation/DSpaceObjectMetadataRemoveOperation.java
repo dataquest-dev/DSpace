@@ -77,7 +77,10 @@ public class DSpaceObjectMetadataRemoveOperation<R extends DSpaceObject> extends
                 // remove all metadata of this type
                 dsoService.clearMetadata(context, dso, metadataField.getMetadataSchema().getName(),
                         metadataField.getElement(), metadataField.getQualifier(), Item.ANY);
-                provenanceService.removeMetadata(context, dso, metadataValues);
+                // a record about removed provenance would bring its text back
+                if (!"dc.description.provenance".equals(metadataField.toString('.'))) {
+                    provenanceService.removeMetadata(context, dso, metadataValues);
+                }
             } else {
                 // remove metadata at index
                 int indexInt = Integer.parseInt(index);

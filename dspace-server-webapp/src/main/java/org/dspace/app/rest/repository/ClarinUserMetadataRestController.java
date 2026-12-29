@@ -718,7 +718,8 @@ public class ClarinUserMetadataRestController {
             throw new DSpaceBadRequestException("Missing or Invalid User Data");
         }
         for (ClarinUserMetadataRest clarinUserMetadata : clarinUserMetadataRestArray) {
-            if (StringUtils.length(clarinUserMetadata.getMetadataValue()) > METADATA_VALUE_MAX_LENGTH) {
+            String value = StringUtils.defaultString(clarinUserMetadata.getMetadataValue());
+            if (value.codePointCount(0, value.length()) > METADATA_VALUE_MAX_LENGTH) {
                 throw new DSpaceBadRequestException("The value of " + clarinUserMetadata.getMetadataKey() +
                         " is too long, the maximum is " + METADATA_VALUE_MAX_LENGTH + " characters.");
             }
