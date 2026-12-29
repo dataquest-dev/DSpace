@@ -586,7 +586,7 @@ public class HandleServiceImpl implements HandleService {
     private Community getOwningCommunity(Context context, DSpaceObject dso) throws SQLException {
         // The owning collection UUID may be stored as a transient event in the context (set at submission
         // time, before the collection is persisted on the item).
-        Event setOwningCollectionEvent = getClarinSetOwningCollectionEvent(context);
+        Event setOwningCollectionEvent = getClarinSetOwningCollectionEvent(context, dso);
 
         String detail = Objects.isNull(setOwningCollectionEvent) ? "" : setOwningCollectionEvent.getDetail();
         if (StringUtils.isNotBlank(detail)) {
@@ -599,13 +599,14 @@ public class HandleServiceImpl implements HandleService {
     }
 
     /**
-     * The context holds a list of events; fetch (and consume) the one carrying the owning-collection UUID
+     * The context holds a list of events; fetch (and consume) the one of the object carrying the owning-collection UUID
      * published at submission time, identified by its special detail prefix.
      *
      * @param context DSpace context
+     * @param dso     object which gets the handle
      * @return the "set owning collection" event, or null if none is present
      */
-    private Event getClarinSetOwningCollectionEvent(Context context) {
+    private Event getClarinSetOwningCollectionEvent(Context context, DSpaceObject dso) {
         int index = -1;
         LinkedList<Event> allEvents = context.getEvents();
         for (Event event : ListUtils.emptyIfNull(allEvents)) {
@@ -613,7 +614,8 @@ public class HandleServiceImpl implements HandleService {
             if (StringUtils.isBlank(event.getDetail())) {
                 continue;
             }
-            if (event.getDetail().startsWith(SET_OWNING_COLLECTION_EVENT_DETAIL)) {
+            if (event.getDetail().startsWith(SET_OWNING_COLLECTION_EVENT_DETAIL)
+                && dso.getID().equals(event.getSubjectID())) {
                 context.getEvents().remove(index);
                 return event;
             }
