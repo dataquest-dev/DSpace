@@ -573,7 +573,7 @@ public class MatomoHelper {
     }
 
     String buildDownloadsURL() throws UnsupportedEncodingException, ParseException {
-        String filterPattern =  URLEncoder.encode(DSPACE_URL + "/bitstream/handle/" + handle, "UTF-8");
+        String filterPattern =  URLEncoder.encode(DSPACE_URL + "/bitstream/handle/" + handle + "/", "UTF-8");
         String params =
                 "method=Actions.getPageUrls" +
                         "&expanded=1&flat=1" +
