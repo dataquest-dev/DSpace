@@ -379,6 +379,7 @@ public class MetadataBitstreamRestRepositoryIT extends AbstractControllerIntegra
 
         assertThat(linkOf("a \"b\"%/;<>[\\]^`{|}.txt"),
                 startsWith(base + "?filename=a%20%22b%22%25/%3b%3c%3e%5b%5c%5d%5e%60%7b%7c%7d.txt&sequence="));
+        assertThat(linkOf("100%.txt"), startsWith(base + "?filename=100%25.txt&sequence="));
         assertThat(linkOf("a + \u017e.txt"), startsWith(base + "/a%20%2b%20%c5%be.txt?sequence="));
     }
 
@@ -387,6 +388,7 @@ public class MetadataBitstreamRestRepositoryIT extends AbstractControllerIntegra
      */
     private String linkOf(String name) throws Exception {
         context.turnOffAuthorisationSystem();
+        publicItem = context.reloadEntity(publicItem);
         Bitstream file = BitstreamBuilder
                 .createBitstream(context, publicItem, IOUtils.toInputStream(name, StandardCharsets.UTF_8))
                 .withName(name).withMimeType("application/pdf").build();
