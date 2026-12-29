@@ -58,6 +58,7 @@ import org.dspace.builder.ClarinLicenseBuilder;
 import org.dspace.builder.ClarinLicenseLabelBuilder;
 import org.dspace.builder.CollectionBuilder;
 import org.dspace.builder.CommunityBuilder;
+import org.dspace.builder.GroupBuilder;
 import org.dspace.builder.ItemBuilder;
 import org.dspace.builder.ProcessBuilder;
 import org.dspace.builder.WorkspaceItemBuilder;
@@ -75,6 +76,8 @@ import org.dspace.content.service.clarin.ClarinLicenseLabelService;
 import org.dspace.content.service.clarin.ClarinLicenseService;
 import org.dspace.core.Constants;
 import org.dspace.core.Context;
+import org.dspace.core.CoreHelpers;
+import org.dspace.core.HibernateDBConnection;
 import org.dspace.eperson.Group;
 import org.dspace.eperson.factory.EPersonServiceFactory;
 import org.dspace.eperson.service.GroupService;
@@ -414,6 +417,60 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
     }
 
     @Test
+    public void importFindsTheEndOfAnEmbargoForAGroupThatContainsAnonymous() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Group everybody = GroupBuilder.createGroup(context).withName("Everybody").build();
+        groupService.addMember(context, everybody, groupService.findByName(context, Group.ANONYMOUS));
+        groupService.update(context, everybody);
+        for (ResourcePolicy policy : authorizeService.getPoliciesActionFilter(
+                context, context.reloadEntity(bitstream), Constants.READ)) {
+            policy.setGroup(everybody);
+        }
+        context.restoreAuthSystemState();
+        context.commit();
+
+        importFindsTheEndOfAnEmbargoOfAFile();
+    }
+
+    @Test
+    public void gapInTheOrderOfFilesDoesNotStopTheImport() throws Exception {
+        context.turnOffAuthorisationSystem();
+        try (InputStream is = IOUtils.toInputStream("text", StandardCharsets.UTF_8)) {
+            BitstreamBuilder.createBitstream(context, context.reloadEntity(item), is, "OTHER").build();
+        }
+        context.restoreAuthSystemState();
+        context.commit();
+
+        // The list of the files of the second bundle is then [null, file]
+        setOrderOfFilesOutsideOfOriginal(1);
+        runImport(true);
+        String records = listRecords();
+        setOrderOfFilesOutsideOfOriginal(0);
+        assertThat(records, containsString(TITLE));
+    }
+
+    private void setOrderOfFilesOutsideOfOriginal(int order) throws Exception {
+        ((HibernateDBConnection) CoreHelpers.getDBConnection(context)).getSession()
+                .createNativeMutationQuery("UPDATE bundle2bitstream SET bitstream_order = " + order
+                        + " WHERE bitstream_id <> :id").setParameter("id", bitstream.getID()).executeUpdate();
+        context.commit();
+        context.uncacheEntities();
+    }
+
+    @Test
+    public void embargoOfAFileThatIsNotInTheRecordIsIgnored() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Bitstream thumbnail;
+        try (InputStream is = IOUtils.toInputStream("image", StandardCharsets.UTF_8)) {
+            thumbnail = BitstreamBuilder.createBitstream(context, context.reloadEntity(item), is, "THUMBNAIL").build();
+        }
+        context.restoreAuthSystemState();
+        setEmbargoEnd(thumbnail, LocalDate.now().plusDays(1));
+        runImport(true);
+        assertEquals(0, countOfItemsThatWillChange());
+    }
+
+    @Test
     public void importFindsTheEndOfAnEmbargoOfAFile() throws Exception {
         LocalDate yesterday = LocalDate.now().minusDays(1);
         String open = anonymousAccess(getRecord("ccmm-xml"));
@@ -429,8 +486,12 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
         runImport(false);
         assertEquals(open, anonymousAccess(getRecord("ccmm-xml")));
         assertThat(listRecordsFrom(yesterday), containsString(TITLE));
-        assertEquals("the item is not imported again every day", 0, mockOAISolr.getSolrServer()
-                .query(new SolrQuery("item.willChangeStatus:true")).getResults().getNumFound());
+        assertEquals("the item is not imported again every day", 0, countOfItemsThatWillChange());
+    }
+
+    private long countOfItemsThatWillChange() throws Exception {
+        return mockOAISolr.getSolrServer().query(new SolrQuery("item.willChangeStatus:true")).getResults()
+                .getNumFound();
     }
 
     @Test
