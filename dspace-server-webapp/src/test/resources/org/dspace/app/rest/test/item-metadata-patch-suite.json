@@ -211,7 +211,9 @@
           {"value": "Item metadata (dc.title: title A) was deleted by first (admin) last (admin) (admin@email.com) on ",
             "language": "en", "authority": null, "confidence": -1, "place": 3},
           {"value": "Item metadata (dc.title: title A) was deleted by first (admin) last (admin) (admin@email.com) on ",
-            "language": "en", "authority": null, "confidence": -1, "place": 4}
+            "language": "en", "authority": null, "confidence": -1, "place": 4},
+          {"value": "Item metadata (dc.title: title 0, dc.title: title 1) was deleted by first (admin) last (admin) (admin@email.com) on ",
+            "language": "en", "authority": null, "confidence": -1, "place": 5}
         ]
       }
     }

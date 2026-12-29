@@ -315,6 +315,17 @@ public class ClarinUserMetadataRestControllerIT extends AbstractControllerIntegr
         assertTooLongValueRefused("/api/core/clarinusermetadata/manage/zip?itemUUID=" + item.getID());
     }
 
+    @Test
+    public void manageCountsAnEmojiAsOneCharacter() throws Exception {
+        prepareEnvironment("NAME", Confirmation.ALLOW_ANONYMOUS);
+
+        // H2 counts an emoji as two characters, so the long value is in a field that is not stored
+        getClient().perform(post("/api/core/clarinusermetadata/manage?bitstreamUUID=" + bitstream.getID())
+                        .content(userMetadataBody("INTENDED_USE", "\uD83D\uDE00".repeat(256)))
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk());
+    }
+
     private void assertTooLongValueRefused(String endpoint) throws Exception {
         getClient().perform(post(endpoint)
                         .content(userMetadataBody("INTENDED_USE", "a".repeat(257)))

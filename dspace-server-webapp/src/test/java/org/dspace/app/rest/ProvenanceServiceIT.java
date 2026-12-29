@@ -273,9 +273,24 @@ public class ProvenanceServiceIT extends AbstractControllerIntegrationTest {
 
     @Test
     public void removeWholeItemMetadataFieldTest() throws Exception {
+        context.turnOffAuthorisationSystem();
+        itemService.addMetadata(context, item, "dc", "title", null, null, "Second title");
+        itemService.update(context, item);
+        context.restoreAuthSystemState();
+
         patchMetadata("/api/core/items/" + item.getID(), new RemoveOperation("/metadata/dc.title"));
 
-        assertOneDeleteMessage(ProvenanceExpectedMessages.REMOVE_ITEM_MTD.getTemplate());
+        assertOneDeleteMessage("Item metadata (dc.title: Public item 1, dc.title: Second title) was deleted by ");
+    }
+
+    @Test
+    public void removeWholeProvenanceFieldWritesNoRecordTest() throws Exception {
+        patchMetadata("/api/core/items/" + item.getID(), new RemoveOperation("/metadata/dc.title"));
+
+        patchMetadata("/api/core/items/" + item.getID(), new RemoveOperation("/metadata/dc.description.provenance"));
+
+        assertThat(itemService.getMetadata(itemService.find(context, item.getID()),
+                "dc", "description", "provenance", Item.ANY), Matchers.empty());
     }
 
     @Test
