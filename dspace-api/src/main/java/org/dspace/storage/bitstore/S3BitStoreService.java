@@ -310,18 +310,24 @@ public class S3BitStoreService extends BaseBitStoreService {
 
     /**
      * @param bucketName
-     * @return whether or not the specified bucket exists
+     * @return whether or not the specified bucket exists. It exists also when the key may not list it.
+     * @throws CompletionException if S3 refuses the check for another reason, for example a wrong key
      */
     public boolean doesBucketExist(String bucketName ) {
         try {
-            s3AsyncClient.headBucket(r -> r.bucket(bucketName)).join();
+            // Not headBucket: its answer has no body, so it does not say why the check was refused
+            s3AsyncClient.listObjectsV2(r -> r.bucket(bucketName).maxKeys(1)).join();
             return true;
         } catch (CompletionException ce) {
-            if (!(ce.getCause() instanceof NoSuchBucketException)) {
-                log.error("headBucket(" + bucketName + ")", ce.getCause());
+            if (ce.getCause() instanceof NoSuchBucketException) {
+                return false;
             }
-
-            return false;
+            if (ce.getCause() instanceof AwsServiceException awsEx && awsEx.awsErrorDetails() != null
+                    && "AccessDenied".equals(awsEx.awsErrorDetails().errorCode())) {
+                log.warn("The S3 key may not list the bucket {}, so DSpace cannot check that it exists", bucketName);
+                return true;
+            }
+            throw ce;
         }
     }
 

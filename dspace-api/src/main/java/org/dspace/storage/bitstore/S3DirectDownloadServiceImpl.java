@@ -44,6 +44,9 @@ public class S3DirectDownloadServiceImpl implements S3DirectDownloadService {
 
     private static final Logger log = LogManager.getLogger(S3DirectDownloadServiceImpl.class);
 
+    /** Prefix of a registered bitstream in the database, the object in S3 does not have it. */
+    private static final String REGISTERED_FLAG = "-R";
+
     /** SigV4 signs only between 1 second and 7 days. */
     private static final Duration MIN_SIGNATURE_DURATION = Duration.ofSeconds(1);
     private static final Duration MAX_SIGNATURE_DURATION = Duration.ofDays(7);
@@ -85,10 +88,12 @@ public class S3DirectDownloadServiceImpl implements S3DirectDownloadService {
                     + " seconds; a presigned URL is valid for at least 1 second and at most 7 days");
         }
 
+        String objectKey = StringUtils.removeStart(key, REGISTERED_FLAG);
+
         // Verify object exists before generating URL
-        if (!doesObjectExist(bucket, key)) {
+        if (!doesObjectExist(bucket, objectKey)) {
             log.error("Cannot generate presigned URL, object does not exist or cannot be checked: bucket={}, key={}",
-                    bucket, key);
+                    bucket, objectKey);
             throw new IllegalArgumentException("Requested S3 object does not exist or cannot be checked");
         }
 
@@ -101,7 +106,7 @@ public class S3DirectDownloadServiceImpl implements S3DirectDownloadService {
 
         GetObjectRequest getObjectRequest = GetObjectRequest.builder()
                 .bucket(bucket)
-                .key(key)
+                .key(objectKey)
                 .responseContentDisposition(disposition)
                 .responseContentType(StringUtils.isNotBlank(contentType) ? contentType : null)
                 .build();
@@ -113,7 +118,7 @@ public class S3DirectDownloadServiceImpl implements S3DirectDownloadService {
         try {
             return getS3Presigner().presignGetObject(presignRequest).url().toString();
         } catch (Exception e) {
-            log.error("Failed to generate presigned URL for bucket: {}, key: {}", bucket, key, e);
+            log.error("Failed to generate presigned URL for bucket: {}, key: {}", bucket, objectKey, e);
             throw new IllegalStateException("Failed to generate presigned URL", e);
         }
     }
@@ -239,7 +244,7 @@ public class S3DirectDownloadServiceImpl implements S3DirectDownloadService {
     /** Resolves the region the assetstore client picks for the same kind of credentials. */
     private Region resolveRegion(boolean staticCredentials) {
         String regionName = s3BitStoreService.getAwsRegionName();
-        if (StringUtils.isNotBlank(regionName)) {
+        if (staticCredentials && StringUtils.isNotBlank(regionName)) {
             try {
                 return Region.of(regionName);
             } catch (IllegalArgumentException e) {

@@ -47,7 +47,7 @@ public class S3BitStoreServiceInitTest extends AbstractDSpaceTest {
 
     @Test
     public void startsWithAKeyThatMayNotListTheBucket() throws Exception {
-        refuseEverythingWith("AccessDenied");
+        refuseTheCheckWith("AccessDenied");
 
         s3BitStoreService.init();
 
@@ -57,7 +57,7 @@ public class S3BitStoreServiceInitTest extends AbstractDSpaceTest {
 
     @Test
     public void doesNotStartWithAWrongKey() throws Exception {
-        refuseEverythingWith("InvalidAccessKeyId");
+        refuseTheCheckWith("InvalidAccessKeyId");
 
         s3BitStoreService.init();
 
@@ -67,7 +67,6 @@ public class S3BitStoreServiceInitTest extends AbstractDSpaceTest {
     @Test
     public void createsAMissingBucket() throws Exception {
         NoSuchBucketException missing = NoSuchBucketException.builder().build();
-        when(s3AsyncClient.headBucket(any(Consumer.class))).thenReturn(CompletableFuture.failedFuture(missing));
         when(s3AsyncClient.listObjectsV2(any(Consumer.class))).thenReturn(CompletableFuture.failedFuture(missing));
         when(s3AsyncClient.createBucket(any(Consumer.class)))
                 .thenReturn(CompletableFuture.completedFuture(CreateBucketResponse.builder().build()));
@@ -78,13 +77,9 @@ public class S3BitStoreServiceInitTest extends AbstractDSpaceTest {
         verify(s3AsyncClient).createBucket(any(Consumer.class));
     }
 
-    private void refuseEverythingWith(String errorCode) {
-        S3Exception withoutBody = (S3Exception) S3Exception.builder().statusCode(403).build();
+    private void refuseTheCheckWith(String errorCode) {
         S3Exception refused = (S3Exception) S3Exception.builder().statusCode(403)
                 .awsErrorDetails(AwsErrorDetails.builder().errorCode(errorCode).build()).build();
-        // the answer to a HEAD request has no body, so it does not say why
-        when(s3AsyncClient.headBucket(any(Consumer.class))).thenReturn(CompletableFuture.failedFuture(withoutBody));
         when(s3AsyncClient.listObjectsV2(any(Consumer.class))).thenReturn(CompletableFuture.failedFuture(refused));
-        when(s3AsyncClient.createBucket(any(Consumer.class))).thenReturn(CompletableFuture.failedFuture(refused));
     }
 }
