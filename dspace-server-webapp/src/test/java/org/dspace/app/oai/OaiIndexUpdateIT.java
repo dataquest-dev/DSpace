@@ -15,8 +15,12 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertThrows;
+import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.data.rest.webmvc.RestMediaTypes.TEXT_URI_LIST_VALUE;
@@ -30,7 +34,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -87,6 +93,7 @@ import org.dspace.handle.factory.HandleServiceFactory;
 import org.dspace.handle.service.HandleService;
 import org.dspace.services.ConfigurationService;
 import org.dspace.solr.MockSolrServer;
+import org.dspace.utils.SpecialItemService;
 import org.dspace.xoai.app.XOAI;
 import org.dspace.xoai.data.DSpaceItem;
 import org.dspace.xoai.services.api.cache.XOAICacheService;
@@ -455,6 +462,104 @@ public class OaiIndexUpdateIT extends AbstractControllerIntegrationTest {
                         + " WHERE bitstream_id <> :id").setParameter("id", bitstream.getID()).executeUpdate();
         context.commit();
         context.uncacheEntities();
+    }
+
+    @Test
+    public void itemWithGapsInTheOrderOfFilesIsInOaiWithAllItsFiles() throws Exception {
+        createSecondFile();
+        runImport(true);
+        String accessStatus = accessStatus(getCompiledItem());
+        String anonymousAccess = anonymousAccess(getRecord("ccmm-xml"));
+
+        String compiled;
+        String record;
+        setOrderOfFiles("bitstream_order * 2 + 1");
+        try {
+            runImport(true);
+            compiled = getCompiledItem();
+            record = getRecord("ccmm-xml");
+        } finally {
+            setOrderOfFiles("(bitstream_order - 1) / 2");
+        }
+        assertThat(compiled, allOf(containsString(">old-name.txt<"), containsString(">second-name.txt<")));
+        assertEquals(accessStatus, accessStatus(compiled));
+        assertEquals(anonymousAccess, anonymousAccess(record));
+    }
+
+    @Test
+    public void availableDateOfAnItemWithGapsInTheOrderOfFiles() throws Exception {
+        createSecondFile();
+        String uri = itemService.getMetadataFirstValue(
+                context.reloadEntity(item), "dc", "identifier", "uri", Item.ANY);
+        String date = SpecialItemService.getAvailable(uri);
+        assertNotNull(date);
+
+        setOrderOfFiles("bitstream_order * 2 + 1");
+        try {
+            assertEquals(date, SpecialItemService.getAvailable(uri));
+        } finally {
+            setOrderOfFiles("(bitstream_order - 1) / 2");
+        }
+    }
+
+    private void createSecondFile() throws Exception {
+        context.turnOffAuthorisationSystem();
+        try (InputStream is = IOUtils.toInputStream("text", StandardCharsets.UTF_8)) {
+            BitstreamBuilder.createBitstream(context, context.reloadEntity(item), is)
+                    .withName("second-name.txt").withMimeType("text/plain").build();
+        }
+        context.restoreAuthSystemState();
+        context.commit();
+    }
+
+    /**
+     * With "bitstream_order * 2 + 1" the list of the files is [null, file, null, file].
+     */
+    private void setOrderOfFiles(String order) throws Exception {
+        ((HibernateDBConnection) CoreHelpers.getDBConnection(context)).getSession()
+                .createNativeMutationQuery("UPDATE bundle2bitstream SET bitstream_order = " + order).executeUpdate();
+        context.commit();
+        context.uncacheEntities();
+    }
+
+    private String getCompiledItem() throws Exception {
+        return (String) mockOAISolr.getSolrServer().query(new SolrQuery("item.id:" + item.getID())).getResults()
+                .get(0).getFieldValue("item.compile");
+    }
+
+    private String accessStatus(String compiled) {
+        String status = StringUtils.substringBetween(compiled, "name=\"access-status\">", "</element>");
+        assertNotNull(status);
+        return status;
+    }
+
+    @Test
+    public void importSkipsAnItemThatCannotBeIndexed() throws Exception {
+        createNewerItem();
+        AuthorizeService brokenService = mock(AuthorizeService.class, delegatesTo(authorizeService));
+        doThrow(new IllegalStateException("broken item")).when(brokenService)
+                .authorizeActionBoolean(any(), eq(item), anyInt());
+        XOAI importer = new XOAI(new Context(), true, false);
+        beanFactory.autowireBean(importer);
+        ReflectionTestUtils.setField(importer, "authorizeService", brokenService);
+
+        PrintStream originalErr = System.err;
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        System.setErr(new PrintStream(err, true, StandardCharsets.UTF_8));
+        try {
+            importer.index();
+        } finally {
+            System.setErr(originalErr);
+        }
+
+        assertThat(listRecords(), allOf(containsString("Newer item"), not(containsString(TITLE))));
+        assertThat(err.toString(StandardCharsets.UTF_8), containsString("Skipped because of an error: 1"));
+    }
+
+    @Test
+    public void failedImportEndsWithAnError() {
+        useSolr(brokenSolr());
+        assertThrows(SolrException.class, () -> XOAI.main(new String[] {"import", "-c"}));
     }
 
     @Test
