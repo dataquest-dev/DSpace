@@ -16,6 +16,7 @@ import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.not;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -70,6 +71,8 @@ import org.dspace.content.service.CollectionService;
 import org.dspace.content.service.ItemService;
 import org.dspace.content.service.WorkspaceItemService;
 import org.dspace.core.Constants;
+import org.dspace.core.CoreHelpers;
+import org.dspace.core.HibernateDBConnection;
 import org.dspace.discovery.configuration.DiscoveryConfiguration;
 import org.dspace.discovery.configuration.DiscoverySortFieldConfiguration;
 import org.dspace.discovery.indexobject.IndexableClaimedTask;
@@ -993,6 +996,32 @@ public class DiscoveryIT extends AbstractIntegrationTestWithDatabase {
         indexer.updateIndex(context, false);
         assertEquals("the item is indexed only once", itemIndexed, getLastIndexed(item));
         assertEquals("an item without an embargo is not indexed", plainIndexed, getLastIndexed(plain));
+    }
+
+    @Test
+    public void embargoEndIsIndexedWhenAFileIsMissingInTheOrder() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Community community = CommunityBuilder.createCommunity(context).build();
+        Collection collection = CollectionBuilder.createCollection(context, community).build();
+        Item item = ItemBuilder.createItem(context, collection).build();
+        BitstreamBuilder.createBitstream(context, item, toInputStream("text", UTF_8))
+                        .withEmbargoPeriod(Period.ofDays(1)).build();
+        context.restoreAuthSystemState();
+
+        // The list of the files is then [null, file]
+        setOrderOfAllFiles(1);
+        assertNull(context.reloadEntity(item).getBundles().get(0).getBitstreams().get(0));
+        indexer.updateIndex(context, true);
+        Object embargoEnd = getIndexedField(item, "embargo_end_dt");
+        setOrderOfAllFiles(0);
+        assertNotNull(embargoEnd);
+    }
+
+    private void setOrderOfAllFiles(int order) throws Exception {
+        ((HibernateDBConnection) CoreHelpers.getDBConnection(context)).getSession()
+            .createNativeMutationQuery("UPDATE bundle2bitstream SET bitstream_order = " + order).executeUpdate();
+        context.commit();
+        context.uncacheEntities();
     }
 
     /**
