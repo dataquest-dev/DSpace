@@ -126,6 +126,20 @@ public class SubmissionUploadedFilesIT extends AbstractControllerIntegrationTest
     }
 
     @Test
+    public void removesTheChosenFileAfterAnotherOneIsRenamedToCmdi() throws Exception {
+        WorkspaceItem witem = createSubmission("true");
+        createFile(witem.getItem(), "metadata.xml", Constants.CONTENT_BUNDLE_NAME);
+        createFile(witem.getItem(), "data.zip", Constants.CONTENT_BUNDLE_NAME);
+
+        patchAsSubmitter(witem, new ReplaceOperation(FILES + "0/metadata/dc.title/0",
+                Map.of("value", "metadata.cmdi"))).andExpect(status().isOk());
+        assertFiles(witem, "metadata.cmdi", "data.zip");
+
+        patchAsSubmitter(witem, new RemoveOperation(FILES + "1")).andExpect(status().isOk());
+        assertFiles(witem, "metadata.cmdi");
+    }
+
+    @Test
     public void addsADescriptionToTheChosenCmdiFile() throws Exception {
         WorkspaceItem witem = createSubmissionWithTwoCmdiFiles();
 
