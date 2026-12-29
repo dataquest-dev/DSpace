@@ -657,6 +657,22 @@ public class ClarinShibbolethLoginFilterIT extends AbstractControllerIntegration
                 .andExpect(redirectedUrl(duplicateUserUrl(admin.getEmail())));
     }
 
+    // The login takes no e-mail from these headers, so the user has to fill it in.
+    @Test
+    public void userFillsInTheEmailWhenTheLoginCannotUseTheHeader() throws Exception {
+        String netId = "netid-unusable-email";
+        for (String emails : List.of(";", clarinEperson.getEmail() + "; " + admin.getEmail())) {
+            String redirect = getClient().perform(get("/api/authn/shibboleth")
+                            .header("Shib-Identity-Provider", IDP_TEST_EPERSON)
+                            .header("SHIB-NETID", netId)
+                            .header("SHIB-MAIL", emails))
+                    .andExpect(status().isFound())
+                    .andReturn().getResponse().getRedirectedUrl();
+            assertEquals(emails, authFailedUrl(registrationTokenOf(netId, IDP_TEST_EPERSON)), redirect);
+            deleteToken(netId);
+        }
+    }
+
     // The user has changed the email. But that email is already used by another user.
     @Test
     public void testDuplicateEmailError() throws Exception {
