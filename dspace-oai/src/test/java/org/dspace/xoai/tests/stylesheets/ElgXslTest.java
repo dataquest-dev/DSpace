@@ -17,6 +17,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
 import org.apache.commons.io.IOUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.dspace.xoai.tests.support.XmlMatcherBuilder;
 import org.junit.Test;
 
@@ -46,6 +47,13 @@ public class ElgXslTest extends AbstractXSLTest {
     private static final String SIZE = "1000;tokens";
     private static final String LANGUAGE = "<field name=\"value\">ces</field>";
     private static final String TOOL_LANGUAGE = "<field name=\"value\">lat</field>";
+    private static final String RIGHTS = "<element name=\"rights\">";
+    private static final String LICENSE = "Creative Commons - Attribution 4.0 International (CC BY 4.0)";
+    private static final String LICENSE_URL = "http://creativecommons.org/licenses/by/4.0/";
+    private static final String ITEM_PAGE = "http://hdl.handle.net/123456789/9999";
+    private static final String TOOL_PAGE = "http://hdl.handle.net/123456789/9998";
+    private static final String ITEM_ID = "5a1b8c1e-2f0d-4a55-9a53-1d2f4c1e7a90";
+    private static final String FILE_URL = "https://repository.example.org/bitstream/123456789/9999/1/corpus.zip";
 
     // ---------------------------------------------------------------- description (10,000 chars)
 
@@ -314,7 +322,73 @@ public class ElgXslTest extends AbstractXSLTest {
         assertThat(result, is(elg().withXPath("count(//ms:outputResource)", equalTo("0"))));
     }
 
+    // ---------------------------------------------------------------- license
+
+    @Test
+    public void licenseIsTakenFromTheItem() throws Exception {
+        assertLicense(apply(XSL).to(resource(CORPUS)), LICENSE, LICENSE_URL);
+    }
+
+    /** ELG requires both elements, also from an item without a license. */
+    @Test
+    public void itemWithoutLicenseLinksToItsPage() throws Exception {
+        String noLicense = "<element name=\"other\">";
+        assertLicense(apply(XSL).to(withReplaced(CORPUS, RIGHTS, noLicense)), "Not specified", ITEM_PAGE);
+        assertLicense(apply(XSL).to(withReplaced(TOOL, RIGHTS, noLicense)), "Not specified", TOOL_PAGE);
+    }
+
+    @Test
+    public void licenseWithoutUrlLinksToThePageOfTheItem() throws Exception {
+        assertLicense(apply(XSL).to(withReplaced(CORPUS, LICENSE_URL, "")), LICENSE, ITEM_PAGE);
+    }
+
+    // ---------------------------------------------------------------- downloadLocation
+
+    @Test
+    public void downloadLocationIsWrittenOnlyWhenItIsTurnedOn() throws Exception {
+        assertThat(downloadLocation("1", CORPUS), is(FILE_URL));
+        for (String off : new String[] {"0", "", null}) {
+            assertThat("exposed = " + off, downloadLocation(off, CORPUS), is(""));
+        }
+    }
+
+    @Test
+    public void moreFilesHaveOneZipUpToTheSizeLimit() throws Exception {
+        String zip = "https://repository.example.org/items/" + ITEM_ID + "/download";
+        assertThat(zipLocation("3071"), is(""));
+        assertThat(zipLocation("3072"), is(zip));
+        assertThat(zipLocation("3073"), is(zip));
+    }
+
     // ---------------------------------------------------------------- helpers
+
+    private void assertLicense(String result, String name, String url) {
+        assertThat(result, is(elg().withXPath("//ms:licenceTerms/ms:licenceTermsName[@xml:lang = 'en']",
+            equalTo(name))));
+        assertThat(result, is(elg().withXPath("//ms:licenceTerms/ms:licenceTermsURL", equalTo(url))));
+        assertThat(result, is(elg().withXPath("//ms:licenceTerms/ms:conditionOfUse", equalTo(MS_NS + "unspecified"))));
+    }
+
+    private String downloadLocation(String exposed, String fixture) throws Exception {
+        return downloadLocation(exposed, "1073741824", resource(fixture));
+    }
+
+    /** The link of an item with two files, 2048 and 1024 bytes. */
+    private String zipLocation(String limit) throws Exception {
+        String secondFile = "<element name=\"bitstream\"><field name=\"name\">readme.txt</field>"
+            + "<field name=\"format\">text/plain</field><field name=\"size\">1024</field>"
+            + "<field name=\"url\">https://repository.example.org/bitstream/123456789/9999/2/readme.txt</field>"
+            + "</element>";
+        return downloadLocation("1", limit, withReplaced(CORPUS, "<element name=\"bitstreams\">",
+            "<element name=\"bitstreams\">" + secondFile));
+    }
+
+    private String downloadLocation(String exposed, String limit, InputStream item) throws Exception {
+        String result = apply(XSL).withProperty("elg.download-location.exposed", exposed)
+            .withProperty("download.all.limit.max.file.size", limit).to(item);
+        return StringUtils.defaultString(
+            StringUtils.substringBetween(result, "<ms:downloadLocation>", "</ms:downloadLocation>"));
+    }
 
     private void assertFundingType(String stored, String elgChoice) throws Exception {
         String result = apply(XSL).to(withReplaced(CORPUS, SPONSOR, stored + ";1;Funder;Project;"));
