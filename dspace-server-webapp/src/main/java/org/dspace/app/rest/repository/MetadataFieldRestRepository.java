@@ -27,6 +27,7 @@ import org.apache.logging.log4j.Logger;
 import org.dspace.app.rest.Parameter;
 import org.dspace.app.rest.SearchRestMethod;
 import org.dspace.app.rest.exception.DSpaceBadRequestException;
+import org.dspace.app.rest.exception.MetadataFieldInUseException;
 import org.dspace.app.rest.exception.UnprocessableEntityException;
 import org.dspace.app.rest.model.MetadataFieldRest;
 import org.dspace.authorize.AuthorizeException;
@@ -310,6 +311,8 @@ public class MetadataFieldRestRepository extends DSpaceRestRepository<MetadataFi
             }
 
             metadataFieldService.delete(context, metadataField);
+        } catch (IllegalStateException e) {
+            throw new MetadataFieldInUseException();
         } catch (SQLException e) {
             throw new RuntimeException("error while trying to delete " + MetadataFieldRest.NAME + " with id: " + id, e);
         }

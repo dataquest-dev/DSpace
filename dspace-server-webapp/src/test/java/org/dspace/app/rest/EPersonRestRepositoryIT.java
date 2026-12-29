@@ -212,6 +212,24 @@ public class EPersonRestRepositoryIT extends AbstractControllerIntegrationTest {
     }
 
     @Test
+    public void createWithAUsedEmailIsRefused() throws Exception {
+        String token = getAuthToken(admin.getEmail(), password);
+        int accounts = ePersonService.countTotal(context);
+
+        for (String email : List.of(eperson.getEmail(), eperson.getEmail().toUpperCase())) {
+            String body = "{\"email\": \"" + email + "\", \"type\": \"eperson\"}";
+            getClient(token).perform(post("/api/eperson/epersons").content(body).contentType(contentType))
+                            .andExpect(status().isUnprocessableEntity())
+                            .andExpect(status().reason(is("The e-mail is already used by another account")));
+            // somebody without rights does not learn that the e-mail is used
+            getClient().perform(post("/api/eperson/epersons").content(body).contentType(contentType))
+                       .andExpect(status().isUnauthorized());
+        }
+
+        assertEquals(accounts, ePersonService.countTotal(context));
+    }
+
+    @Test
     public void testCreateWithInvalidPassword() throws Exception {
 
         context.turnOffAuthorisationSystem();
@@ -1922,6 +1940,29 @@ public class EPersonRestRepositoryIT extends AbstractControllerIntegrationTest {
                         .andExpect(jsonPath("$.authenticated", is(true)))
                         .andExpect(jsonPath("$.type", is("status")));
 
+    }
+
+    @Test
+    public void patchToAUsedEmailIsRefused() throws Exception {
+        context.turnOffAuthorisationSystem();
+        EPerson ePerson = EPersonBuilder.createEPerson(context).withEmail("johndoe@example.com").build();
+        context.restoreAuthSystemState();
+        String token = getAuthToken(admin.getEmail(), password);
+
+        getClient(token).perform(patch("/api/eperson/epersons/" + ePerson.getID())
+                .content(getPatchContent(List.of(new ReplaceOperation("/email", eperson.getEmail().toUpperCase()))))
+                .contentType(MediaType.APPLICATION_JSON_PATCH_JSON))
+                        .andExpect(status().isUnprocessableEntity())
+                        .andExpect(status().reason(is("The e-mail is already used by another account")));
+        getClient(token).perform(get("/api/eperson/epersons/" + ePerson.getID()))
+                        .andExpect(jsonPath("$.email", is("johndoe@example.com")));
+
+        // the same account can get its own e-mail
+        getClient(token).perform(patch("/api/eperson/epersons/" + ePerson.getID())
+                .content(getPatchContent(List.of(new ReplaceOperation("/email", "JohnDoe@example.com"))))
+                .contentType(MediaType.APPLICATION_JSON_PATCH_JSON))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.email", is("johndoe@example.com")));
     }
 
     @Test

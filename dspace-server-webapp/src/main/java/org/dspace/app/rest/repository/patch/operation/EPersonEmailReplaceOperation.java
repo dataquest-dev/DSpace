@@ -7,10 +7,15 @@
  */
 package org.dspace.app.rest.repository.patch.operation;
 
+import java.sql.SQLException;
+
 import org.dspace.app.rest.exception.DSpaceBadRequestException;
+import org.dspace.app.rest.exception.EPersonEmailTakenException;
 import org.dspace.app.rest.model.patch.Operation;
 import org.dspace.core.Context;
 import org.dspace.eperson.EPerson;
+import org.dspace.eperson.service.EPersonService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -30,13 +35,21 @@ public class EPersonEmailReplaceOperation<R> extends PatchOperation<R> {
      */
     private static final String OPERATION_PATH_EMAIL = "/email";
 
+    @Autowired
+    private EPersonService ePersonService;
+
     @Override
-    public R perform(Context context, R object, Operation operation) {
+    public R perform(Context context, R object, Operation operation) throws SQLException {
         checkOperationValue(operation.getValue());
         if (supports(object, operation)) {
             EPerson eperson = (EPerson) object;
             checkModelForExistingValue(eperson);
-            eperson.setEmail((String) operation.getValue());
+            String email = (String) operation.getValue();
+            EPerson owner = ePersonService.findByEmail(context, email);
+            if (owner != null && !owner.equals(eperson)) {
+                throw new EPersonEmailTakenException();
+            }
+            eperson.setEmail(email);
             return object;
         } else {
             throw new DSpaceBadRequestException("EPersonEmailReplaceOperation does not support this operation");
