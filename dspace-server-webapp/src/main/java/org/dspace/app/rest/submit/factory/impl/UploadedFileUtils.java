@@ -7,6 +7,7 @@
  */
 package org.dspace.app.rest.submit.factory.impl;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -16,20 +17,25 @@ import org.dspace.content.Item;
 import org.dspace.core.Constants;
 
 /**
- * Utility class to find an uploaded file by its index in the upload section
+ * Utility class to list the uploaded files of a submission and to find one of them by its index in the upload section
  */
 public class UploadedFileUtils {
 
     private UploadedFileUtils() {}
 
     /**
-     * The index counts the files in the order in which the upload section returns them: ORIGINAL, then METADATA.
+     * The files in the order in which they were uploaded. It stays the same when a file moves to the other bundle.
      */
-    public static Bitstream findByIndex(Item item, String index) {
-        List<Bitstream> files = Stream.of(Constants.CONTENT_BUNDLE_NAME, Constants.METADATA_BUNDLE_NAME)
+    public static List<Bitstream> getFiles(Item item) {
+        return Stream.of(Constants.CONTENT_BUNDLE_NAME, Constants.METADATA_BUNDLE_NAME)
                 .flatMap(name -> item.getBundles(name).stream())
                 .flatMap(bundle -> bundle.getBitstreams().stream())
+                .sorted(Comparator.comparingInt(Bitstream::getSequenceID))
                 .toList();
+    }
+
+    public static Bitstream findByIndex(Item item, String index) {
+        List<Bitstream> files = getFiles(item);
         int fileIndex = Integer.parseInt(index);
         if (fileIndex < 0 || fileIndex >= files.size()) {
             throw new UnprocessableEntityException("There is no file with the index " + index);

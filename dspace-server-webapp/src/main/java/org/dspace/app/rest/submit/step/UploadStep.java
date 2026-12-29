@@ -27,6 +27,7 @@ import org.dspace.app.rest.submit.SubmissionService;
 import org.dspace.app.rest.submit.UploadableStep;
 import org.dspace.app.rest.submit.factory.PatchOperationFactory;
 import org.dspace.app.rest.submit.factory.impl.PatchOperation;
+import org.dspace.app.rest.submit.factory.impl.UploadedFileUtils;
 import org.dspace.app.rest.utils.Utils;
 import org.dspace.app.util.SubmissionStepConfig;
 import org.dspace.content.Bitstream;
@@ -68,10 +69,10 @@ public class UploadStep extends AbstractProcessingStep
             if (Objects.nonNull(primaryBitstream)) {
                 result.setPrimary(primaryBitstream.getID());
             }
-            for (Bitstream source : bundle.getBitstreams()) {
-                UploadBitstreamRest b = submissionService.buildUploadBitstream(configurationService, source);
-                result.getFiles().add(b);
-            }
+        }
+        for (Bitstream source : UploadedFileUtils.getFiles(obj.getItem())) {
+            UploadBitstreamRest b = submissionService.buildUploadBitstream(configurationService, source);
+            result.getFiles().add(b);
         }
         return result;
     }
