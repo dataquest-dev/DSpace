@@ -12,6 +12,7 @@ import static java.util.Objects.nonNull;
 import static org.apache.commons.lang3.StringUtils.EMPTY;
 import static org.apache.solr.common.params.CursorMarkParams.CURSOR_MARK_PARAM;
 import static org.apache.solr.common.params.CursorMarkParams.CURSOR_MARK_START;
+import static org.dspace.xoai.util.ItemUtils.getAnonymousReadPolicies;
 import static org.dspace.xoai.util.ItemUtils.retrieveMetadata;
 
 import java.io.ByteArrayOutputStream;
@@ -27,7 +28,6 @@ import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import javax.xml.stream.XMLStreamException;
@@ -57,7 +57,6 @@ import org.dspace.content.Bitstream;
 import org.dspace.content.Bundle;
 import org.dspace.content.Collection;
 import org.dspace.content.Community;
-import org.dspace.content.DSpaceObject;
 import org.dspace.content.Item;
 import org.dspace.content.MetadataField;
 import org.dspace.content.MetadataValue;
@@ -425,29 +424,6 @@ public class XOAI {
     }
 
     /**
-     * The record says who can read the item and each of its files, so it can change on the dates of all these policies.
-     *
-     * @return the READ policies of the Anonymous group for the item and for its files
-     */
-    private List<ResourcePolicy> getAnonymousReadPolicies(Item item) throws SQLException {
-        List<DSpaceObject> objects = new ArrayList<>(List.of(item));
-        for (Bundle bundle : item.getBundles()) {
-            objects.addAll(bundle.getBitstreams());
-        }
-        // A gap in the order of the files is null in the list
-        objects.removeIf(Objects::isNull);
-        List<ResourcePolicy> policies = new ArrayList<>();
-        for (DSpaceObject dso : objects) {
-            for (ResourcePolicy policy : authorizeService.getPoliciesActionFilter(context, dso, Constants.READ)) {
-                if ((policy.getGroup() != null) && (policy.getGroup().getName().equals("Anonymous"))) {
-                    policies.add(policy);
-                }
-            }
-        }
-        return policies;
-    }
-
-    /**
      * Method to get the most recent date on which the item changed concerning the
      * OAI deleted status and the access to its files (policy start and end dates for
      * all anonymous READ policies and the standard last modification date)
@@ -510,7 +486,7 @@ public class XOAI {
         // if the visibility of the item or of its files will change in the
         // future due to an embargo, mark it as such.
 
-        List<ResourcePolicy> policies = getAnonymousReadPolicies(item);
+        List<ResourcePolicy> policies = getAnonymousReadPolicies(context, item);
         doc.addField("item.willChangeStatus", willChangeStatus(policies));
 
         /*

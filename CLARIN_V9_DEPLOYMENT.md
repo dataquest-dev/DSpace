@@ -345,13 +345,14 @@ code=$(curl -sS -o /tmp/ssr.html -w '%{http_code}' https://repo.example.org/) &&
 
 ## 4. Cron
 
-The same jobs as v7, only the container name differs:
+The same jobs as v7. The container name differs and `oai import` runs soon after midnight UTC: a record whose embargo
+ended has the date of that midnight, so a harvester that ran between midnight and the import can miss the change.
 
 ```
 # /etc/cron.d/dspace-5
 MAILTO=root
 RUN="docker exec dspace5 /dspace/bin/dspace"
-0 23 * * * root $RUN oai import
+5 2 * * * root $RUN oai import
 20 0 * * * root $RUN index-discovery
 1 3 * * * root $RUN subscription-send -f D
 2 3 * * 0 root $RUN subscription-send -f W

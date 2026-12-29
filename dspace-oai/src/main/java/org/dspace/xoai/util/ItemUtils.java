@@ -14,11 +14,13 @@ import java.sql.SQLException;
 import java.text.SimpleDateFormat;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -39,6 +41,7 @@ import org.dspace.authorize.service.AuthorizeService;
 import org.dspace.authorize.service.ResourcePolicyService;
 import org.dspace.content.Bitstream;
 import org.dspace.content.Bundle;
+import org.dspace.content.DSpaceObject;
 import org.dspace.content.Item;
 import org.dspace.content.MetadataField;
 import org.dspace.content.MetadataValue;
@@ -471,6 +474,36 @@ public class ItemUtils {
         }
         return Group.ANONYMOUS.equals(group.getName())
             || (anonymous != null && groupService.isParentOf(context, group, anonymous));
+    }
+
+    /**
+     * The record says who can read the item and each of its files, so it can change on the dates of all these policies.
+     *
+     * @param context DSpace context
+     * @param item    the item
+     * @return the READ policies of the item and of its exposed files for groups anonymous users belong to
+     * @throws SQLException if database error
+     */
+    public static List<ResourcePolicy> getAnonymousReadPolicies(Context context, Item item) throws SQLException {
+        Set<String> excludedBundleNames = getExcludedBundleNames();
+        List<DSpaceObject> objects = new ArrayList<>(List.of(item));
+        for (Bundle bundle : item.getBundles()) {
+            if (!excludedBundleNames.contains(bundle.getName())) {
+                objects.addAll(bundle.getBitstreams());
+            }
+        }
+        // A gap in the order of the files is null in the list
+        objects.removeIf(Objects::isNull);
+        Group anonymous = groupService.findByName(context, Group.ANONYMOUS);
+        List<ResourcePolicy> policies = new ArrayList<>();
+        for (DSpaceObject dso : objects) {
+            for (ResourcePolicy policy : authorizeService.getPoliciesActionFilter(context, dso, Constants.READ)) {
+                if (includesAnonymous(context, policy.getGroup(), anonymous)) {
+                    policies.add(policy);
+                }
+            }
+        }
+        return policies;
     }
 
     private static Element createLicenseElement(Context context, Item item)
