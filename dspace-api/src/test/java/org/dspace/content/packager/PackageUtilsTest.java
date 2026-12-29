@@ -265,9 +265,11 @@ public class PackageUtilsTest extends AbstractUnitTest {
             (pidConfiguration(first, 7) + "," + pidConfiguration(second, 8)).split(","));
         PIDConfiguration.getInstance().reloadPidCommunityConfigurations();
         try {
-            // two packages in one run, only the first one brings its handle
-            createItemFromPackage(first, "123456789/7-1", new PackageParameters());
-            Item item = createItemFromPackage(second, null, new PackageParameters());
+            // two packages in one restore, only the first one brings its handle
+            PackageParameters params = new PackageParameters();
+            params.setRestoreModeEnabled(true);
+            createItemFromPackage(first, "123456789/7-1", params);
+            Item item = createItemFromPackage(second, null, params);
             assertThat(item.getHandle(), startsWith("123456789/8-"));
         } finally {
             configurationService.setProperty(PID_CONFIG_KEY, originalPids);
