@@ -7,6 +7,7 @@
  */
 package org.dspace.importer.external.liveimportclient.service;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.URISyntaxException;
 import java.nio.charset.Charset;
@@ -18,6 +19,7 @@ import org.apache.commons.collections.MapUtils;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.http.HttpResponse;
+import org.apache.http.HttpStatus;
 import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.client.methods.HttpPost;
@@ -49,6 +51,17 @@ public class LiveImportClientImpl implements LiveImportClient {
 
     @Override
     public String executeHttpGetRequest(int timeout, String URL, Map<String, Map<String, String>> params) {
+        try {
+            return executeHttpGetOrFail(timeout, URL, params);
+        } catch (Exception e1) {
+            log.error(e1.getMessage(), e1);
+        }
+        return StringUtils.EMPTY;
+    }
+
+    @Override
+    public String executeHttpGetOrFail(int timeout, String URL, Map<String, Map<String, String>> params)
+        throws IOException, URISyntaxException {
         HttpGet method = null;
         RequestConfig config = RequestConfig.custom()
             .setConnectionRequestTimeout(timeout)
@@ -72,19 +85,21 @@ public class LiveImportClientImpl implements LiveImportClient {
             }
             HttpResponse httpResponse = httpClient.execute(method);
             if (isNotSuccessfull(httpResponse)) {
-                throw new RuntimeException("The request failed with: " + getStatusCode(httpResponse) + " code, reason= "
-                                           + httpResponse.getStatusLine().getReasonPhrase());
+                String message = "The request failed with: " + getStatusCode(httpResponse) + " code, reason= "
+                    + httpResponse.getStatusLine().getReasonPhrase();
+                if (getStatusCode(httpResponse) == HttpStatus.SC_NOT_FOUND) {
+                    log.error(message);
+                    return StringUtils.EMPTY;
+                }
+                throw new IOException(message);
             }
             InputStream inputStream = httpResponse.getEntity().getContent();
             return IOUtils.toString(inputStream, Charset.defaultCharset());
-        } catch (Exception e1) {
-            log.error(e1.getMessage(), e1);
         } finally {
             if (Objects.nonNull(method)) {
                 method.releaseConnection();
             }
         }
-        return StringUtils.EMPTY;
     }
 
     @Override

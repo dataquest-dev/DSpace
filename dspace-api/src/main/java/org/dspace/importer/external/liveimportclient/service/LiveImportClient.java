@@ -7,6 +7,8 @@
  */
 package org.dspace.importer.external.liveimportclient.service;
 
+import java.io.IOException;
+import java.net.URISyntaxException;
 import java.util.Map;
 
 /**
@@ -26,6 +28,19 @@ public interface LiveImportClient {
      * @return               The response in String type converted from InputStream
      */
     public String executeHttpGetRequest(int timeout, String URL, Map<String, Map<String, String>> params);
+
+    /**
+     * Http GET request that does not hide a failure of the service.
+     *
+     * @param timeout        The connect timeout in milliseconds
+     * @param URL            URL
+     * @param params         This map contains the parameters to be included in the request.
+     *                       Each parameter will be added to the url?(key=value)
+     * @return               The response in String type converted from InputStream, empty when nothing was found (404)
+     * @throws IOException   if the service does not answer or answers with an error
+     */
+    public String executeHttpGetOrFail(int timeout, String URL, Map<String, Map<String, String>> params)
+        throws IOException, URISyntaxException;
 
     /**
      * Http POST request

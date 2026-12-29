@@ -52,6 +52,7 @@ public class MultipleParallelImportMetadataSourceServiceImpl implements QuerySou
     public ImportRecord getRecord(String recordId) throws MetadataSourceException {
         List<Future<ImportRecord>> futureList = new ArrayList<>();
         ImportRecord result = null;
+        ExecutionException failure = null;
         for (QuerySource innerProvider : innerProviders) {
             futureList.add(executorService.submit(() -> innerProvider.getRecord(recordId)));
         }
@@ -61,9 +62,14 @@ public class MultipleParallelImportMetadataSourceServiceImpl implements QuerySou
                 if (!Objects.isNull(importRecord)) {
                     result = importRecord;
                 }
-            } catch (InterruptedException | ExecutionException e) {
+            } catch (InterruptedException e) {
                 throw new RuntimeException(e);
+            } catch (ExecutionException e) {
+                failure = e;
             }
+        }
+        if (result == null && failure != null) {
+            throw new RuntimeException(failure);
         }
         return result;
     }
@@ -72,6 +78,7 @@ public class MultipleParallelImportMetadataSourceServiceImpl implements QuerySou
     public int getRecordsCount(String query) throws MetadataSourceException {
         List<Future<Integer>> futureList = new ArrayList<>();
         int result = 0;
+        ExecutionException failure = null;
         for (QuerySource innerProvider : innerProviders) {
             futureList.add(executorService.submit(() -> innerProvider.getRecordsCount(query)));
         }
@@ -79,9 +86,14 @@ public class MultipleParallelImportMetadataSourceServiceImpl implements QuerySou
             try {
                 Integer count = future.get();
                 result += Objects.isNull(count) ? 0 : count;
-            } catch (InterruptedException | ExecutionException e) {
+            } catch (InterruptedException e) {
                 throw new RuntimeException(e);
+            } catch (ExecutionException e) {
+                failure = e;
             }
+        }
+        if (result == 0 && failure != null) {
+            throw new RuntimeException(failure);
         }
         return result;
     }
