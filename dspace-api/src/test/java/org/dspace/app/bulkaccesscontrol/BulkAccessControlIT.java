@@ -2021,17 +2021,19 @@ public class BulkAccessControlIT extends AbstractIntegrationTestWithDatabase {
         Bitstream withoutDerivatives = createBitstream(item, DEFAULT_BUNDLE_NAME, "data.bin");
         Bitstream thumbnail = createBitstream(item, "THUMBNAIL", "image.png.jpg");
         Bitstream text = createBitstream(item, "TEXT", "image.png.txt");
+        // text from before the bundle TEXT was restricted
+        authorizeService.addPolicy(context, text, READ, anonymousGroup);
         // as after a start of the server, filter-media has not run yet
         MediaFilterServiceFactory.getInstance().getMediaFilterService().setFilterClasses(null);
         context.restoreAuthSystemState();
 
         replaceBitstreamPolicies(item, "administrator");
+        // TEXT is one of the restricted bundles
+        assertThat(context.reloadEntity(text).getResourcePolicies(), empty());
         for (Bitstream bitstream : List.of(image, withoutDerivatives, thumbnail)) {
             assertThat(context.reloadEntity(bitstream).getResourcePolicies(), containsInAnyOrder(
                 matches(READ, adminGroup, "administrator", TYPE_CUSTOM)));
         }
-        // TEXT is one of the restricted bundles
-        assertThat(context.reloadEntity(text).getResourcePolicies(), empty());
 
         replaceBitstreamPolicies(item, "openaccess");
         for (Bitstream bitstream : List.of(image, withoutDerivatives, thumbnail)) {
