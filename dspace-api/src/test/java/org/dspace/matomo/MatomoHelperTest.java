@@ -9,6 +9,7 @@
 package org.dspace.matomo;
 
 import static org.hamcrest.CoreMatchers.containsString;
+import static org.hamcrest.CoreMatchers.endsWith;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
@@ -65,6 +66,15 @@ public class MatomoHelperTest extends AbstractDSpaceTest {
         String downloads = decode(helper.buildDownloadsURL());
         assertThat(downloads, containsString("&filter_pattern=" + ui + "/bitstream/handle/123456789/1/&"));
         assertThat(downloads, containsString("&idSite=7"));
+    }
+
+    @Test
+    public void countriesAreCountedOnlyForTheItem() throws Exception {
+        MatomoHelper helper = new MatomoHelper("day", "2026-12", "123456789/1", "");
+        String page = kernelImpl.getConfigurationService().getProperty("dspace.ui.url") + "/handle/123456789/1";
+
+        assertThat(URLDecoder.decode(helper.buildCountryURL(), StandardCharsets.UTF_8),
+                endsWith("&segment=pageUrl==" + page + ",pageUrl=^" + page + "?"));
     }
 
     private static String decode(String url) {
