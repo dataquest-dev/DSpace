@@ -9,6 +9,7 @@ package org.dspace.access.status;
 
 import static org.hamcrest.CoreMatchers.equalTo;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.fail;
 
@@ -32,6 +33,9 @@ import org.dspace.content.Bundle;
 import org.dspace.content.Collection;
 import org.dspace.content.Community;
 import org.dspace.content.Item;
+import org.dspace.content.clarin.ClarinLicense;
+import org.dspace.content.clarin.ClarinLicense.Confirmation;
+import org.dspace.content.factory.ClarinServiceFactory;
 import org.dspace.content.factory.ContentServiceFactory;
 import org.dspace.content.service.BitstreamService;
 import org.dspace.content.service.BundleService;
@@ -40,6 +44,8 @@ import org.dspace.content.service.CommunityService;
 import org.dspace.content.service.InstallItemService;
 import org.dspace.content.service.ItemService;
 import org.dspace.content.service.WorkspaceItemService;
+import org.dspace.content.service.clarin.ClarinLicenseResourceMappingService;
+import org.dspace.content.service.clarin.ClarinLicenseService;
 import org.dspace.core.Constants;
 import org.dspace.eperson.EPerson;
 import org.dspace.eperson.Group;
@@ -87,6 +93,10 @@ public class DefaultAccessStatusHelperTest  extends AbstractUnitTest {
             AuthorizeServiceFactory.getInstance().getResourcePolicyService();
     protected GroupService groupService =
             EPersonServiceFactory.getInstance().getGroupService();
+    protected ClarinLicenseService clarinLicenseService =
+            ClarinServiceFactory.getInstance().getClarinLicenseService();
+    protected ClarinLicenseResourceMappingService clarinLicenseResourceMappingService =
+            ClarinServiceFactory.getInstance().getClarinLicenseResourceMappingService();
     protected EPersonService ePersonService =
             EPersonServiceFactory.getInstance().getEPersonService();
 
@@ -625,6 +635,61 @@ public class DefaultAccessStatusHelperTest  extends AbstractUnitTest {
                 equalTo(DefaultAccessStatusHelper.EMBARGO));
         bistreamAvailabilityDate = accessStatusBitstream.getAvailabilityDate();
         assertThat("testWithEmbargoForCurrentOrAnonymousAsGuest 8", bistreamAvailabilityDate, equalTo(startDate));
+    }
+
+    @Test
+    public void licenseToSignRestrictsAnonymousUsers() throws Exception {
+        for (Confirmation confirmation : List.of(Confirmation.ASK_ONLY_ONCE, Confirmation.ASK_ALWAYS)) {
+            Bitstream bitstream = createBitstreamWithLicense(confirmation);
+            assertEquals(DefaultAccessStatusHelper.RESTRICTED,
+                         getStatus(bitstream, DefaultAccessStatusHelper.STATUS_FOR_ANONYMOUS));
+            // The signed-in user can sign the license
+            assertEquals(DefaultAccessStatusHelper.OPEN_ACCESS,
+                         getStatus(bitstream, DefaultAccessStatusHelper.STATUS_FOR_CURRENT_USER));
+
+            context.setCurrentUser(null);
+            assertEquals(DefaultAccessStatusHelper.RESTRICTED,
+                         getStatus(bitstream, DefaultAccessStatusHelper.STATUS_FOR_CURRENT_USER));
+            context.setCurrentUser(eperson);
+        }
+    }
+
+    @Test
+    public void licenseThatAllowsAnonymousKeepsOpenAccess() throws Exception {
+        for (Confirmation confirmation : List.of(Confirmation.NOT_REQUIRED, Confirmation.ALLOW_ANONYMOUS)) {
+            Bitstream bitstream = createBitstreamWithLicense(confirmation);
+            assertEquals(DefaultAccessStatusHelper.OPEN_ACCESS,
+                         getStatus(bitstream, DefaultAccessStatusHelper.STATUS_FOR_ANONYMOUS));
+        }
+    }
+
+    @Test
+    public void licenseToSignDoesNotHideAnEmbargo() throws Exception {
+        Bitstream bitstream = createBitstreamWithLicense(Confirmation.ASK_ONLY_ONCE);
+        resourcePolicyService.find(context, bitstream, Constants.READ)
+                             .forEach(policy -> policy.setStartDate(LocalDate.of(9999, 12, 31)));
+        AccessStatus accessStatus = helper.getAccessStatusFromBitstream(context, bitstream, threshold,
+                DefaultAccessStatusHelper.STATUS_FOR_ANONYMOUS);
+        assertEquals(DefaultAccessStatusHelper.EMBARGO, accessStatus.getStatus());
+        assertEquals(LocalDate.of(9999, 12, 31), accessStatus.getAvailabilityDate());
+    }
+
+    private String getStatus(Bitstream bitstream, String type) throws Exception {
+        return helper.getAccessStatusFromBitstream(context, bitstream, threshold, type).getStatus();
+    }
+
+    private Bitstream createBitstreamWithLicense(Confirmation confirmation) throws Exception {
+        context.turnOffAuthorisationSystem();
+        Bundle bundle = bundleService.create(context, itemWithBitstream, Constants.CONTENT_BUNDLE_NAME);
+        Bitstream bitstream = bitstreamService.create(context, bundle,
+                new ByteArrayInputStream("1".getBytes(StandardCharsets.UTF_8)));
+        ClarinLicense license = clarinLicenseService.create(context);
+        license.setName(confirmation.name());
+        license.setDefinition("https://example.org/" + confirmation);
+        license.setConfirmation(confirmation);
+        clarinLicenseResourceMappingService.create(context, license.getID(), bitstream.getID());
+        context.restoreAuthSystemState();
+        return bitstream;
     }
 
     /**

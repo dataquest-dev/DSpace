@@ -448,6 +448,12 @@ public class ResourcePolicyServiceImpl implements ResourcePolicyService {
     }
 
     @Override
+    public LocalDate findNearestStartDate(Context context, List<UUID> dsoIds, int actionId, LocalDate after)
+        throws SQLException {
+        return resourcePolicyDAO.findNearestStartDate(context, dsoIds, actionId, after);
+    }
+
+    @Override
     public boolean isMyResourcePolicy(Context context, EPerson eperson, Integer id) throws SQLException {
         boolean isMy = false;
 

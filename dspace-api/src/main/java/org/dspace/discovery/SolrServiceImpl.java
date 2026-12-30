@@ -561,7 +561,7 @@ public class SolrServiceImpl implements SearchService, IndexingService {
 
     /**
      * Is stale checks the lastModified time stamp in the database and the index
-     * to determine if the index is stale.
+     * to determine if the index is stale. It is also stale when an embargo has ended since the last indexing.
      *
      * @param uniqueId       the unique identifier of the object that we want to index
      * @param lastModified the last modified date of the DSpace object
@@ -583,8 +583,8 @@ public class SolrServiceImpl implements SearchService, IndexingService {
 
         SolrQuery query = new SolrQuery();
         query.setQuery(SearchUtils.RESOURCE_UNIQUE_ID + ":" + uniqueId);
-        // Specify that we ONLY want the LAST_INDEXED_FIELD returned in the field list (fl)
-        query.setFields(SearchUtils.LAST_INDEXED_FIELD);
+        // Specify that we ONLY want these fields returned in the field list (fl)
+        query.setFields(SearchUtils.LAST_INDEXED_FIELD, SolrServiceEmbargoEndPlugin.EMBARGO_END_FIELD);
         QueryResponse rsp;
 
         try {
@@ -611,6 +611,11 @@ public class SolrServiceImpl implements SearchService, IndexingService {
                 if (lastIndexed.isBefore(lastModified)) {
                     reindexItem = true;
                 }
+            }
+
+            if (doc.getFieldValue(SolrServiceEmbargoEndPlugin.EMBARGO_END_FIELD) instanceof java.util.Date embargoEnd
+                && !embargoEnd.toInstant().isAfter(Instant.now())) {
+                reindexItem = true;
             }
         }
 

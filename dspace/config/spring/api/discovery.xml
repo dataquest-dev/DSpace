@@ -54,6 +54,9 @@
     <!-- Additional indexing plugin that enables filtering items by access status -->
     <bean id="solrServiceIndexAccessStatusPlugin" class="org.dspace.discovery.SolrServiceIndexAccessStatusPlugin" scope="prototype"/>
 
+    <!-- Additional indexing plugin with the end of an embargo, index-discovery updates the item when it passes -->
+    <bean id="solrServiceEmbargoEndPlugin" class="org.dspace.discovery.SolrServiceEmbargoEndPlugin" scope="prototype"/>
+
     <!--Bean that is used for mapping communities/collections to certain discovery configurations.-->
     <bean id="org.dspace.discovery.configuration.DiscoveryConfigurationService" class="org.dspace.discovery.configuration.DiscoveryConfigurationService">
         <property name="map">

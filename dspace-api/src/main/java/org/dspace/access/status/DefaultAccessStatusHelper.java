@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 
 import org.apache.commons.lang3.StringUtils;
+import org.dspace.authorize.AuthorizationBitstreamUtils;
 import org.dspace.authorize.ResourcePolicy;
 import org.dspace.authorize.factory.AuthorizeServiceFactory;
 import org.dspace.authorize.service.AuthorizeService;
@@ -32,6 +33,7 @@ import org.dspace.eperson.EPerson;
 import org.dspace.eperson.Group;
 import org.dspace.eperson.factory.EPersonServiceFactory;
 import org.dspace.eperson.service.GroupService;
+import org.dspace.utils.DSpace;
 
 /**
  * Default plugin implementation of the access status helper.
@@ -59,6 +61,8 @@ public class DefaultAccessStatusHelper implements AccessStatusHelper {
             AuthorizeServiceFactory.getInstance().getAuthorizeService();
     protected GroupService groupService =
             EPersonServiceFactory.getInstance().getGroupService();
+    protected AuthorizationBitstreamUtils authorizationBitstreamUtils =
+            new DSpace().getServiceManager().getServicesByType(AuthorizationBitstreamUtils.class).get(0);
 
     public DefaultAccessStatusHelper() {
         super();
@@ -92,6 +96,7 @@ public class DefaultAccessStatusHelper implements AccessStatusHelper {
     /**
      * Look at the bitstream policies to determine an access status value.
      * It is also considering a date threshold for embargoes and restrictions.
+     * A file with a Clarin license that has to be signed is "restricted" for anonymous users.
      *
      * If the bitstream is null, simply returns the "unknown" value.
      *
@@ -111,7 +116,16 @@ public class DefaultAccessStatusHelper implements AccessStatusHelper {
         LocalDate availabilityDate = findAvailabilityDate(policies, threshold);
         // Get the access status based on the availability date
         String accessStatus = getAccessStatusFromAvailabilityDate(availabilityDate, threshold);
+        // An anonymous user cannot sign the license. Without policies the file is already known to be readable.
+        if (OPEN_ACCESS.equals(accessStatus) && policies != null && isForAnonymous(context, type)
+                && !authorizationBitstreamUtils.licenseAllowsAnonymous(context, bitstream)) {
+            accessStatus = RESTRICTED;
+        }
         return new AccessStatus(accessStatus, availabilityDate);
+    }
+
+    private boolean isForAnonymous(Context context, String type) {
+        return !StringUtils.equalsIgnoreCase(type, STATUS_FOR_CURRENT_USER) || context.getCurrentUser() == null;
     }
 
     /**

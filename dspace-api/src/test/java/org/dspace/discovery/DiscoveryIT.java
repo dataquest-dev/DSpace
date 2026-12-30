@@ -7,6 +7,8 @@
  */
 package org.dspace.discovery;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.apache.commons.io.IOUtils.toInputStream;
 import static org.dspace.discovery.SolrServiceWorkspaceWorkflowRestrictionPlugin.DISCOVER_WORKSPACE_CONFIGURATION_NAME;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.hasItem;
@@ -14,15 +16,24 @@ import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.not;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.io.IOException;
 import java.sql.SQLException;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.Period;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -30,10 +41,15 @@ import org.apache.solr.client.solrj.SolrQuery;
 import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.response.QueryResponse;
 import org.apache.solr.common.SolrDocument;
+import org.apache.solr.common.SolrInputDocument;
 import org.dspace.AbstractIntegrationTestWithDatabase;
 import org.dspace.app.launcher.ScriptLauncher;
 import org.dspace.app.scripts.handler.impl.TestDSpaceRunnableHandler;
 import org.dspace.authorize.AuthorizeException;
+import org.dspace.authorize.ResourcePolicy;
+import org.dspace.authorize.factory.AuthorizeServiceFactory;
+import org.dspace.authorize.service.ResourcePolicyService;
+import org.dspace.builder.BitstreamBuilder;
 import org.dspace.builder.ClaimedTaskBuilder;
 import org.dspace.builder.CollectionBuilder;
 import org.dspace.builder.CommunityBuilder;
@@ -42,8 +58,10 @@ import org.dspace.builder.ItemBuilder;
 import org.dspace.builder.PoolTaskBuilder;
 import org.dspace.builder.WorkflowItemBuilder;
 import org.dspace.builder.WorkspaceItemBuilder;
+import org.dspace.content.Bundle;
 import org.dspace.content.Collection;
 import org.dspace.content.Community;
+import org.dspace.content.DSpaceObject;
 import org.dspace.content.Item;
 import org.dspace.content.WorkspaceItem;
 import org.dspace.content.authority.Choices;
@@ -53,6 +71,9 @@ import org.dspace.content.factory.ContentServiceFactory;
 import org.dspace.content.service.CollectionService;
 import org.dspace.content.service.ItemService;
 import org.dspace.content.service.WorkspaceItemService;
+import org.dspace.core.Constants;
+import org.dspace.core.CoreHelpers;
+import org.dspace.core.HibernateDBConnection;
 import org.dspace.discovery.configuration.DiscoveryConfiguration;
 import org.dspace.discovery.configuration.DiscoverySortFieldConfiguration;
 import org.dspace.discovery.indexobject.IndexableClaimedTask;
@@ -89,6 +110,8 @@ public class DiscoveryIT extends AbstractIntegrationTestWithDatabase {
     protected SearchService searchService;
 
     XmlWorkflowService workflowService = XmlWorkflowServiceFactory.getInstance().getXmlWorkflowService();
+
+    ResourcePolicyService resourcePolicyService = AuthorizeServiceFactory.getInstance().getResourcePolicyService();
 
     WorkflowRequirementsService workflowRequirementsService = XmlWorkflowServiceFactory.getInstance().
             getWorkflowRequirementsService();
@@ -937,6 +960,102 @@ public class DiscoveryIT extends AbstractIntegrationTestWithDatabase {
         assertEquals(0, countItems("local.submission.note_comp:notetoreviewer"));
         assertEquals(0, countItems("local.submission.note:notetoreviewer"));
         assertEquals(0, countItems("notetoreviewer"));
+    }
+
+    @Test
+    public void embargoedItemIsReindexedAfterTheEmbargoEnds() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Community community = CommunityBuilder.createCommunity(context).build();
+        Collection collection = CollectionBuilder.createCollection(context, community).build();
+        Item plain = ItemBuilder.createItem(context, collection).withTitle("Plain").build();
+        Item item = ItemBuilder.createItem(context, collection).withTitle("Embargoed")
+                               .withEmbargoPeriod(Period.ofDays(2)).build();
+        for (String[] file : new String[][] {{"ORIGINAL", "file.txt"}, {"TEXT", "file.txt.txt"}}) {
+            BitstreamBuilder.createBitstream(context, item, toInputStream("wordfromthefile", UTF_8), file[0])
+                            .withName(file[1]).withMimeType("text/plain").withEmbargoPeriod(Period.ofDays(1)).build();
+        }
+        context.restoreAuthSystemState();
+        context.setCurrentUser(null);
+        Object plainIndexed = getLastIndexed(plain);
+        Object itemIndexed = getLastIndexed(item);
+        assertEquals("the nearest end of an embargo is indexed",
+                     Date.from(LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant()),
+                     getIndexedField(item, "embargo_end_dt"));
+        assertNull("an item without an embargo has no date", getIndexedField(plain, "embargo_end_dt"));
+
+        indexer.updateIndex(context, false);
+        assertEquals(0, countItems("wordfromthefile"));
+        assertEquals("an item with an active embargo does not change", itemIndexed, getLastIndexed(item));
+
+        moveEmbargoToThePast(item);
+        indexer.updateIndex(context, false);
+        assertEquals("the item is found", 1, countItems("title:Embargoed"));
+        assertEquals("the text of the file is found", 1, countItems("wordfromthefile"));
+        assertEquals("the filter shows open access", 1, countItems("access_status_keyword:open.access"));
+        itemIndexed = getLastIndexed(item);
+
+        indexer.updateIndex(context, false);
+        assertEquals("the item is indexed only once", itemIndexed, getLastIndexed(item));
+        assertEquals("an item without an embargo is not indexed", plainIndexed, getLastIndexed(plain));
+    }
+
+    @Test
+    public void embargoEndIsIndexedWhenAFileIsMissingInTheOrder() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Community community = CommunityBuilder.createCommunity(context).build();
+        Collection collection = CollectionBuilder.createCollection(context, community).build();
+        Item item = ItemBuilder.createItem(context, collection).build();
+        BitstreamBuilder.createBitstream(context, item, toInputStream("text", UTF_8))
+                        .withEmbargoPeriod(Period.ofDays(1)).build();
+        context.restoreAuthSystemState();
+
+        // The list of the files is then [null, file]
+        Bundle bundle = item.getBundles().get(0);
+        setOrderOfTheFile(bundle, 1);
+        assertNull(context.reloadEntity(bundle).getBitstreams().get(0));
+        indexer.updateIndex(context, true);
+        Object embargoEnd = getIndexedField(item, "embargo_end_dt");
+        setOrderOfTheFile(bundle, 0);
+        assertNotNull(embargoEnd);
+    }
+
+    private void setOrderOfTheFile(Bundle bundle, int order) throws Exception {
+        ((HibernateDBConnection) CoreHelpers.getDBConnection(context)).getSession()
+            .createNativeMutationQuery("UPDATE bundle2bitstream SET bitstream_order = :order WHERE bundle_id = :bundle")
+            .setParameter("order", order).setParameter("bundle", bundle.getID()).executeUpdate();
+        context.commit();
+        context.uncacheEntities();
+    }
+
+    /**
+     * The dates change only in the database and in the index, as if the time went on. The service would also change
+     * the date of the last modification, and the item would be indexed because of it.
+     */
+    private void moveEmbargoToThePast(Item item) throws Exception {
+        item = context.reloadEntity(item);
+        List<DSpaceObject> objects = new ArrayList<>(List.of(item));
+        item.getBundles().forEach(bundle -> objects.addAll(bundle.getBitstreams()));
+        for (DSpaceObject object : objects) {
+            for (ResourcePolicy policy : resourcePolicyService.find(context, object, Constants.READ)) {
+                policy.setStartDate(LocalDate.now().minusDays(1));
+            }
+        }
+        context.commit();
+
+        SolrInputDocument document = new SolrInputDocument();
+        document.addField(SearchUtils.RESOURCE_UNIQUE_ID, "Item-" + item.getID());
+        document.addField("embargo_end_dt", Map.of("set", Instant.now().minus(1, ChronoUnit.DAYS).toString()));
+        solrSearchCore.getSolr().add(document);
+        solrSearchCore.getSolr().commit();
+    }
+
+    private Object getLastIndexed(Item item) throws Exception {
+        return getIndexedField(item, SearchUtils.LAST_INDEXED_FIELD);
+    }
+
+    private Object getIndexedField(Item item, String field) throws Exception {
+        return solrSearchCore.getSolr().query(new SolrQuery(SearchUtils.RESOURCE_UNIQUE_ID + ":Item-" + item.getID()))
+                             .getResults().get(0).getFieldValue(field);
     }
 
     private long countItems(String query) throws SearchServiceException {

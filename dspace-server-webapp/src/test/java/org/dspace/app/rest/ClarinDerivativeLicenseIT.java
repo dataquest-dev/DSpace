@@ -8,7 +8,10 @@
 package org.dspace.app.rest;
 
 import static org.dspace.content.clarin.ClarinLicense.Confirmation;
+import static org.hamcrest.Matchers.is;
+import static org.junit.Assert.assertNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.nio.charset.StandardCharsets;
@@ -26,6 +29,7 @@ import org.dspace.builder.CollectionBuilder;
 import org.dspace.builder.CommunityBuilder;
 import org.dspace.builder.ItemBuilder;
 import org.dspace.content.Bitstream;
+import org.dspace.content.Bundle;
 import org.dspace.content.Collection;
 import org.dspace.content.Item;
 import org.dspace.content.clarin.ClarinLicense;
@@ -35,6 +39,8 @@ import org.dspace.content.service.clarin.ClarinLicenseLabelService;
 import org.dspace.content.service.clarin.ClarinLicenseResourceMappingService;
 import org.dspace.content.service.clarin.ClarinLicenseService;
 import org.dspace.core.Constants;
+import org.dspace.core.CoreHelpers;
+import org.dspace.core.HibernateDBConnection;
 import org.dspace.eperson.Group;
 import org.dspace.eperson.service.GroupService;
 import org.dspace.services.ConfigurationService;
@@ -153,6 +159,52 @@ public class ClarinDerivativeLicenseIT extends AbstractControllerIntegrationTest
         }
     }
 
+    @Test
+    public void accessStatusOfADerivativeWhenAFileIsMissingInTheOrder() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Bitstream original = file("ORIGINAL", "data.pdf");
+        license(original, Confirmation.ASK_ONLY_ONCE, "Login license");
+        Bitstream thumbnail = file("THUMBNAIL", "data.pdf.jpg");
+        context.restoreAuthSystemState();
+
+        // The list of the ORIGINAL files is then [null, data.pdf]
+        setOrderOfTheFirstFile(original.getBundles().get(0), 1);
+        try {
+            assertNull(context.reloadEntity(item).getBundles("ORIGINAL").get(0).getBitstreams().get(0));
+            getClient().perform(get(accessStatus(thumbnail)))
+                       .andExpect(status().isOk())
+                       .andExpect(jsonPath("$.status", is("restricted")));
+            getClient().perform(get(content(thumbnail))).andExpect(status().isUnauthorized());
+        } finally {
+            setOrderOfTheFirstFile(context.reloadEntity(original).getBundles().get(0), 0);
+        }
+    }
+
+    @Test
+    public void accessStatusOfAnItemWhoseMappingHasNoLicense() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Bitstream original = file("ORIGINAL", "data.pdf");
+        license(original, Confirmation.ASK_ONLY_ONCE, "Login license");
+        ClarinLicenseResourceMapping mapping =
+                clarinLicenseResourceMappingService.findByBitstreamUUID(context, original.getID()).get(0);
+        mapping.setLicense(null);
+        clarinLicenseResourceMappingService.update(context, mapping);
+        context.restoreAuthSystemState();
+
+        // the license cannot be checked
+        getClient().perform(get("/api/core/items/" + item.getID() + "/accessStatus"))
+                   .andExpect(status().isOk())
+                   .andExpect(jsonPath("$.status", is("restricted")));
+    }
+
+    private void setOrderOfTheFirstFile(Bundle bundle, int order) throws Exception {
+        ((HibernateDBConnection) CoreHelpers.getDBConnection(context)).getSession()
+            .createNativeMutationQuery("UPDATE bundle2bitstream SET bitstream_order = :order WHERE bundle_id = :bundle")
+            .setParameter("order", order).setParameter("bundle", bundle.getID()).executeUpdate();
+        context.commit();
+        context.uncacheEntities();
+    }
+
     private Bitstream file(String bundle, String name) throws Exception {
         Bitstream bitstream = BitstreamBuilder.createBitstream(context, item, IOUtils.toInputStream(
                         "content of " + name, StandardCharsets.UTF_8), bundle)
@@ -182,6 +234,10 @@ public class ClarinDerivativeLicenseIT extends AbstractControllerIntegrationTest
         mapping.setLicense(license);
         mapping.setBitstream(bitstream);
         clarinLicenseResourceMappingService.update(context, mapping);
+    }
+
+    private static String accessStatus(Bitstream bitstream) {
+        return "/api/core/bitstreams/" + bitstream.getID() + "/accessStatus";
     }
 
     private static String content(Bitstream bitstream) {
