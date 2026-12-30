@@ -785,6 +785,16 @@ public class RequestItemRepositoryIT
     }
 
     @Test
+    public void requestThatIsNotAcceptedGivesNoAccess() throws Exception {
+        RequestItem itemRequest = RequestItemBuilder.createRequestItem(context, item, bitstream).build();
+
+        getClient().perform(get(URI_ROOT + '/' + itemRequest.getToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.acceptRequest", is(false)))
+                .andExpect(jsonPath("$.accessExpired", is(true)));
+    }
+
+    @Test
     public void accessWithPeriodExpires() throws Exception {
         assertAccessExpired(Instant.now().plus(1, ChronoUnit.DAYS), false);
         assertAccessExpired(Instant.now().minus(1, ChronoUnit.DAYS), true);
