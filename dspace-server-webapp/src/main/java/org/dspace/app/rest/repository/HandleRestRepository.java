@@ -13,15 +13,23 @@ import java.io.IOException;
 import java.lang.invoke.WrongMethodTypeException;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
+import org.apache.commons.collections4.MapUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.Logger;
 import org.dspace.app.rest.exception.DSpaceBadRequestException;
+import org.dspace.app.rest.exception.HandlePrefixNotChangedException;
 import org.dspace.app.rest.exception.UnprocessableEntityException;
 import org.dspace.app.rest.model.HandleRest;
 import org.dspace.app.rest.model.patch.JsonValueEvaluator;
@@ -31,10 +39,13 @@ import org.dspace.authorize.AuthorizeException;
 import org.dspace.content.DSpaceObject;
 import org.dspace.content.Item;
 import org.dspace.content.MetadataValue;
-import org.dspace.content.service.ItemService;
+import org.dspace.content.factory.ContentServiceFactory;
+import org.dspace.content.service.DSpaceObjectService;
 import org.dspace.core.Constants;
 import org.dspace.core.Context;
 import org.dspace.handle.Handle;
+import org.dspace.handle.PIDCommunityConfiguration;
+import org.dspace.handle.PIDConfiguration;
 import org.dspace.handle.service.HandleClarinService;
 import org.dspace.handle.service.HandleService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -61,9 +72,6 @@ public class HandleRestRepository extends  DSpaceRestRepository<HandleRest, Inte
 
     @Autowired
     HandleService handleService;
-
-    @Autowired
-    ItemService itemService;
 
     /**
      * Find the handle corresponding to the given numeric ID
@@ -237,43 +245,14 @@ public class HandleRestRepository extends  DSpaceRestRepository<HandleRest, Inte
             return;
         }
 
-        Item item = null;
         // Current string handle of handleObject
         String oldHandle = handleObject.getHandle();
         try {
             // HandleObject is internal, when it has not url
-            if (handleClarinService.isInternalResource(handleObject)) {
-                DSpaceObject dso;
-                // Try resolving handle to Item
-                dso = handleService.resolveToObject(context, oldHandle);
-
-                if (Objects.nonNull(dso) && dso.getType() == Constants.ITEM) {
-                    item = (Item) dso;
-                }
-                // Update Item's metadata
-                if (Objects.nonNull(item)) {
-                    // Handle resolved to Item
-                    if (archive) {
-                        // Archive metadata
-                        List<MetadataValue> dcUri = itemService.getMetadata(item, "dc", "identifier", "uri", Item.ANY);
-                        List<String> values = new ArrayList<>();
-                        for (MetadataValue aDcUri : dcUri) {
-                            values.add(aDcUri.getValue());
-                        }
-                        itemService.addMetadata(context, item, "dc", "identifier", "other", Item.ANY, values);
-                    }
-
-                    // Clear dc.identifier.uri
-                    itemService.clearMetadata(context, item, "dc", "identifier", "uri", Item.ANY);
-
-                    // Update dc.identifier.uri
-                    if (!(StringUtils.isBlank(newHandleStr))) {
-                        String newUrl = handleService.getCanonicalForm(newHandleStr);
-                        itemService.addMetadata(context, item, "dc", "identifier", "uri", Item.ANY, newUrl);
-                    }
-
-                    // Update the metadata
-                    itemService.update(context, item);
+            if (handleClarinService.isInternalResource(handleObject) && !Objects.equals(newHandleStr, oldHandle)) {
+                DSpaceObject dso = handleService.resolveToObject(context, oldHandle);
+                if (Objects.nonNull(dso)) {
+                    replaceHandleInMetadata(context, dso, oldHandle, newHandleStr, archive);
                 }
             }
 
@@ -302,7 +281,53 @@ public class HandleRestRepository extends  DSpaceRestRepository<HandleRest, Inte
     }
 
     /**
-     * Change prefix in all handles.
+     * Replace the link with the old handle in dc.identifier.uri, the other identifiers stay. An item without such a
+     * link gets the new one.
+     *
+     * @param context   DSpace context object
+     * @param dso       object with the handle
+     * @param oldHandle old handle
+     * @param newHandle new handle
+     * @param archive   whether the replaced link is kept in dc.identifier.other
+     */
+    private void replaceHandleInMetadata(Context context, DSpaceObject dso, String oldHandle, String newHandle,
+                                         boolean archive) throws SQLException, AuthorizeException {
+        DSpaceObjectService<DSpaceObject> dsoService =
+            ContentServiceFactory.getInstance().getDSpaceObjectService(dso);
+        String newLink = handleService.getCanonicalForm(newHandle);
+        Pattern oldLinks = getLinkPattern(oldHandle);
+        boolean replaced = false;
+        for (MetadataValue uri : dsoService.getMetadata(dso, "dc", "identifier", "uri", Item.ANY)) {
+            String oldLink = StringUtils.defaultString(uri.getValue());
+            Matcher matcher = oldLinks.matcher(oldLink);
+            if (!matcher.matches()) {
+                continue;
+            }
+            uri.setValue(newLink + matcher.group("rest"));
+            dsoService.setMetadataModified(dso);
+            replaced = true;
+            if (archive) {
+                dsoService.addMetadata(context, dso, "dc", "identifier", "other", null, oldLink);
+            }
+        }
+        if (!replaced && dso.getType() == Constants.ITEM) {
+            dsoService.addMetadata(context, dso, "dc", "identifier", "uri", null, newLink);
+        }
+        dsoService.update(context, dso);
+    }
+
+    /**
+     * The links of a handle: at a handle resolver or in a repository, whose address can be an older one. A part
+     * identifier or a query can follow.
+     */
+    private Pattern getLinkPattern(String handle) {
+        return Pattern.compile("(hdl:|info:hdl/|https?://hdl\\.handle\\.net/|https?://[^@?#]+/handle/|" +
+            Pattern.quote(handleService.getCanonicalPrefix()) + ")" + Pattern.quote(handle) + "(?<rest>|[@?#].*)",
+            Pattern.CASE_INSENSITIVE);
+    }
+
+    /**
+     * Change prefix in all handles. Handles archived by an earlier change stay.
      *
      * @param context             DSpace context object
      * @param oldPrefix           old prefix
@@ -314,22 +339,30 @@ public class HandleRestRepository extends  DSpaceRestRepository<HandleRest, Inte
     private void changePrefixInExistingHandles( Context context, String oldPrefix,
                                      String newPrefix, boolean archive) throws AuthorizeException, SQLException {
         try {
-            // Get all handles
             List<Handle> handles = handleClarinService.findAll(context);
-
+            // The database does not allow two handles that differ only by case
+            Set<String> existingHandles = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+            handles.forEach(handle -> existingHandles.add(handle.getHandle()));
+            List<Handle> handlesToChange = new ArrayList<>();
             for (Handle handleObject : handles) {
-                // Get prefix from handle
-                String[] handleParts = (handleObject.getHandle()).split("/");
-
-                // If the used handle prefix is the same as the old prefix, update handle
-                if (Objects.nonNull((handleParts[0])) && Objects.equals(handleParts[0], oldPrefix)) {
-                    String handle = handleParts.length > 1 ? handleParts[1] : "";
-                    // New str handle
-                    String newHandleStr = newPrefix + "/" + handle;
-                    // Update handle
-                    updateHandle(context, handleObject, newHandleStr,
-                            handleObject.getDSpaceObject(), handleObject.getUrl(), archive);
+                if (!StringUtils.startsWith(handleObject.getHandle(), oldPrefix + "/")) {
+                    continue;
                 }
+                String newHandleStr = newPrefix + handleObject.getHandle().substring(oldPrefix.length());
+                if (!existingHandles.contains(newHandleStr)) {
+                    handlesToChange.add(handleObject);
+                } else if (handleClarinService.isInternalResource(handleObject)) {
+                    throw new HandlePrefixNotChangedException("exists", newHandleStr);
+                }
+            }
+            if (handlesToChange.isEmpty()) {
+                throw new HandlePrefixNotChangedException("unknown", oldPrefix);
+            }
+
+            for (Handle handleObject : handlesToChange) {
+                String newHandleStr = newPrefix + handleObject.getHandle().substring(oldPrefix.length());
+                updateHandle(context, handleObject, newHandleStr,
+                        handleObject.getDSpaceObject(), handleObject.getUrl(), archive);
             }
         } catch (SQLException e) {
             throw new SQLException("Error while trying to change prefix in existing handles");
@@ -387,7 +420,8 @@ public class HandleRestRepository extends  DSpaceRestRepository<HandleRest, Inte
     }
 
     /**
-     * Set the prefix for all Handles where is used and global prefix.
+     * Change the prefix of all Handles where it is used. The new prefix must be in the configuration first, otherwise
+     * new objects would still get the old one.
      * @param context DSpace context object
      * @param operation contains the old prefix and new prefix
      * @throws SQLException database error
@@ -425,18 +459,37 @@ public class HandleRestRepository extends  DSpaceRestRepository<HandleRest, Inte
                 "Cannot load JsonNode value from the operation: " + operation.getPath());
         }
 
-        // The old prefix doesn't equal with current prefix
-        if (!Objects.equals(jsonNodeOldPrefix.asText(), handleService.getPrefix())) {
-            throw new RuntimeException("Cannot change prefix. Old prefix does " +
-                    "not match with existing prefixes.");
-        }
+        checkPrefixConfiguration(jsonNodeOldPrefix.asText(), jsonNodeNewPrefix.asText());
 
         // Changing prefix in existing handles with the old prefix to the new prefix
         // In case of request they are archived
         this.changePrefixInExistingHandles(context, jsonNodeOldPrefix.asText(),
                 jsonNodeNewPrefix.asText(), jsonNodeArchive.asBoolean());
-        // Set old prefix to the new prefix
-        handleClarinService.setPrefix(context, jsonNodeNewPrefix.asText(), jsonNodeOldPrefix.asText());
+    }
+
+    private void checkPrefixConfiguration(String oldPrefix, String newPrefix) {
+        // The prefix ends before the first slash of a handle
+        if (oldPrefix.contains("/")) {
+            throw new HandlePrefixNotChangedException("unknown", oldPrefix);
+        }
+        Collection<PIDCommunityConfiguration> communityConfigurations =
+            MapUtils.emptyIfNull(PIDConfiguration.getInstance().getPIDCommunityConfigurations()).values();
+        for (PIDCommunityConfiguration configuration : communityConfigurations) {
+            String prefix = configuration.getPrefix();
+            if (configuration.isEpic() && (prefix.equals(oldPrefix) || prefix.equals(newPrefix))) {
+                throw new HandlePrefixNotChangedException("epic", prefix);
+            }
+        }
+
+        Set<String> configuredPrefixes = communityConfigurations.stream()
+            .map(PIDCommunityConfiguration::getPrefix).collect(Collectors.toSet());
+        configuredPrefixes.add(handleService.getPrefix());
+        if (configuredPrefixes.contains(oldPrefix)) {
+            throw new HandlePrefixNotChangedException("configuration", oldPrefix, newPrefix);
+        }
+        if (!configuredPrefixes.contains(newPrefix)) {
+            throw new HandlePrefixNotChangedException("new-prefix", newPrefix);
+        }
     }
 
     @Override

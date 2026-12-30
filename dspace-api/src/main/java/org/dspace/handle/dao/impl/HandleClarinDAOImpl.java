@@ -8,7 +8,6 @@
 package org.dspace.handle.dao.impl;
 
 import java.sql.SQLException;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Objects;
 
@@ -63,6 +62,7 @@ public class HandleClarinDAOImpl extends AbstractHibernateDAO<Handle> implements
         CriteriaQuery criteriaQuery = getCriteriaQuery(criteriaBuilder, Handle.class);
         Root<Handle> handleRoot = criteriaQuery.from(Handle.class);
         criteriaQuery.select(handleRoot);
+        criteriaQuery.orderBy(criteriaBuilder.asc(handleRoot.get(Handle_.id)));
 
         // If the sortingColumnDef is null return all Handles
         if (Objects.isNull(sortingColumnDef)) {
@@ -104,10 +104,6 @@ public class HandleClarinDAOImpl extends AbstractHibernateDAO<Handle> implements
                 criteriaQuery.where(criteriaBuilder.like(handleRoot.get(Handle_.handle), sortingValue + "%"));
                 break;
         }
-
-        // orderBy
-        List<jakarta.persistence.criteria.Order> orderList = new LinkedList<>();
-        orderList.add(criteriaBuilder.desc(handleRoot.get(Handle_.handle)));
 
         return list(context, criteriaQuery, false, Handle.class, -1, -1);
     }
