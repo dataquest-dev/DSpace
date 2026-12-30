@@ -692,6 +692,41 @@ public class HandleRestRepositoryIT extends AbstractControllerIntegrationTest {
     }
 
     @Test
+    public void patchUpdateHandleLeavesOtherIdentifiersWithTheSameEnd() throws Exception {
+        String handle = publicItem.getHandle();
+        String otherSite = "https://example.org/" + handle;
+        String otherScheme = "urn:example:" + handle;
+        this.setUriLinks(publicItem, otherSite, LOCALHOST_URL + handle, otherScheme);
+
+        this.patchHandle(publicItem, "/updateHandle", Map.of("handle", "123/a", "url", "null", "archive", "false"))
+            .andExpect(status().isOk());
+
+        assertEquals(List.of(otherSite, LOCALHOST_URL + "123/a", otherScheme),
+            this.getIdentifiers(publicItem, "uri"));
+        this.cleanHandles();
+    }
+
+    @Test
+    public void patchUpdateHandleReplacesEveryFormOfItsLink() throws Exception {
+        context.turnOffAuthorisationSystem();
+        handleClarinService.update(context, publicItem.getHandles().get(0), "12.3/Ab", null);
+        context.restoreAuthSystemState();
+        String resolver = "http://hdl.handle.net/";
+        String otherHandle = resolver + "12.3/Abc";
+        String otherPrefix = resolver + "1203/Ab";
+        this.setUriLinks(publicItem, "https://hdl.handle.net/12.3/aB", resolver + "12.3/Ab?locatt=view:cs",
+            "info:hdl/12.3/Ab@format=cmdi", "http://old.example.org/xmlui/handle/12.3/Ab", otherHandle, otherPrefix);
+
+        this.patchHandle(publicItem, "/updateHandle", Map.of("handle", "123/x", "url", "null", "archive", "false"))
+            .andExpect(status().isOk());
+
+        String newLink = LOCALHOST_URL + "123/x";
+        assertEquals(List.of(newLink, newLink + "?locatt=view:cs", newLink + "@format=cmdi", newLink, otherHandle,
+            otherPrefix), this.getIdentifiers(publicItem, "uri"));
+        this.cleanHandles();
+    }
+
+    @Test
     public void patchUpdateHandleAddsMissingLink() throws Exception {
         this.setUriLinks(publicItem, DOI);
 
@@ -805,6 +840,20 @@ public class HandleRestRepositoryIT extends AbstractControllerIntegrationTest {
         this.assertPrefixIsNotConfigured(OLD_PREFIX, OLD_PREFIX);
         this.assertPrefixIsNotConfigured(NEW_PREFIX, OLD_PREFIX);
         this.assertPrefixIsNotConfigured(OLD_PREFIX, NEW_PREFIX);
+        this.cleanHandles();
+    }
+
+    @Test
+    public void patchSetPrefixIsRefusedForPrefixWithSlash() throws Exception {
+        Handle handle = this.createExternalHandle(OLD_PREFIX + "/a/b");
+        this.configurePrefixes(NEW_PREFIX, OLD_PREFIX);
+
+        this.patchPrefix(OLD_PREFIX + "/a", NEW_PREFIX, "false")
+            .andExpect(status().is(422))
+            .andExpect(status().reason("The prefix was not changed. There is no handle with the prefix " +
+                OLD_PREFIX + "/a to change."));
+
+        assertEquals(OLD_PREFIX + "/a/b", handleClarinService.findByID(context, handle.getID()).getHandle());
         this.cleanHandles();
     }
 

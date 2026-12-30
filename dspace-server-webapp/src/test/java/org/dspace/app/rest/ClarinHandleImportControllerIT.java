@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.sql.Timestamp;
 import java.util.Date;
+import java.util.List;
 import java.util.Map;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -64,6 +65,29 @@ public class ClarinHandleImportControllerIT extends AbstractControllerIntegratio
         context.turnOffAuthorisationSystem();
         handleService.delete(context, handle);
         context.restoreAuthSystemState();
+    }
+
+    @Test
+    public void importHandleWithTextNullOrBlankAsUrl() throws Exception {
+        String adminToken = getAuthToken(admin.getEmail(), password);
+        for (String url : List.of("null", " ")) {
+            HandleRest handleRest = new HandleRest();
+            handleRest.setHandle("123456789/135481");
+            handleRest.setUrl(url);
+
+            getClient(adminToken).perform(post("/api/clarin/import/handle")
+                    .content(new ObjectMapper().writeValueAsBytes(handleRest))
+                    .contentType(contentType))
+                .andExpect(status().isOk());
+
+            Handle handle = handleService.findByHandle(context, handleRest.getHandle());
+            String imported = handle.getUrl();
+            context.turnOffAuthorisationSystem();
+            handleService.delete(context, handle);
+            context.commit();
+            context.restoreAuthSystemState();
+            assertNull(imported);
+        }
     }
 
     @Test
