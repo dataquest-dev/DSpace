@@ -460,6 +460,7 @@ public class MatomoHelper {
     }
 
     String buildCountryURL() throws UnsupportedEncodingException {
+        String page = DSPACE_URL + "/handle/" + handle;
         return MATOMO_API_URL + "index.php"
                 + "?module=API"
                 + "&method=UserCountry.getCountry"
@@ -470,7 +471,7 @@ public class MatomoHelper {
                 + "&token_auth=" + AUTH_TOKEN
                 + "&filter_limit=10"
                 + "&format=xml"
-                + "&segment=pageUrl=@" + URLEncoder.encode(DSPACE_URL + "/handle/" + handle, "UTF-8");
+                + "&segment=" + URLEncoder.encode("pageUrl==" + page + ",pageUrl=^" + page + "?", "UTF-8");
     }
 
     private List<String[]> getCountryDataFromMatomo() throws Exception {
