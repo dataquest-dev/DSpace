@@ -53,6 +53,7 @@ public class ElgXslTest extends AbstractXSLTest {
     private static final String ITEM_PAGE = "http://hdl.handle.net/123456789/9999";
     private static final String TOOL_PAGE = "http://hdl.handle.net/123456789/9998";
     private static final String ITEM_ID = "5a1b8c1e-2f0d-4a55-9a53-1d2f4c1e7a90";
+    private static final String LIMIT = "1073741824";
     private static final String FILE_URL = "https://repository.example.org/bitstream/123456789/9999/1/corpus.zip";
 
     // ---------------------------------------------------------------- description (10,000 chars)
@@ -352,12 +353,22 @@ public class ElgXslTest extends AbstractXSLTest {
         }
     }
 
+    /** The address of the files, oai.bitstream.baseUrl, can be different from the address of the UI. */
     @Test
     public void moreFilesHaveOneZipUpToTheSizeLimit() throws Exception {
-        String zip = "https://repository.example.org/items/" + ITEM_ID + "/download";
+        String zip = "https://ui.example.org/repository/items/" + ITEM_ID + "/download";
         assertThat(zipLocation("3071"), is(""));
         assertThat(zipLocation("3072"), is(zip));
         assertThat(zipLocation("3073"), is(zip));
+    }
+
+    @Test
+    public void downloadLocationIsNotWrittenWhenAFileIsPrivate() throws Exception {
+        String privateFile = "<element name=\"bitstream\"><field name=\"anonymousRead\">false</field>";
+        assertThat(downloadLocation("1", LIMIT, withReplaced(CORPUS, "<element name=\"bitstream\">", privateFile)),
+            is(""));
+        assertThat(downloadLocation("1", LIMIT, withReplaced(CORPUS, "<element name=\"bitstreams\">",
+            "<element name=\"bitstreams\">" + privateFile + "<field name=\"size\">1024</field></element>")), is(""));
     }
 
     // ---------------------------------------------------------------- helpers
@@ -370,7 +381,7 @@ public class ElgXslTest extends AbstractXSLTest {
     }
 
     private String downloadLocation(String exposed, String fixture) throws Exception {
-        return downloadLocation(exposed, "1073741824", resource(fixture));
+        return downloadLocation(exposed, LIMIT, resource(fixture));
     }
 
     /** The link of an item with two files, 2048 and 1024 bytes. */
@@ -385,7 +396,8 @@ public class ElgXslTest extends AbstractXSLTest {
 
     private String downloadLocation(String exposed, String limit, InputStream item) throws Exception {
         String result = apply(XSL).withProperty("elg.download-location.exposed", exposed)
-            .withProperty("download.all.limit.max.file.size", limit).to(item);
+            .withProperty("download.all.limit.max.file.size", limit)
+            .withProperty("dspace.ui.url", "https://ui.example.org/repository").to(item);
         return StringUtils.defaultString(
             StringUtils.substringBetween(result, "<ms:downloadLocation>", "</ms:downloadLocation>"));
     }
