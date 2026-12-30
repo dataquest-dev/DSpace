@@ -147,6 +147,10 @@ public class AuthorizationBitstreamUtils {
 
         // Bitstream should have only one type of the Clarin license, so we could get first record
         ClarinLicense clarinLicense = Objects.requireNonNull(clarinLicenseResourceMappings.get(0)).getLicense();
+        // A mapping without a license is the same as no license
+        if (Objects.isNull(clarinLicense)) {
+            return true;
+        }
         // ALLOW_ANONYMOUS - Allow download for anonymous users, but with license confirmation
         // NOT_REQUIRED - License confirmation is not required
         if ((clarinLicense.getConfirmation() == Confirmation.ALLOW_ANONYMOUS) ||
@@ -216,6 +220,10 @@ public class AuthorizationBitstreamUtils {
         int strictestRank = -1;
         for (Bundle original : item.getBundles(Constants.CONTENT_BUNDLE_NAME)) {
             for (Bitstream candidate : original.getBitstreams()) {
+                // a gap in the order of the files
+                if (Objects.isNull(candidate)) {
+                    continue;
+                }
                 String candidateName = candidate.getName();
                 if (StringUtils.isNotEmpty(candidateName) && StringUtils.startsWith(derivativeName,
                         candidateName + ".") && (nameMatch == null ||
