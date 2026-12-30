@@ -316,6 +316,16 @@ public class ClarinUserMetadataRestControllerIT extends AbstractControllerIntegr
     }
 
     @Test
+    public void manageIgnoresALongValueThatTheLicenseDoesNotNeed() throws Exception {
+        prepareEnvironment("NAME", Confirmation.ALLOW_ANONYMOUS);
+
+        getClient().perform(post("/api/core/clarinusermetadata/manage?bitstreamUUID=" + bitstream.getID())
+                        .content(userMetadataBody("INTENDED_USE", "a".repeat(257)))
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     public void manageCountsAnEmojiAsOneCharacter() throws Exception {
         prepareEnvironment("NAME", Confirmation.ALLOW_ANONYMOUS);
 
