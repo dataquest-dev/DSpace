@@ -147,9 +147,9 @@ public class AuthorizationBitstreamUtils {
 
         // Bitstream should have only one type of the Clarin license, so we could get first record
         ClarinLicense clarinLicense = Objects.requireNonNull(clarinLicenseResourceMappings.get(0)).getLicense();
-        // A mapping without a license is the same as no license
+        // The license is missing in the database, so it cannot be checked
         if (Objects.isNull(clarinLicense)) {
-            return true;
+            return false;
         }
         // ALLOW_ANONYMOUS - Allow download for anonymous users, but with license confirmation
         // NOT_REQUIRED - License confirmation is not required
