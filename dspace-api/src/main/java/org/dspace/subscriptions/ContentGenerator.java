@@ -14,6 +14,7 @@ import static java.util.stream.Collectors.toList;
 import static org.apache.commons.lang.StringUtils.EMPTY;
 import static org.dspace.subscriptions.service.DSpaceObjectUpdates.MAX_UPDATES;
 
+import java.sql.SQLException;
 import java.text.MessageFormat;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
@@ -111,8 +112,10 @@ public class ContentGenerator implements SubscriptionGenerator<IndexableObject> 
                     collMap.values().forEach(allItems::addAll);
                 }
 
-                Map<Boolean, List<IndexableObject>> partitionedItems = allItems.stream()
+                List<IndexableObject> listedItems = allItems.stream()
                     .filter(distinctByKey(IndexableObject::getID))
+                    .collect(toList());
+                Map<Boolean, List<IndexableObject>> partitionedItems = listedItems.stream()
                     .collect(partitioningBy(obj -> isNewItem((Item) obj.getIndexedObject())));
 
                 Map<Collection, List<IndexableObject>> newItemsByCollection = partitionedItems.get(true).stream()
@@ -131,7 +134,8 @@ public class ContentGenerator implements SubscriptionGenerator<IndexableObject> 
                     return;
                 }
                 email.addArgument(intro);
-                email.addArgument(combinedSection + buildMoreItemsNote(totals, supportedLocale));
+                email.addArgument(combinedSection
+                    + buildMoreItemsNote(context, listedItems, totals, supportedLocale));
                 email.send();
             }
         } catch (Exception e) {
@@ -216,15 +220,29 @@ public class ContentGenerator implements SubscriptionGenerator<IndexableObject> 
         return sb.toString();
     }
 
-    private String buildMoreItemsNote(Map<DSpaceObject, Long> totals, Locale locale) {
+    private String buildMoreItemsNote(Context context, List<IndexableObject> listedItems,
+                                      Map<DSpaceObject, Long> totals, Locale locale) throws SQLException {
         StringBuilder sb = new StringBuilder();
-        totals.forEach((dso, total) -> {
-            if (total > MAX_UPDATES) {
+        for (Map.Entry<DSpaceObject, Long> entry : totals.entrySet()) {
+            DSpaceObject dso = entry.getKey();
+            if (entry.getValue() <= MAX_UPDATES) {
+                continue;
+            }
+            // another subscription can list more items of the same collection or community
+            int listed = 0;
+            for (IndexableObject obj : listedItems) {
+                Item item = (Item) obj.getIndexedObject();
+                if (item.getCollections().contains(dso) || itemService.getCommunities(context, item).contains(dso)) {
+                    listed++;
+                }
+            }
+            long notListed = entry.getValue() - Math.max(MAX_UPDATES, listed);
+            if (notListed > 0) {
                 sb.append(MessageFormat.format(I18nUtil.getMessage(MORE_ITEMS_KEY, locale),
-                                               MAX_UPDATES, dso.getName(), total - MAX_UPDATES))
+                                               MAX_UPDATES, dso.getName(), notListed))
                     .append(LINE_SEPARATOR);
             }
-        });
+        }
         return sb.toString();
     }
 
