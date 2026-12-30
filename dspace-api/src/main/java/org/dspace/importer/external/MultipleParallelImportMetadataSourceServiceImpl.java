@@ -78,7 +78,6 @@ public class MultipleParallelImportMetadataSourceServiceImpl implements QuerySou
     public int getRecordsCount(String query) throws MetadataSourceException {
         List<Future<Integer>> futureList = new ArrayList<>();
         int result = 0;
-        ExecutionException failure = null;
         for (QuerySource innerProvider : innerProviders) {
             futureList.add(executorService.submit(() -> innerProvider.getRecordsCount(query)));
         }
@@ -86,14 +85,9 @@ public class MultipleParallelImportMetadataSourceServiceImpl implements QuerySou
             try {
                 Integer count = future.get();
                 result += Objects.isNull(count) ? 0 : count;
-            } catch (InterruptedException e) {
+            } catch (InterruptedException | ExecutionException e) {
                 throw new RuntimeException(e);
-            } catch (ExecutionException e) {
-                failure = e;
             }
-        }
-        if (result == 0 && failure != null) {
-            throw new RuntimeException(failure);
         }
         return result;
     }
@@ -121,6 +115,7 @@ public class MultipleParallelImportMetadataSourceServiceImpl implements QuerySou
     public Collection<ImportRecord> getRecords(String query, int start, int count) throws MetadataSourceException {
         List<Future<Collection<ImportRecord>>> futureList = new ArrayList<>();
         List<ImportRecord> result = new ArrayList<>();
+        ExecutionException failure = null;
         for (QuerySource innerProvider : innerProviders) {
             futureList.add(executorService.submit(() -> innerProvider.getRecords(query, start, count)));
         }
@@ -128,9 +123,14 @@ public class MultipleParallelImportMetadataSourceServiceImpl implements QuerySou
             try {
                 Collection<ImportRecord> importRecords = future.get();
                 result.addAll(Objects.isNull(importRecords) ? Collections.emptyList() : importRecords);
-            } catch (InterruptedException | ExecutionException e) {
-                //
+            } catch (InterruptedException e) {
+                throw new RuntimeException(e);
+            } catch (ExecutionException e) {
+                failure = e;
             }
+        }
+        if (result.isEmpty() && failure != null) {
+            throw new RuntimeException(failure);
         }
         return result;
     }
