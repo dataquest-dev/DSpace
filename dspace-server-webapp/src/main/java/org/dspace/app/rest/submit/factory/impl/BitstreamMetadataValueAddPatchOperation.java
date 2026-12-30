@@ -14,13 +14,9 @@ import org.dspace.app.rest.model.MetadataValueRest;
 import org.dspace.app.rest.model.patch.LateObjectEvaluator;
 import org.dspace.app.rest.utils.BitstreamMetadataValuePathUtils;
 import org.dspace.content.Bitstream;
-import org.dspace.content.Bundle;
 import org.dspace.content.InProgressSubmission;
-import org.dspace.content.Item;
 import org.dspace.content.MetadataValue;
 import org.dspace.content.service.BitstreamService;
-import org.dspace.content.service.ItemService;
-import org.dspace.core.Constants;
 import org.dspace.core.Context;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.util.Assert;
@@ -37,9 +33,6 @@ public class BitstreamMetadataValueAddPatchOperation extends MetadataValueAddPat
     @Autowired
     BitstreamService bitstreamService;
 
-    @Autowired
-    ItemService itemService;
-
     // this is wired in the pring-dspace-core-services.xml
     BitstreamMetadataValuePathUtils bitstreamMetadataValuePathUtils;
 
@@ -52,53 +45,42 @@ public class BitstreamMetadataValueAddPatchOperation extends MetadataValueAddPat
         String absolutePath = getAbsolutePath(path);
         String[] split = absolutePath.split("/");
         bitstreamMetadataValuePathUtils.validate(stepId, absolutePath);
-        Item item = source.getItem();
-        List<Bundle> bundle = itemService.getBundles(item, Constants.CONTENT_BUNDLE_NAME);
+        Bitstream b = UploadedFileUtils.findByIndex(source.getItem(), split[1]);
 
-        for (Bundle bb : bundle) {
-            int idx = 0;
-            for (Bitstream b : bb.getBitstreams()) {
-                if (idx == Integer.parseInt(split[1])) {
+        if (split.length == 4) {
+            List<MetadataValueRest> list = evaluateArrayObject((LateObjectEvaluator) value);
+            replaceValue(context, b, split[3], list);
 
-                    if (split.length == 4) {
-                        List<MetadataValueRest> list = evaluateArrayObject((LateObjectEvaluator) value);
-                        replaceValue(context, b, split[3], list);
+        } else {
+            // call with "-" or "index-based" we should receive only single
+            // object member
+            MetadataValueRest object = evaluateSingleObject((LateObjectEvaluator) value);
+            String mdString = split[3];
+            // check if is not empty
+            List<MetadataValue> metadataByMetadataString =
+                bitstreamService.getMetadataByMetadataString(b,mdString);
+            Assert.notEmpty(metadataByMetadataString, "No metadata fields match ".concat(mdString));
+            if (split.length > 4) {
+                String controlChar = split[4];
+                switch (controlChar) {
+                    case "-":
+                        addValue(context, b, split[3], object, -1);
+                        break;
+                    default:
+                        // index based
 
-                    } else {
-                        // call with "-" or "index-based" we should receive only single
-                        // object member
-                        MetadataValueRest object = evaluateSingleObject((LateObjectEvaluator) value);
-                        String mdString = split[3];
-                        // check if is not empty
-                        List<MetadataValue> metadataByMetadataString =
-                            bitstreamService.getMetadataByMetadataString(b,mdString);
-                        Assert.notEmpty(metadataByMetadataString, "No metadata fields match ".concat(mdString));
-                        if (split.length > 4) {
-                            String controlChar = split[4];
-                            switch (controlChar) {
-                                case "-":
-                                    addValue(context, b, split[3], object, -1);
-                                    break;
-                                default:
-                                    // index based
-
-                                    int index = Integer.parseInt(controlChar);
-                                    if (index > metadataByMetadataString.size()) {
-                                        throw new IllegalArgumentException(
-                                            "The specified index MUST NOT be greater than the number of elements in " +
-                                                "the array");
-                                    }
-                                    addValue(context, b, split[3], object, index);
-
-                                    break;
-                            }
+                        int index = Integer.parseInt(controlChar);
+                        if (index > metadataByMetadataString.size()) {
+                            throw new IllegalArgumentException(
+                                "The specified index MUST NOT be greater than the number of elements in " +
+                                    "the array");
                         }
-                    }
+                        addValue(context, b, split[3], object, index);
+
+                        break;
                 }
-                idx++;
             }
         }
-
     }
 
     @Override

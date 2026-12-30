@@ -7,17 +7,11 @@
  */
 package org.dspace.app.rest.submit.factory.impl;
 
-import java.util.List;
-
 import jakarta.servlet.http.HttpServletRequest;
 import org.dspace.app.rest.utils.BitstreamMetadataValuePathUtils;
 import org.dspace.content.Bitstream;
-import org.dspace.content.Bundle;
 import org.dspace.content.InProgressSubmission;
-import org.dspace.content.Item;
 import org.dspace.content.service.BitstreamService;
-import org.dspace.content.service.ItemService;
-import org.dspace.core.Constants;
 import org.dspace.core.Context;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -33,9 +27,6 @@ public class BitstreamMetadataValueRemovePatchOperation extends MetadataValueRem
     @Autowired
     BitstreamService bitstreamService;
 
-    @Autowired
-    ItemService itemService;
-
     // this is wired in the pring-dspace-core-services.xml
     BitstreamMetadataValuePathUtils bitstreamMetadataValuePathUtils;
 
@@ -48,25 +39,14 @@ public class BitstreamMetadataValueRemovePatchOperation extends MetadataValueRem
         String absolutePath = getAbsolutePath(path);
         String[] split = absolutePath.split("/");
         bitstreamMetadataValuePathUtils.validate(stepId, absolutePath);
-        Item item = source.getItem();
-        List<Bundle> bundle = itemService.getBundles(item, Constants.CONTENT_BUNDLE_NAME);
+        Bitstream b = UploadedFileUtils.findByIndex(source.getItem(), split[1]);
 
-        for (Bundle bb : bundle) {
-            int idx = 0;
-            for (Bitstream b : bb.getBitstreams()) {
-                if (idx == Integer.parseInt(split[1])) {
-
-                    if (split.length == 4) {
-                        deleteValue(context, b, split[3], -1);
-                    } else {
-                        int toDelete = Integer.parseInt(split[4]);
-                        deleteValue(context, b, split[3], toDelete);
-                    }
-                }
-                idx++;
-            }
+        if (split.length == 4) {
+            deleteValue(context, b, split[3], -1);
+        } else {
+            int toDelete = Integer.parseInt(split[4]);
+            deleteValue(context, b, split[3], toDelete);
         }
-
     }
 
     @Override

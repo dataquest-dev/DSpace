@@ -16,7 +16,6 @@ import org.dspace.content.InProgressSubmission;
 import org.dspace.content.Item;
 import org.dspace.content.service.BundleService;
 import org.dspace.content.service.ItemService;
-import org.dspace.core.Constants;
 import org.dspace.core.Context;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -39,23 +38,9 @@ public class BitstreamRemovePatchOperation extends RemovePatchOperation<String> 
 
         String absPath = getAbsolutePath(path);
         String[] split = absPath.split("/");
-        int index = Integer.parseInt(split[1]);
 
         Item item = source.getItem();
-        List<Bundle> bbb = itemService.getBundles(item, Constants.CONTENT_BUNDLE_NAME);
-        bbb.addAll(itemService.getBundles(item, Constants.METADATA_BUNDLE_NAME));
-        Bitstream bitstream = null;
-        external:
-        for (Bundle bb : bbb) {
-            int idx = 0;
-            for (Bitstream b : bb.getBitstreams()) {
-                if (idx == index) {
-                    bitstream = b;
-                    break external;
-                }
-                idx++;
-            }
-        }
+        Bitstream bitstream = UploadedFileUtils.findByIndex(item, split[1]);
 
         // remove bitstream from bundle..
         // delete bundle if it's now empty

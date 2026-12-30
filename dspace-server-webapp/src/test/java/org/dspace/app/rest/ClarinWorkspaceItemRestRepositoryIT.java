@@ -11,6 +11,7 @@ import static org.dspace.app.rest.repository.ClarinLicenseRestRepository.OPERATI
 import static org.dspace.content.InstallItemServiceImpl.SET_OWNING_COLLECTION_EVENT_DETAIL;
 import static org.dspace.content.clarin.ClarinLicense.Confirmation;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
@@ -503,8 +504,45 @@ public class ClarinWorkspaceItemRestRepositoryIT extends AbstractControllerInteg
         contactPerson(validation).getComplexDefinition().getInputs().get("affiliation").put("required", "true");
 
         assertThat(validate(validation, witem), hasItems(
-                "error.validation.required [/sections/traditionalpageone/local.contact.person]",
+                "error.validation.required [/sections/traditionalpageone/local.contact.person/0]",
                 "error.validation.regex [/sections/traditionalpageone/local.contact.person/0]"));
+    }
+
+    @Test
+    public void incompleteSecondRowOfAComplexFieldIsAnError() throws Exception {
+        assertThat(validateContactPersons(false, "Jana;Test;jana@test.edu;Test", "John;;;"),
+                contains("error.validation.required [/sections/traditionalpageone/local.contact.person/1]"));
+    }
+
+    @Test
+    public void completeRowsOfAComplexFieldAreValid() throws Exception {
+        assertThat(validateContactPersons(true, "Jana;Test;jana@test.edu;Test", "John;Test;john@test.edu;Test"),
+                empty());
+    }
+
+    @Test
+    public void emptyRowsOfAComplexFieldAreNotAnError() throws Exception {
+        assertThat(validateContactPersons(true, "", "Jana;Test;jana@test.edu;Test", ";;;"), empty());
+    }
+
+    @Test
+    public void requiredComplexFieldNeedsAValue() throws Exception {
+        assertThat(validateContactPersons(true, "", ";;;"),
+                contains("error.validation.required [/sections/traditionalpageone/local.contact.person]"));
+    }
+
+    private List<String> validateContactPersons(boolean required, String... rows) throws Exception {
+        WorkspaceItem witem = this.createSimpleWorkspaceItem();
+        context.turnOffAuthorisationSystem();
+        itemService.addMetadata(context, witem.getItem(), "local", "contact", "person", null, List.of(rows));
+        context.restoreAuthSystemState();
+
+        MetadataValidation validation = metadataValidation();
+        DCInput contactPerson = spy(contactPerson(validation));
+        contactPerson.getComplexDefinition().getInputs().values().forEach(input -> input.put("required", "true"));
+        doReturn(required).when(contactPerson).isRequired();
+        useOnlyInput(validation, contactPerson);
+        return validate(validation, witem);
     }
 
     @Test
@@ -521,14 +559,18 @@ public class ClarinWorkspaceItemRestRepositoryIT extends AbstractControllerInteg
         validation.setItemService(items);
         DCInput contactPerson = spy(contactPerson(validation));
         doReturn(false).when(contactPerson).isAllowedFor(anyList());
-        DCInputSet inputs = mock(DCInputSet.class);
-        when(inputs.getFields()).thenReturn(new DCInput[][] {{contactPerson}});
-        DCInputsReader reader = mock(DCInputsReader.class);
-        when(reader.getInputsByFormName("traditionalpageone")).thenReturn(inputs);
-        validation.setInputReader(reader);
+        useOnlyInput(validation, contactPerson);
 
         assertThat(validate(validation, witem), empty());
         verify(items).removeMetadataValues(any(), eq(witem.getItem()), eq(values));
+    }
+
+    private void useOnlyInput(MetadataValidation validation, DCInput input) throws Exception {
+        DCInputSet inputs = mock(DCInputSet.class);
+        when(inputs.getFields()).thenReturn(new DCInput[][] {{input}});
+        DCInputsReader reader = mock(DCInputsReader.class);
+        when(reader.getInputsByFormName("traditionalpageone")).thenReturn(inputs);
+        validation.setInputReader(reader);
     }
 
     private MetadataValidation metadataValidation() {

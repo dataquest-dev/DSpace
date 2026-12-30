@@ -15,8 +15,10 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.spy;
 
 import java.io.BufferedInputStream;
@@ -38,6 +40,7 @@ import org.dspace.content.BitstreamFormat;
 import org.dspace.content.Bundle;
 import org.dspace.content.Collection;
 import org.dspace.content.Community;
+import org.dspace.content.DSpaceObject;
 import org.dspace.content.Item;
 import org.dspace.content.MetadataField;
 import org.dspace.content.MetadataValue;
@@ -130,8 +133,6 @@ public class CMDIFileBundleMaintainerTest extends AbstractDSpaceObjectTest {
 
         // Allow Item ADD perms
         doNothing().when(authorizeServiceSpy).authorizeAction(context, it, Constants.ADD);
-        // Allow Item WRITE perms
-        doNothing().when(authorizeServiceSpy).authorizeAction(context, it, Constants.WRITE, true);
         // Allow Bundle ADD perms
         doNothing().when(authorizeServiceSpy).authorizeAction(any(Context.class), any(Bundle.class), eq(Constants.ADD));
         // Allow Bitstream WRITE perms
@@ -143,6 +144,9 @@ public class CMDIFileBundleMaintainerTest extends AbstractDSpaceObjectTest {
         // Allow to the user authorization to remove Bundle - it is necessary for the removing the bitstream
         doNothing().when(authorizeServiceSpy)
                 .authorizeAction(any(Context.class), any(Bundle.class), eq(Constants.REMOVE));
+        // Allow to move a bitstream to another bundle
+        doReturn(true).when(authorizeServiceSpy)
+                .authorizeActionBoolean(any(Context.class), any(DSpaceObject.class), anyInt());
 
 
         // Upload CMDI file
