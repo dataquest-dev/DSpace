@@ -154,18 +154,9 @@ public class FilePreview extends DSpaceRunnable<FilePreviewConfiguration> {
                     continue;
                 }
                 // Generate new content if we didn't find any
-                if (previewContentService.hasPreview(context, bitstream)) {
-                    if (force) {
-                        List<PreviewContent> previewContents = previewContentService
-                                .findByBitstream(context, bitstream.getID());
-                        for (PreviewContent content : previewContents) {
-                            handler.logInfo("Deleting existing preview content: '" + content.getName() +
-                                    "', for bitstream: '" + bitstream.getName() + "'");
-                            previewContentService.delete(context, content);
-                        }
-                    } else {
-                        continue;
-                    }
+                boolean hasPreview = previewContentService.hasPreview(context, bitstream);
+                if (hasPreview && !force) {
+                    continue;
                 }
 
                 List<FileInfo> fileInfos;
@@ -178,6 +169,20 @@ public class FilePreview extends DSpaceRunnable<FilePreviewConfiguration> {
                     handler.logError("Error while generating preview for bitstream with UUID: " + bitstream.getID());
                     handler.logError(e.getMessage());
                     continue;
+                }
+                if (hasPreview) {
+                    if (fileInfos.isEmpty()) {
+                        handler.logError("No new preview for bitstream with UUID: " + bitstream.getID() +
+                                ", the existing one is kept.");
+                        continue;
+                    }
+                    List<PreviewContent> previewContents = previewContentService
+                            .findByBitstream(context, bitstream.getID());
+                    for (PreviewContent content : previewContents) {
+                        handler.logInfo("Deleting existing preview content: '" + content.getName() +
+                                "', for bitstream: '" + bitstream.getName() + "'");
+                        previewContentService.delete(context, content);
+                    }
                 }
                 // Do not store HTML content in the database because it could be longer than the limit
                 // of the database column

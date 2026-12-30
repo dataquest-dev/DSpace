@@ -38,6 +38,8 @@ import org.apache.commons.compress.archivers.sevenz.SevenZFile;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream;
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream;
+import org.apache.commons.io.ByteOrderMark;
+import org.apache.commons.io.input.BOMInputStream;
 import org.apache.commons.io.input.BoundedInputStream;
 import org.apache.commons.io.input.BoundedReader;
 import org.apache.commons.lang3.StringUtils;
@@ -91,6 +93,9 @@ public class PreviewContentServiceImpl implements PreviewContentService {
     // Entries nested deeper, or with a longer path, are left out of the preview.
     private static final int MAX_PATH_DEPTH = 100;
     private static final int MAX_PATH_LENGTH = 2000;
+    // A proxy that rewrites the path decodes it, and Tomcat or Spring then refuse these characters.
+    // The same list is in lindat_cmdi.xsl and ccmm.xsl.
+    private static final String UNSAFE_IN_PATH = "\"%/;<>[\\]^`{|}";
     // Initial capacity for the list of extracted file paths, set to 200 based on typical archive file counts.
     private static final int ESTIMATED_FILE_COUNT = 200;
 
@@ -288,12 +293,14 @@ public class PreviewContentServiceImpl implements PreviewContentService {
         String url = contextPath + "/api/core/bitstreams/" + identifier;
         try {
             if (bitstream.getName() != null) {
-                url += "/" + Util.encodeBitstreamName(bitstream.getName(), "UTF-8");
+                boolean nameInQuery = identifier.startsWith("handle/")
+                        && StringUtils.containsAny(bitstream.getName(), UNSAFE_IN_PATH);
+                url += (nameInQuery ? "?filename=" : "/") + Util.encodeBitstreamName(bitstream.getName(), "UTF-8");
             }
         } catch (UnsupportedEncodingException uee) {
             log.error("UnsupportedEncodingException", uee);
         }
-        url += "?sequence=" + bitstream.getSequenceID();
+        url += (url.contains("?") ? "&" : "?") + "sequence=" + bitstream.getSequenceID();
 
         String isAllowed = "n";
         try {
@@ -581,8 +588,12 @@ public class PreviewContentServiceImpl implements PreviewContentService {
         // A line break can take two characters in the file and it takes one in the content
         int maxCharsToRead = cutResult ? 2 * (MAX_PREVIEW_COUNT_LENGTH + 1) : MAX_HTML_PREVIEW_LENGTH;
 
-        try (BufferedReader reader = new BufferedReader(new BoundedReader(
-                new InputStreamReader(input, StandardCharsets.UTF_8), maxCharsToRead))) {
+        // The byte order mark at the start of a file says that it is in UTF-16
+        try (BOMInputStream textInput = BOMInputStream.builder().setInputStream(input).setByteOrderMarks(
+                ByteOrderMark.UTF_8, ByteOrderMark.UTF_16LE, ByteOrderMark.UTF_16BE).get();
+             BufferedReader reader = new BufferedReader(new BoundedReader(new InputStreamReader(textInput,
+                textInput.hasBOM() ? textInput.getBOMCharsetName() : StandardCharsets.UTF_8.name()),
+                maxCharsToRead))) {
 
             String line;
             while ((line = reader.readLine()) != null) {
@@ -597,7 +608,9 @@ public class PreviewContentServiceImpl implements PreviewContentService {
             throw e; // Optional: rethrow if you want the exception to propagate
         }
 
-        return cutResult ? ensureMaxLength(content.toString()) : content.toString();
+        // PostgreSQL cannot store a text with NUL characters, a file in UTF-16 without the mark is full of them
+        String text = content.toString().replace("\0", "");
+        return cutResult ? ensureMaxLength(text) : text;
     }
 
     /**

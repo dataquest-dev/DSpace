@@ -316,6 +316,9 @@
         select="if (matches($serverUrl, '^https?://\S+$'))
                 then concat(replace($serverUrl, '/+$', ''), '/api/core/bitstreams/handle/')
                 else ''"/>
+    <!-- a proxy that rewrites the path decodes it, and Tomcat or Spring then refuse these characters,
+         so such a file name goes in the query string; the same list is in lindat_cmdi.xsl -->
+    <xsl:variable name="unsafeInPath">"%/;&lt;>[\]^`{|}</xsl:variable>
     <!-- the bare Handle the endpoint takes, from whichever of the two places carries it -->
     <xsl:variable name="itemHandle"
         select="if (normalize-space(string($handleField)) != '')
@@ -416,8 +419,11 @@
 
             <!-- related_resource (optional, unbounded) -->
             <xsl:call-template name="RelatedResources">
+                <!-- the record can name a file of this repository also by the link with the name in the path -->
                 <xsl:with-param name="distributionIris" as="xs:string*"
-                    select="$distributions//(ccmm:download_url | ccmm:access_service | ccmm:endpoint_url)/ccmm:iri/string()"/>
+                    select="for $iri in $distributions//(ccmm:download_url | ccmm:access_service | ccmm:endpoint_url)/ccmm:iri/string()
+                            return ($iri, if ($downloadBase != '' and starts-with($iri, $downloadBase))
+                                          then replace($iri, '\?filename=', '/') else ())"/>
             </xsl:call-template>
 
             <!-- distribution (optional, unbounded) -->
@@ -1977,7 +1983,9 @@
                 select="cw:iri(if ($nameShared and $downloadBase != '' and $uuid != '')
                                then concat(replace($downloadBase, 'handle/$', ''), encode-for-uri($uuid), '/content')
                                else if ($downloadBase != '' and $itemHandle != '' and $fileName != '')
-                               then concat($downloadBase, $itemHandle, '/', encode-for-uri($fileName))
+                               then concat($downloadBase, $itemHandle,
+                                           if (translate($fileName, $unsafeInPath, '') != $fileName) then '?filename=' else '/',
+                                           encode-for-uri($fileName))
                                else $url)"/>
             <xsl:variable name="sum" select="normalize-space((doc:field[@name='checksum'])[1])"/>
             <xsl:variable name="alg" select="normalize-space((doc:field[@name='checksumAlgorithm'])[1])"/>

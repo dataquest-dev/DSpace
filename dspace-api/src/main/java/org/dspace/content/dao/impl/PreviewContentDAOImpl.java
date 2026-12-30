@@ -35,7 +35,6 @@ public class PreviewContentDAOImpl extends AbstractHibernateDAO<PreviewContent> 
         Query query = createQuery(context, "SELECT pc FROM " + PreviewContent.class.getSimpleName() +
                         " as pc join pc.bitstream as b WHERE b.id = :bitstream_id");
         query.setParameter("bitstream_id", bitstreamId);
-        query.setHint("org.hibernate.cacheable", Boolean.TRUE);
         return findMany(context, query);
     }
 
@@ -48,6 +47,7 @@ public class PreviewContentDAOImpl extends AbstractHibernateDAO<PreviewContent> 
         return count(query) > 0;
     }
 
+    // Not cacheable: the file-preview script changes the previews in another process.
     @Override
     public List<PreviewContent> getPreview(Context context, Bitstream bitstream) throws SQLException {
         // select only previewcontent rows that are not a child in the preview2preview join table
@@ -59,7 +59,6 @@ public class PreviewContentDAOImpl extends AbstractHibernateDAO<PreviewContent> 
                         "AND NOT EXISTS (SELECT 1 FROM " + PreviewContent.class.getSimpleName() + " parent " +
                         "JOIN parent.sub child WHERE child.id = pc.id)");
         query.setParameter("bitstream_id", bitstream.getID());
-        query.setHint("org.hibernate.cacheable", Boolean.TRUE);
         return findMany(context, query);
     }
 }

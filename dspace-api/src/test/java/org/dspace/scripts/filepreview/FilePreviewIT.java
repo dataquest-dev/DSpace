@@ -19,8 +19,12 @@ import static org.junit.Assert.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.List;
+import java.util.Map;
+import javax.sql.DataSource;
 
 import org.dspace.AbstractIntegrationTestWithDatabase;
 import org.dspace.app.launcher.ScriptLauncher;
@@ -31,6 +35,7 @@ import org.dspace.builder.CollectionBuilder;
 import org.dspace.builder.CommunityBuilder;
 import org.dspace.builder.EPersonBuilder;
 import org.dspace.builder.ItemBuilder;
+import org.dspace.builder.PreviewContentBuilder;
 import org.dspace.builder.WorkspaceItemBuilder;
 import org.dspace.content.Bitstream;
 import org.dspace.content.BitstreamFormat;
@@ -246,6 +251,54 @@ public class FilePreviewIT extends AbstractIntegrationTestWithDatabase {
 
         assertTrue("Expects preview content created.", previewContentService.hasPreview(context, b));
         assertEquals(2, previewContentService.getPreview(context, b).size());
+    }
+
+    @Test
+    public void testForceKeepsThePreviewOfAFileThatCannotBeRead() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Item item2 = ItemBuilder.createItem(context, collection).build();
+        // a file with the name of an archive is refused as a plain text, the other file is not an archive
+        for (Map.Entry<String, String> file : Map.of("refused.zip", "text/plain", "broken.tgz", "application/x-gtar")
+                .entrySet()) {
+            Bitstream b = BitstreamBuilder.createBitstream(context, item2, new ByteArrayInputStream("text".getBytes()))
+                    .withName(file.getKey()).withMimeType(file.getValue()).build();
+            PreviewContentBuilder.createPreviewContent(context, b, "old.txt", null, false, "1 kB", null).build();
+        }
+        context.commit();
+        context.restoreAuthSystemState();
+
+        TestDSpaceRunnableHandler testHandler = new TestDSpaceRunnableHandler();
+        String[] args = new String[] { "file-preview", "-u", item2.getID().toString(), "-e", admin.getEmail(), "-f"};
+        assertEquals(0, ScriptLauncher.handleScript(args, ScriptLauncher.getConfig(kernelImpl), testHandler,
+                kernelImpl));
+
+        for (Bitstream b : context.reloadEntity(item2).getBundles("ORIGINAL").get(0).getBitstreams()) {
+            assertTrue(b.getName(), previewContentService.hasPreview(context, b));
+            assertThat(testHandler.getErrorMessages(), hasItem(containsString(b.getID().toString())));
+        }
+    }
+
+    // The script started from the command line cannot clear the cache of the running server.
+    @Test
+    public void testPreviewChangedByAnotherProcessIsNotReadFromTheCache() throws Exception {
+        Bitstream b = context.reloadEntity(item).getBundles().get(0).getBitstreams().get(0);
+        PreviewContentBuilder.createPreviewContent(context, b, "old.txt", null, false, "1 kB", null).build();
+        context.commit();
+        assertEquals(1, previewContentService.getPreview(context, b).size());
+        assertEquals(1, previewContentService.findByBitstream(context, b.getID()).size());
+        context.commit();
+
+        DataSource dataSource = kernelImpl.getServiceManager().getServiceByName("dataSource", DataSource.class);
+        try (Connection connection = dataSource.getConnection();
+                Statement statement = connection.createStatement()) {
+            assertEquals(1, statement.executeUpdate("DELETE FROM previewcontent"));
+            if (!connection.getAutoCommit()) {
+                connection.commit();
+            }
+        }
+
+        assertThat(previewContentService.getPreview(context, b), empty());
+        assertThat(previewContentService.findByBitstream(context, b.getID()), empty());
     }
 
     private void checkNoError(TestDSpaceRunnableHandler testDSpaceRunnableHandler) {

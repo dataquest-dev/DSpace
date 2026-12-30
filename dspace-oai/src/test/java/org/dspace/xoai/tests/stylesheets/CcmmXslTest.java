@@ -1605,6 +1605,18 @@ public class CcmmXslTest extends AbstractXSLTest {
             file + "[ccmm:title='a b.txt']/ccmm:download_url/ccmm:iri", equalTo(base + "a%20b.txt"))));
     }
 
+    @Test
+    public void ccmmFileNameNotSafeInAPathGoesInTheQuery() throws Exception {
+        // a proxy that rewrites the path decodes it, and Tomcat then refuses the request
+        String result = ccmmWithDownloadsOf(withOriginalFiles(
+            bitstream("a \"b\"%/;&lt;&gt;[\\]^`{|}.txt", 1) + bitstream("a +\u017e.txt", 2)));
+        String base = TEST_SERVER_URL + "/api/core/bitstreams/handle/99999/test-1";
+        assertThat(result, is(ccmm().withXPath("(//ccmm:download_url/ccmm:iri)[1]",
+            equalTo(base + "?filename=a%20%22b%22%25%2F%3B%3C%3E%5B%5C%5D%5E%60%7B%7C%7D.txt"))));
+        assertThat(result, is(ccmm().withXPath("(//ccmm:download_url/ccmm:iri)[2]",
+            equalTo(base + "/a%20%2B%C5%BE.txt"))));
+    }
+
     private static final int FILE_COUNT = 1000;
     private static final int GROWTH = 8;
     private static final int MAX_TIME_RATIO = 16;
@@ -1766,6 +1778,28 @@ public class CcmmXslTest extends AbstractXSLTest {
         String result = ccmmOf(add(fixture(MAIN), "dc", field("relation.haspart", "none", file)));
         assertThat(result, is(ccmm().withXPath(
             "count(//ccmm:related_resource[ccmm:iri='" + file + "'])", equalTo("0"))));
+    }
+
+    @Test
+    public void ccmmFileUrlWithTheNameInThePathOrQueryIsNoRelatedResource() throws Exception {
+        String base = TEST_SERVER_URL + "/api/core/bitstreams/handle/99999/test-1";
+        for (String link : new String[] {"/a%5B1%5D.txt", "?filename=a%5B1%5D.txt"}) {
+            String result = ccmmOf(add(withOriginalFiles(bitstream("a[1].txt", 1)), "dc",
+                field("relation.haspart", "none", base + link)));
+            assertThat(result, is(ccmm().withXPath("count(//ccmm:related_resource)", equalTo("0"))));
+        }
+    }
+
+    @Test
+    public void ccmmResourceIsNotAServiceWithTheNameInTheQuery() throws Exception {
+        String service = "https://example.org/run?filename=a.txt";
+        String resource = "https://example.org/run/a.txt";
+        String record = add(fixture(MAIN), "local", field("featuredService.kontext", "none", "Search|" + service));
+        String result = ccmmOf(add(record, "dc", field("relation.haspart", "none", resource)));
+        assertThat(result, is(ccmm().withXPath(
+            "count(//ccmm:access_service[ccmm:iri='" + service + "'])", equalTo("1"))));
+        assertThat(result, is(ccmm().withXPath(
+            "count(//ccmm:related_resource[ccmm:iri='" + resource + "'])", equalTo("1"))));
     }
 
     @Test

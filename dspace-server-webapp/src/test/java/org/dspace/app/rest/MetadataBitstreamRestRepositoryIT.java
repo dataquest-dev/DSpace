@@ -8,10 +8,12 @@
 package org.dspace.app.rest;
 
 import static org.dspace.app.rest.utils.Utils.DEFAULT_PAGE_SIZE;
+import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.hamcrest.Matchers.startsWith;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -21,10 +23,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.io.InputStream;
 import java.io.UnsupportedEncodingException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Set;
 
+import com.jayway.jsonpath.JsonPath;
 import org.apache.commons.codec.CharEncoding;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -365,6 +370,38 @@ public class MetadataBitstreamRestRepositoryIT extends AbstractControllerIntegra
                         .param("fileGrpType", "LICENSE"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$._embedded.metadatabitstreams[*].name", Matchers.contains("license.txt")));
+    }
+
+    // A proxy that rewrites the path decodes it, and Tomcat then refuses the request
+    @Test
+    public void linkHasANameThatIsNotSafeInAPathInTheQuery() throws Exception {
+        String base = "/api/core/bitstreams/handle/" + publicItem.getHandle();
+
+        assertThat(linkOf("a \"b\"%/;<>[\\]^`{|}.txt"),
+                startsWith(base + "?filename=a%20%22b%22%25/%3b%3c%3e%5b%5c%5d%5e%60%7b%7c%7d.txt&sequence="));
+        assertThat(linkOf("100%.txt"), startsWith(base + "?filename=100%25.txt&sequence="));
+        assertThat(linkOf("a + \u017e.txt"), startsWith(base + "/a%20%2b%20%c5%be.txt?sequence="));
+    }
+
+    /**
+     * @return the link to a new file with the name, it was followed
+     */
+    private String linkOf(String name) throws Exception {
+        context.turnOffAuthorisationSystem();
+        publicItem = context.reloadEntity(publicItem);
+        Bitstream file = BitstreamBuilder
+                .createBitstream(context, publicItem, IOUtils.toInputStream(name, StandardCharsets.UTF_8))
+                .withName(name).withMimeType("application/pdf").build();
+        context.restoreAuthSystemState();
+
+        String response = getClient().perform(get(METADATABITSTREAM_SEARCH_BY_HANDLE_ENDPOINT)
+                        .param("handle", publicItem.getHandle()).param("fileGrpType", "ORIGINAL"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String href = JsonPath.<List<String>>read(response,
+                "$._embedded.metadatabitstreams[?(@.id == '" + file.getID() + "')].href").get(0);
+        getClient().perform(get(URI.create(href))).andExpect(status().isOk())
+                .andExpect(content().bytes(name.getBytes(StandardCharsets.UTF_8)));
+        return href;
     }
 
     @Test
