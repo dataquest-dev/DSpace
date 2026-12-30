@@ -124,6 +124,24 @@ public class SuggestionRestControllerIT extends AbstractControllerIntegrationTes
     }
 
     /**
+     * A text with numbers only
+     */
+    @Test
+    public void testSearchBySubjectAcSolrIndex_twoNumbers() throws Exception {
+        context.turnOffAuthorisationSystem();
+        String subject = "Years 2019 2020";
+        ItemBuilder.createItem(context, col).withMetadata("dc", "subject", null, subject).build();
+        context.restoreAuthSystemState();
+
+        String userToken = getAuthToken(eperson.getEmail(), password);
+        getClient(userToken).perform(get("/api/suggestions")
+                        .param("autocompleteCustom", "solr-subject_ac")
+                        .param("searchValue", "2019 2020"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$._embedded.vocabularyEntryRests[*].value", Matchers.contains(subject)));
+    }
+
+    /**
      * Should return suggestions from the JSON file
      */
     @Test
