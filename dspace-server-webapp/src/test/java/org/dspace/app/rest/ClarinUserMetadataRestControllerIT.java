@@ -327,13 +327,14 @@ public class ClarinUserMetadataRestControllerIT extends AbstractControllerIntegr
 
     @Test
     public void manageCountsAnEmojiAsOneCharacter() throws Exception {
-        prepareEnvironment("NAME", Confirmation.ALLOW_ANONYMOUS);
+        prepareEnvironment("NAME,INTENDED_USE,ADDRESS", Confirmation.ALLOW_ANONYMOUS);
 
-        // H2 counts an emoji as two characters, so the long value is in a field that is not stored
+        // H2 counts an emoji as two characters, so ADDRESS is missing and nothing is stored
         getClient().perform(post("/api/core/clarinusermetadata/manage?bitstreamUUID=" + bitstream.getID())
                         .content(userMetadataBody("INTENDED_USE", "\uD83D\uDE00".repeat(256)))
                         .contentType(MediaType.APPLICATION_JSON))
-                .andExpect(status().isOk());
+                .andExpect(status().isBadRequest())
+                .andExpect(status().reason("Missing required user metadata keys for the license."));
     }
 
     private void assertTooLongValueRefused(String endpoint) throws Exception {

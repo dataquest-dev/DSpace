@@ -699,8 +699,7 @@ public class ClarinUserMetadataRestController {
     }
 
     /**
-     * Get ClarinUserMetadataRest array from the request body. Throws exception if the request body is empty or invalid,
-     * or when a value is too long for the database.
+     * Get ClarinUserMetadataRest array from the request body. Throws exception if the request body is empty or invalid.
      *
      * @param request request
      * @return ClarinUserMetadataRest array
@@ -716,13 +715,6 @@ public class ClarinUserMetadataRestController {
         if (Objects.isNull(clarinUserMetadataRestArray) ||
                 Arrays.stream(clarinUserMetadataRestArray).anyMatch(Objects::isNull)) {
             throw new DSpaceBadRequestException("Missing or Invalid User Data");
-        }
-        for (ClarinUserMetadataRest clarinUserMetadata : clarinUserMetadataRestArray) {
-            String value = StringUtils.defaultString(clarinUserMetadata.getMetadataValue());
-            if (value.codePointCount(0, value.length()) > METADATA_VALUE_MAX_LENGTH) {
-                throw new DSpaceBadRequestException("The value of " + clarinUserMetadata.getMetadataKey() +
-                        " is too long, the maximum is " + METADATA_VALUE_MAX_LENGTH + " characters.");
-            }
         }
         return clarinUserMetadataRestArray;
     }
@@ -745,7 +737,8 @@ public class ClarinUserMetadataRestController {
     }
 
     /**
-     * Checks if the given array of ClarinUserMetadataRest objects contains all required info keys.
+     * Checks if the given array of ClarinUserMetadataRest objects contains all required info keys
+     * and that no value to be stored is too long for the database.
      * Note that the OPTIONAL_METADATA_KEYS are not required.
      *
      * @param clarinUserMetadataRestArray the array of ClarinUserMetadataRest objects to check
@@ -753,6 +746,14 @@ public class ClarinUserMetadataRestController {
      */
     private static void checkForRequiredInfoKeys(ClarinUserMetadataRest[] clarinUserMetadataRestArray,
                                                  Set<String> requiredInfoKeys) {
+        for (ClarinUserMetadataRest clarinUserMetadata :
+                getFilteredUserMetadataForClarinLicense(clarinUserMetadataRestArray, requiredInfoKeys)) {
+            String value = clarinUserMetadata.getMetadataValue();
+            if (value.codePointCount(0, value.length()) > METADATA_VALUE_MAX_LENGTH) {
+                throw new DSpaceBadRequestException("The value of " + clarinUserMetadata.getMetadataKey() +
+                        " is too long, the maximum is " + METADATA_VALUE_MAX_LENGTH + " characters.");
+            }
+        }
         if (!requiredInfoKeys.stream().allMatch(requiredInfoKey ->
                 OPTIONAL_METADATA_KEYS.contains(requiredInfoKey) ||
                 Arrays.stream(clarinUserMetadataRestArray)
