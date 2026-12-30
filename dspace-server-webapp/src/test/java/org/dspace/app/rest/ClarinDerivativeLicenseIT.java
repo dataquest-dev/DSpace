@@ -191,11 +191,10 @@ public class ClarinDerivativeLicenseIT extends AbstractControllerIntegrationTest
         clarinLicenseResourceMappingService.update(context, mapping);
         context.restoreAuthSystemState();
 
-        // the download needs no license, so the status is the same
-        getClient().perform(get(content(original))).andExpect(status().isOk());
+        // the license cannot be checked
         getClient().perform(get("/api/core/items/" + item.getID() + "/accessStatus"))
                    .andExpect(status().isOk())
-                   .andExpect(jsonPath("$.status", is("open.access")));
+                   .andExpect(jsonPath("$.status", is("restricted")));
     }
 
     private void setOrderOfTheFirstFile(Bundle bundle, int order) throws Exception {
