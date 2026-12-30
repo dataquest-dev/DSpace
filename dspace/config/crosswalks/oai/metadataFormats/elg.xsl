@@ -705,8 +705,8 @@ elg.xml:62: element typeOfVideoContent: Schemas validity error : Element '{http:
             </xsl:element>
 
             <xsl:if test="$lr.elg.download-location.exposed">
-                <!-- downloadLocation if there are files -->
-                <xsl:if test="exsl:node-set($files)/doc:element[@name='bitstream']">
+                <!-- downloadLocation if there are files and everybody can read all of them -->
+                <xsl:if test="exsl:node-set($files)/doc:element[@name='bitstream'] and not(exsl:node-set($files)/doc:element[@name='bitstream']/doc:field[@name='anonymousRead'] = 'false')">
                     <xsl:choose>
                         <!-- one file -> direct link -->
                         <xsl:when test="count(exsl:node-set($files)/doc:element[@name='bitstream']) = 1">
@@ -717,7 +717,7 @@ elg.xml:62: element typeOfVideoContent: Schemas validity error : Element '{http:
                         <xsl:when
                                 test="sum(exsl:node-set($files)/doc:element[@name='bitstream']/doc:field[@name='size']/text()) &lt;= $lr.download.all.limit.max.file.size ">
                             <ms:downloadLocation><xsl:value-of
-                                    select="concat(tokenize(exsl:node-set($files)[1]/doc:element[@name='bitstream'][1]/doc:field[@name='url']/text(), 'bitstream/')[1], 'items/', /doc:metadata/doc:element[@name='others']/doc:field[@name='itemId'], '/download')" /></ms:downloadLocation>
+                                    select="concat(fn:getProperty('dspace.ui.url'), '/items/', /doc:metadata/doc:element[@name='others']/doc:field[@name='itemId'], '/download')" /></ms:downloadLocation>
                         </xsl:when>
                     </xsl:choose>
                 </xsl:if>
