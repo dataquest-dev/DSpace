@@ -36,7 +36,6 @@ public class MultipleParallelImportMetadataSourceServiceImplTest {
     @Before
     public void setUp() throws Exception {
         MetadataSourceException noAnswer = new MetadataSourceException("Read timed out");
-        when(broken.getRecordsCount(DOI)).thenThrow(noAnswer);
         when(broken.getRecords(DOI, 0, 10)).thenThrow(noAnswer);
         when(broken.getRecord(DOI)).thenThrow(noAnswer);
     }
@@ -44,18 +43,16 @@ public class MultipleParallelImportMetadataSourceServiceImplTest {
     @Test
     public void testRecordOfTheOtherSourceIsFound() throws Exception {
         ImportRecord record = new ImportRecord(List.of());
-        when(working.getRecordsCount(DOI)).thenReturn(1);
         when(working.getRecords(DOI, 0, 10)).thenReturn(List.of(record));
         when(working.getRecord(DOI)).thenReturn(record);
 
-        assertEquals(1, both.getRecordsCount(DOI));
         assertEquals(List.of(record), List.copyOf(both.getRecords(DOI, 0, 10)));
         assertSame(record, both.getRecord(DOI));
     }
 
     @Test
     public void testFailureIsReportedWhenNothingWasFound() {
-        assertThrows(RuntimeException.class, () -> both.getRecordsCount(DOI));
+        assertThrows(RuntimeException.class, () -> both.getRecords(DOI, 0, 10));
         assertThrows(RuntimeException.class, () -> both.getRecord(DOI));
     }
 }

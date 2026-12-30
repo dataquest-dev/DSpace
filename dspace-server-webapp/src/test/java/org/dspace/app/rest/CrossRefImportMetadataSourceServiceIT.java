@@ -155,11 +155,32 @@ public class CrossRefImportMetadataSourceServiceIT extends AbstractLiveImportInt
         assertSearchFindsRecords(0, 1000);
     }
 
+    @Test
+    public void crossRefImportMetadataShorterLimitForDoiTest() throws Exception {
+        HttpServer server = startCrossref(4000, 0);
+        try {
+            assertEquals(2, crossRefServiceImpl.getRecords("test query", 0, 2).size());
+            assertThrows(MetadataSourceException.class, () -> crossRefServiceImpl.getRecord("10.26693/jmbs01.02.184"));
+        } finally {
+            stopCrossref(server);
+        }
+    }
+
+    private void assertSearchFindsRecords(long delay, long pause) throws Exception {
+        HttpServer server = startCrossref(delay, pause);
+        try {
+            assertEquals(2, crossRefServiceImpl.getRecords("test query", 0, 2).size());
+            assertEquals(10, crossRefServiceImpl.getRecordsCount("test query"));
+        } finally {
+            stopCrossref(server);
+        }
+    }
+
     /**
      * @param delay how long Crossref prepares an answer, in milliseconds
      * @param pause Crossref refuses a request that comes sooner after the previous one, in milliseconds
      */
-    private void assertSearchFindsRecords(long delay, long pause) throws Exception {
+    private HttpServer startCrossref(long delay, long pause) throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         try (InputStream crossRefResp = getClass().getResourceAsStream("crossRef-test.json")) {
             byte[] body = IOUtils.toByteArray(crossRefResp);
@@ -176,15 +197,15 @@ public class CrossRefImportMetadataSourceServiceIT extends AbstractLiveImportInt
                 exchange.getResponseBody().write(body);
                 exchange.close();
             });
-            server.start();
-            crossRefServiceImpl.setUrl("http://localhost:" + server.getAddress().getPort() + "/works");
-
-            assertEquals(2, crossRefServiceImpl.getRecords("test query", 0, 2).size());
-            assertEquals(10, crossRefServiceImpl.getRecordsCount("test query"));
-        } finally {
-            crossRefServiceImpl.setUrl(configurationService.getProperty("crossref.url"));
-            server.stop(0);
         }
+        server.start();
+        crossRefServiceImpl.setUrl("http://localhost:" + server.getAddress().getPort() + "/works");
+        return server;
+    }
+
+    private void stopCrossref(HttpServer server) {
+        crossRefServiceImpl.setUrl(configurationService.getProperty("crossref.url"));
+        server.stop(0);
     }
 
     @Test
@@ -204,8 +225,9 @@ public class CrossRefImportMetadataSourceServiceIT extends AbstractLiveImportInt
         }
     }
 
-    private void assertSearchFails() {
-        assertThrows(MetadataSourceException.class, () -> crossRefServiceImpl.getRecordsCount("test query"));
+    private void assertSearchFails() throws Exception {
+        // The records are asked first. When only the count fails, the records that were found must stay.
+        assertEquals(0, crossRefServiceImpl.getRecordsCount("test query"));
         assertThrows(MetadataSourceException.class, () -> crossRefServiceImpl.getRecords("test query", 0, 2));
         assertThrows(MetadataSourceException.class, () -> crossRefServiceImpl.getRecord("10.26693/jmbs01.02.184"));
     }
