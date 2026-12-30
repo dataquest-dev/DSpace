@@ -60,7 +60,9 @@ import org.dspace.content.Community;
 import org.dspace.content.Item;
 import org.dspace.content.WorkspaceItem;
 import org.dspace.content.service.ItemService;
+import org.dspace.core.Constants;
 import org.dspace.eperson.EPerson;
+import org.dspace.handle.service.HandleService;
 import org.dspace.services.ConfigurationService;
 import org.dspace.xmlworkflow.factory.XmlWorkflowFactory;
 import org.dspace.xmlworkflow.state.Step;
@@ -84,6 +86,9 @@ public class WorkflowItemRestRepositoryIT extends AbstractControllerIntegrationT
 
     @Autowired
     private ItemService itemService;
+
+    @Autowired
+    private HandleService handleService;
 
     @Autowired
     private XmlWorkflowFactory xmlWorkflowFactory;
@@ -2417,5 +2422,89 @@ public class WorkflowItemRestRepositoryIT extends AbstractControllerIntegrationT
                                 metadataValue.getValue().toLowerCase().contains("embargo")
                 );
         assertTrue("The item should have provenance metadata containing 'embargo'.", hasEmbargoProvenance);
+    }
+
+    /**
+     * The page that shows a submission reads the item, the list of its files and the files. The reviewer and
+     * the author can open them and nobody else can.
+     */
+    @Test
+    public void itemInReviewIsReadableOnlyForItsReviewerAndAuthorTest() throws Exception {
+        context.turnOffAuthorisationSystem();
+        EPerson submitter = createEPerson("submitter@example.com");
+        EPerson reviewer = createEPerson("reviewer@example.com");
+        Collection collection = createCollection(reviewer);
+        context.setCurrentUser(submitter);
+        ClaimedTask claimedTask;
+        try (InputStream file = IOUtils.toInputStream("text", Charset.defaultCharset())) {
+            claimedTask = ClaimedTaskBuilder.createClaimedTask(context, collection, reviewer)
+                    .withTitle("Item in review").withIssueDate("2026").withFulltext("file.txt", "/file.txt", file)
+                    .build();
+        }
+        XmlWorkflowItem workflowItem = claimedTask.getWorkflowItem();
+        List<String> urls = getUrlsOfUnpublishedItem(workflowItem.getItem());
+        urls.add("/api/workflow/workflowitems/" + workflowItem.getID());
+        urls.add("/api/workflow/workflowitems/" + workflowItem.getID() + "/item");
+        context.restoreAuthSystemState();
+
+        checkReadableOnlyFor(urls, reviewer, submitter);
+    }
+
+    /**
+     * The same for a submission that its author did not deposit yet.
+     */
+    @Test
+    public void draftIsReadableOnlyForItsAuthorTest() throws Exception {
+        context.turnOffAuthorisationSystem();
+        EPerson submitter = createEPerson("submitter@example.com");
+        Collection collection = createCollection(createEPerson("reviewer@example.com"));
+        context.setCurrentUser(submitter);
+        WorkspaceItem workspaceItem;
+        try (InputStream file = IOUtils.toInputStream("text", Charset.defaultCharset())) {
+            workspaceItem = WorkspaceItemBuilder.createWorkspaceItem(context, collection)
+                    .withTitle("Draft").withIssueDate("2026").withFulltext("file.txt", "/file.txt", file)
+                    .build();
+        }
+        List<String> urls = getUrlsOfUnpublishedItem(workspaceItem.getItem());
+        urls.add("/api/submission/workspaceitems/" + workspaceItem.getID());
+        urls.add("/api/submission/workspaceitems/" + workspaceItem.getID() + "/item");
+        context.restoreAuthSystemState();
+
+        checkReadableOnlyFor(urls, submitter);
+    }
+
+    private EPerson createEPerson(String email) throws Exception {
+        return EPersonBuilder.createEPerson(context).withEmail(email).withPassword(password).build();
+    }
+
+    private Collection createCollection(EPerson reviewer) throws Exception {
+        parentCommunity = CommunityBuilder.createCommunity(context).withName("Parent Community").build();
+        return CollectionBuilder.createCollection(context, parentCommunity).withName("Collection")
+                .withWorkflowGroup(1, reviewer).build();
+    }
+
+    private List<String> getUrlsOfUnpublishedItem(Item item) throws Exception {
+        String handle = item.getHandle() != null ? item.getHandle() : handleService.createHandle(context, item);
+        Bitstream bitstream = itemService.getBundles(item, Constants.CONTENT_BUNDLE_NAME).get(0).getBitstreams().get(0);
+        return new ArrayList<>(List.of(
+                "/api/core/items/" + item.getID(),
+                "/api/core/items/" + item.getID() + "/bundles",
+                "/api/core/metadatabitstreams/search/byHandle?handle=" + handle,
+                "/api/core/bitstreams/" + bitstream.getID(),
+                "/api/core/bitstreams/" + bitstream.getID() + "/content"));
+    }
+
+    private void checkReadableOnlyFor(List<String> urls, EPerson... readers) throws Exception {
+        String strangerToken = getAuthToken(eperson.getEmail(), password);
+        for (String url : urls) {
+            getClient().perform(get(url)).andExpect(status().isUnauthorized());
+            getClient(strangerToken).perform(get(url)).andExpect(status().isForbidden());
+        }
+        for (EPerson reader : readers) {
+            String readerToken = getAuthToken(reader.getEmail(), password);
+            for (String url : urls) {
+                getClient(readerToken).perform(get(url)).andExpect(status().isOk());
+            }
+        }
     }
 }
