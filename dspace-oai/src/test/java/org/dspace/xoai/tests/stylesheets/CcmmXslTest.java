@@ -1791,6 +1791,18 @@ public class CcmmXslTest extends AbstractXSLTest {
     }
 
     @Test
+    public void ccmmResourceIsNotAServiceWithTheNameInTheQuery() throws Exception {
+        String service = "https://example.org/run?filename=a.txt";
+        String resource = "https://example.org/run/a.txt";
+        String record = add(fixture(MAIN), "local", field("featuredService.kontext", "none", "Search|" + service));
+        String result = ccmmOf(add(record, "dc", field("relation.haspart", "none", resource)));
+        assertThat(result, is(ccmm().withXPath(
+            "count(//ccmm:access_service[ccmm:iri='" + service + "'])", equalTo("1"))));
+        assertThat(result, is(ccmm().withXPath(
+            "count(//ccmm:related_resource[ccmm:iri='" + resource + "'])", equalTo("1"))));
+    }
+
+    @Test
     public void ccmmAccessUrlCarriesTheConfiguredAnchor() throws Exception {
         String result = apply("ccmm.xsl").withProperty(ANCHOR, "files").to(resource(MAIN));
         assertThat(result, is(ccmm().withXPath(

@@ -24,6 +24,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Arrays;
@@ -80,6 +81,17 @@ public class PreviewContentServiceImplTest {
     public void textHasNoNulCharacters() throws Exception {
         assertEquals("text\n", previewText("text/plain", "t\0e\0x\0t\0"));
         assertEquals("<p>text</p>\n", htmlPreview("<p>te\0xt</p>"));
+    }
+
+    @Test
+    public void textInUtf16IsDecoded() throws Exception {
+        String text = "\u017elu\u0165ou\u010dk\u00fd\r\nk\u016f\u0148";
+        for (Charset charset : List.of(StandardCharsets.UTF_16LE, StandardCharsets.UTF_16BE)) {
+            // the byte order mark and the text
+            byte[] content = ("\uFEFF" + text).getBytes(charset);
+
+            assertEquals("\u017elu\u0165ou\u010dk\u00fd\nk\u016f\u0148\n", previewText("text/plain", content));
+        }
     }
 
     @Test
@@ -375,8 +387,12 @@ public class PreviewContentServiceImplTest {
     }
 
     private String previewText(String mimeType, String content) throws Exception {
+        return previewText(mimeType, content.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String previewText(String mimeType, byte[] content) throws Exception {
         File file = folder.newFile();
-        Files.write(file.toPath(), content.getBytes(StandardCharsets.UTF_8));
+        Files.write(file.toPath(), content);
         return preview(mimeType, "file.txt", file).get(0).content;
     }
 
