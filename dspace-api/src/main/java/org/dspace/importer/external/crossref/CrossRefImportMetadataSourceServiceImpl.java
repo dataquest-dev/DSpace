@@ -45,6 +45,10 @@ public class CrossRefImportMetadataSourceServiceImpl extends AbstractImportMetad
 
     private final static Logger log = LogManager.getLogger();
 
+    /** Crossref needs several seconds for a search by title, but it finds a DOI within a second */
+    private static final int SEARCH_TIMEOUT = 10000;
+    private static final int DOI_TIMEOUT = 3000;
+
     private String url;
 
     @Autowired
@@ -156,7 +160,7 @@ public class CrossRefImportMetadataSourceServiceImpl extends AbstractImportMetad
                 uriBuilder.addParameter("offset", start.toString());
             }
             Map<String, Map<String, String>> params = new HashMap<String, Map<String,String>>();
-            String response = liveImportClient.executeHttpGetRequest(1000, uriBuilder.toString(), params);
+            String response = liveImportClient.executeHttpGetOrFail(SEARCH_TIMEOUT, uriBuilder.toString(), params);
             JsonNode jsonNode = convertStringJsonToJsonNode(response);
             Iterator<JsonNode> nodes = jsonNode.at("/message/items").iterator();
             while (nodes.hasNext()) {
@@ -195,7 +199,7 @@ public class CrossRefImportMetadataSourceServiceImpl extends AbstractImportMetad
             String ID = URLDecoder.decode(query.getParameterAsClass("id", String.class), "UTF-8");
             uriBuilder.setPath(uriBuilder.getPath() + "/" + ID);
             Map<String, Map<String, String>> params = new HashMap<String, Map<String,String>>();
-            String responseString = liveImportClient.executeHttpGetRequest(1000, uriBuilder.toString(), params);
+            String responseString = liveImportClient.executeHttpGetOrFail(DOI_TIMEOUT, uriBuilder.toString(), params);
             JsonNode jsonNode = convertStringJsonToJsonNode(responseString);
             JsonNode messageNode = jsonNode.at("/message");
             if (!messageNode.isMissingNode()) {
@@ -249,7 +253,7 @@ public class CrossRefImportMetadataSourceServiceImpl extends AbstractImportMetad
                 uriBuilder.addParameter("query.bibliographic", bibliographics);
             }
             Map<String, Map<String, String>> params = new HashMap<String, Map<String,String>>();
-            String resp = liveImportClient.executeHttpGetRequest(1000, uriBuilder.toString(), params);
+            String resp = liveImportClient.executeHttpGetOrFail(SEARCH_TIMEOUT, uriBuilder.toString(), params);
             JsonNode jsonNode = convertStringJsonToJsonNode(resp);
             Iterator<JsonNode> nodes = jsonNode.at("/message/items").iterator();
             while (nodes.hasNext()) {
@@ -289,7 +293,8 @@ public class CrossRefImportMetadataSourceServiceImpl extends AbstractImportMetad
             URIBuilder uriBuilder = new URIBuilder(url);
             uriBuilder.addParameter("query", query.getParameterAsClass("query", String.class));
             Map<String, Map<String, String>> params = new HashMap<String, Map<String,String>>();
-            String responseString = liveImportClient.executeHttpGetRequest(1000, uriBuilder.toString(), params);
+            String responseString =
+                liveImportClient.executeHttpGetRequest(SEARCH_TIMEOUT, uriBuilder.toString(), params);
             JsonNode jsonNode = convertStringJsonToJsonNode(responseString);
             return jsonNode.at("/message/total-results").asInt();
         }
