@@ -117,6 +117,7 @@
     </element>
     <element name="others">
         <field name="handle">123456789/9999</field>
+        <field name="itemId">5a1b8c1e-2f0d-4a55-9a53-1d2f4c1e7a90</field>
         <field name="identifier">oai:repository.example.org:123456789/9999</field>
         <field name="lastModifyDate">2025-01-15 10:00:00.000</field>
     </element>
