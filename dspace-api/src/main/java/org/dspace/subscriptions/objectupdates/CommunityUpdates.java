@@ -7,13 +7,10 @@
  */
 package org.dspace.subscriptions.objectupdates;
 
-import java.util.List;
-
 import org.dspace.content.DSpaceObject;
 import org.dspace.core.Context;
 import org.dspace.discovery.DiscoverQuery;
 import org.dspace.discovery.DiscoverResult;
-import org.dspace.discovery.IndexableObject;
 import org.dspace.discovery.SearchService;
 import org.dspace.discovery.SearchServiceException;
 import org.dspace.eperson.FrequencyType;
@@ -32,15 +29,15 @@ public class CommunityUpdates implements DSpaceObjectUpdates {
     private SearchService searchService;
 
     @Override
-    @SuppressWarnings("rawtypes")
-    public List<IndexableObject> findUpdates(Context context, DSpaceObject dSpaceObject, String frequency)
+    public DiscoverResult findUpdates(Context context, DSpaceObject dSpaceObject, String frequency)
             throws SearchServiceException {
         DiscoverQuery discoverQuery = new DiscoverQuery();
         getDefaultFilterQueries().stream().forEach(fq -> discoverQuery.addFilterQueries(fq));
         discoverQuery.addFilterQueries("location.comm:(" + dSpaceObject.getID() + ")");
         discoverQuery.addFilterQueries("lastModified:" + FrequencyType.findLastFrequency(frequency));
-        DiscoverResult discoverResult = searchService.search(context, discoverQuery);
-        return discoverResult.getIndexableObjects();
+        discoverQuery.setSortField("lastModified", DiscoverQuery.SORT_ORDER.desc);
+        discoverQuery.setMaxResults(MAX_UPDATES);
+        return searchService.search(context, discoverQuery);
     }
 
 }

@@ -8,6 +8,7 @@
 package org.dspace.authorize.dao.impl;
 
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
@@ -441,20 +442,15 @@ public class ResourcePolicyDAOImpl extends AbstractHibernateDAO<ResourcePolicy> 
     private String buildDatePresenceWhere(Boolean hasStartDate, Boolean hasEndDate) {
         if (hasStartDate == null && hasEndDate == null) {
             return " WHERE rp.startDate IS NOT NULL OR rp.endDate IS NOT NULL";
-        } else if (Boolean.TRUE.equals(hasStartDate) && Boolean.TRUE.equals(hasEndDate)) {
-            return " WHERE rp.startDate IS NOT NULL AND rp.endDate IS NOT NULL";
-        } else if (Boolean.TRUE.equals(hasStartDate) && hasEndDate == null) {
-            return " WHERE rp.startDate IS NOT NULL";
-        } else if (hasStartDate == null && Boolean.TRUE.equals(hasEndDate)) {
-            return " WHERE rp.endDate IS NOT NULL";
-        } else if (Boolean.TRUE.equals(hasStartDate) && Boolean.FALSE.equals(hasEndDate)) {
-            return " WHERE rp.startDate IS NOT NULL AND rp.endDate IS NULL";
-        } else if (Boolean.FALSE.equals(hasStartDate) && Boolean.TRUE.equals(hasEndDate)) {
-            return " WHERE rp.startDate IS NULL AND rp.endDate IS NOT NULL";
-        } else if (Boolean.FALSE.equals(hasStartDate) && Boolean.FALSE.equals(hasEndDate)) {
-            return " WHERE rp.startDate IS NULL AND rp.endDate IS NULL";
         }
-        return "";
+        List<String> conditions = new ArrayList<>();
+        if (hasStartDate != null) {
+            conditions.add(hasStartDate ? "rp.startDate IS NOT NULL" : "rp.startDate IS NULL");
+        }
+        if (hasEndDate != null) {
+            conditions.add(hasEndDate ? "rp.endDate IS NOT NULL" : "rp.endDate IS NULL");
+        }
+        return " WHERE " + String.join(" AND ", conditions);
     }
 
     @Override

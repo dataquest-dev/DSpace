@@ -12,7 +12,10 @@ import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.partitioningBy;
 import static java.util.stream.Collectors.toList;
 import static org.apache.commons.lang.StringUtils.EMPTY;
+import static org.dspace.subscriptions.service.DSpaceObjectUpdates.MAX_UPDATES;
 
+import java.sql.SQLException;
+import java.text.MessageFormat;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
@@ -37,6 +40,7 @@ import org.apache.logging.log4j.Logger;
 import org.dspace.content.Collection;
 import org.dspace.content.Community;
 import org.dspace.content.DCDate;
+import org.dspace.content.DSpaceObject;
 import org.dspace.content.Item;
 import org.dspace.content.MetadataValue;
 import org.dspace.content.crosswalk.SubscriptionDsoMetadataForEmailCompose;
@@ -78,6 +82,7 @@ public class ContentGenerator implements SubscriptionGenerator<IndexableObject> 
         "org.dspace.subscriptions.ContentGenerator.community-note-prefix";
     private static final String COMMUNITY_NOTE_SUFFIX_KEY =
         "org.dspace.subscriptions.ContentGenerator.community-note-suffix";
+    private static final String MORE_ITEMS_KEY = "org.dspace.subscriptions.ContentGenerator.more-items";
     private static final String LINE_SEPARATOR = System.lineSeparator();
 
     private static <T> Predicate<T> distinctByKey(Function<? super T, ?> keyExtractor) {
@@ -88,7 +93,8 @@ public class ContentGenerator implements SubscriptionGenerator<IndexableObject> 
     @Override
     public void notifyForSubscriptions(Context context, EPerson ePerson,
                                        Map<Community, List<IndexableObject>> commMap,
-                                       Map<Collection, List<IndexableObject>> collMap) {
+                                       Map<Collection, List<IndexableObject>> collMap,
+                                       Map<DSpaceObject, Long> totals) {
         try {
             if (Objects.nonNull(ePerson)) {
                 Locale supportedLocale = I18nUtil.getEPersonLocale(ePerson);
@@ -106,8 +112,10 @@ public class ContentGenerator implements SubscriptionGenerator<IndexableObject> 
                     collMap.values().forEach(allItems::addAll);
                 }
 
-                Map<Boolean, List<IndexableObject>> partitionedItems = allItems.stream()
+                List<IndexableObject> listedItems = allItems.stream()
                     .filter(distinctByKey(IndexableObject::getID))
+                    .collect(toList());
+                Map<Boolean, List<IndexableObject>> partitionedItems = listedItems.stream()
                     .collect(partitioningBy(obj -> isNewItem((Item) obj.getIndexedObject())));
 
                 Map<Collection, List<IndexableObject>> newItemsByCollection = partitionedItems.get(true).stream()
@@ -126,7 +134,8 @@ public class ContentGenerator implements SubscriptionGenerator<IndexableObject> 
                     return;
                 }
                 email.addArgument(intro);
-                email.addArgument(combinedSection);
+                email.addArgument(combinedSection
+                    + buildMoreItemsNote(context, listedItems, totals, supportedLocale));
                 email.send();
             }
         } catch (Exception e) {
@@ -207,6 +216,32 @@ public class ContentGenerator implements SubscriptionGenerator<IndexableObject> 
                 sb.append(buildItemsBlock(modifiedItems));
             }
             sb.append(LINE_SEPARATOR);
+        }
+        return sb.toString();
+    }
+
+    private String buildMoreItemsNote(Context context, List<IndexableObject> listedItems,
+                                      Map<DSpaceObject, Long> totals, Locale locale) throws SQLException {
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<DSpaceObject, Long> entry : totals.entrySet()) {
+            DSpaceObject dso = entry.getKey();
+            if (entry.getValue() <= MAX_UPDATES) {
+                continue;
+            }
+            // another subscription can list more items of the same collection or community
+            int listed = 0;
+            for (IndexableObject obj : listedItems) {
+                Item item = (Item) obj.getIndexedObject();
+                if (item.getCollections().contains(dso) || itemService.getCommunities(context, item).contains(dso)) {
+                    listed++;
+                }
+            }
+            long notListed = entry.getValue() - Math.max(MAX_UPDATES, listed);
+            if (notListed > 0) {
+                sb.append(MessageFormat.format(I18nUtil.getMessage(MORE_ITEMS_KEY, locale),
+                                               MAX_UPDATES, dso.getName(), notListed))
+                    .append(LINE_SEPARATOR);
+            }
         }
         return sb.toString();
     }

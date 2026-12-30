@@ -374,6 +374,8 @@
                         <ref bean="sortDateAccessioned"/>
                         <ref bean="sortScore"/>
                         <ref bean="sortTitle"/>
+                        <ref bean="sortTitleDesc" />
+                        <ref bean="sortDateIssuedAsc" />
                         <ref bean="sortDateIssued"/>
                     </list>
                 </property>
@@ -400,6 +402,8 @@
                         <ref bean="sortDateAccessioned"/>
                         <ref bean="sortScore"/>
                         <ref bean="sortTitle"/>
+                        <ref bean="sortTitleDesc" />
+                        <ref bean="sortDateIssuedAsc" />
                         <ref bean="sortDateIssued"/>
                     </list>
                 </property>
@@ -464,6 +468,8 @@
                     <list>
                         <ref bean="sortScore" />
                         <ref bean="sortTitle" />
+                        <ref bean="sortTitleDesc" />
+                        <ref bean="sortDateIssuedAsc" />
                         <ref bean="sortDateIssued" />
                         <ref bean="sortDateAccessioned"/>
                     </list>
@@ -603,6 +609,8 @@
                     <list>
                         <ref bean="sortScore" />
                         <ref bean="sortTitle" />
+                        <ref bean="sortTitleDesc" />
+                        <ref bean="sortDateIssuedAsc" />
                         <ref bean="sortDateIssued" />
                         <ref bean="sortDateAccessioned"/>
                     </list>
@@ -752,6 +760,8 @@
                     <list>
                         <ref bean="sortScore" />
                         <ref bean="sortTitle" />
+                        <ref bean="sortTitleDesc" />
+                        <ref bean="sortDateIssuedAsc" />
                         <ref bean="sortDateIssued" />
                         <ref bean="sortDateAccessioned"/>
                     </list>
@@ -881,6 +891,8 @@
                         <ref bean="sortLastModified" />
                         <ref bean="sortScore" />
                         <ref bean="sortTitle" />
+                        <ref bean="sortTitleDesc" />
+                        <ref bean="sortDateIssuedAsc" />
                         <ref bean="sortDateIssued" />
                     </list>
                 </property>
@@ -1032,6 +1044,8 @@
                         <ref bean="sortLastModified" />
                         <ref bean="sortScore" />
                         <ref bean="sortTitle" />
+                        <ref bean="sortTitleDesc" />
+                        <ref bean="sortDateIssuedAsc" />
                         <ref bean="sortDateIssued" />
                     </list>
                 </property>
@@ -1107,6 +1121,8 @@
                     <list>
                         <ref bean="sortScore" />
                         <ref bean="sortTitle" />
+                        <ref bean="sortTitleDesc" />
+                        <ref bean="sortDateIssuedAsc" />
                         <ref bean="sortDateIssued" />
                     </list>
                 </property>
@@ -1182,6 +1198,8 @@
                     <list>
                         <ref bean="sortScore" />
                         <ref bean="sortTitle" />
+                        <ref bean="sortTitleDesc" />
+                        <ref bean="sortDateIssuedAsc" />
                         <ref bean="sortDateIssued" />
                     </list>
                 </property>
@@ -1266,6 +1284,8 @@
                     <list>
                         <ref bean="sortScore" />
                         <ref bean="sortTitle" />
+                        <ref bean="sortTitleDesc" />
+                        <ref bean="sortDateIssuedAsc" />
                         <ref bean="sortDateIssued" />
                         <ref bean="sortDateAccessioned"/>
                     </list>
@@ -1336,6 +1356,8 @@
                     <list>
                         <ref bean="sortScore" />
                         <ref bean="sortTitle" />
+                        <ref bean="sortTitleDesc" />
+                        <ref bean="sortDateIssuedAsc" />
                         <ref bean="sortDateIssued" />
                         <ref bean="sortDateAccessioned"/>
                     </list>

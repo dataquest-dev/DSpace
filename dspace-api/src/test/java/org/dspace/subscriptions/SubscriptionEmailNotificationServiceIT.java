@@ -7,7 +7,11 @@
  */
 package org.dspace.subscriptions;
 
+import static java.time.temporal.ChronoUnit.DAYS;
 import static java.time.temporal.ChronoUnit.SECONDS;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
@@ -519,6 +523,61 @@ public class SubscriptionEmailNotificationServiceIT extends AbstractIntegrationT
 
 
     @Test
+    public void testSubscriptionToCollectionListsMoreThanTenItems() throws Exception {
+        context.turnOffAuthorisationSystem();
+        subscribeTo(col);
+        createNewItems(12, yesterday);
+        context.restoreAuthSystemState();
+
+        assertMailListsTwelveItems();
+    }
+
+    @Test
+    public void testSubscriptionToCommunityListsMoreThanTenItems() throws Exception {
+        context.turnOffAuthorisationSystem();
+        subscribeTo(com);
+        createNewItems(12, yesterday);
+        context.restoreAuthSystemState();
+
+        assertMailListsTwelveItems();
+    }
+
+    @Test
+    public void testMailTellsHowManyItemsAreNotListed() throws Exception {
+        context.turnOffAuthorisationSystem();
+        subscribeTo(col);
+        createNewItems(2, yesterday.truncatedTo(DAYS));
+        createNewItems(100, yesterday);
+        context.restoreAuthSystemState();
+
+        subscriptionEmailNotificationService.perform(context, null, "content", "D");
+
+        String body = GreenMailUtil.getBody(greenMail.getReceivedMessages()[0]);
+        assertThat(body, containsString("New Items (100):"));
+        assertThat(body, not(containsString("from " + yesterday.truncatedTo(DAYS))));
+        assertThat(body, containsString(
+            "The latest 100 items of \"Test Collection\" are listed, 2 more are in the repository."));
+    }
+
+    @Test
+    public void testMailDoesNotCountItemsListedByAnotherSubscription() throws Exception {
+        context.turnOffAuthorisationSystem();
+        subscribeTo(com);
+        subscribeTo(col);
+        createNewItems(col, 2, yesterday.truncatedTo(DAYS));
+        createNewItems(CollectionBuilder.createCollection(context, com).withName("Big Collection").build(),
+                       100, yesterday);
+        context.restoreAuthSystemState();
+
+        subscriptionEmailNotificationService.perform(context, null, "content", "D");
+
+        String body = GreenMailUtil.getBody(greenMail.getReceivedMessages()[0]);
+        assertThat(body, containsString("New Items (100):"));
+        assertThat(body, containsString("New Items (2):"));
+        assertThat(body, not(containsString("more are in the repository")));
+    }
+
+    @Test
     public void testNoEmailSentWhenNoUpdates() throws Exception {
         context.turnOffAuthorisationSystem();
         subscribeTo(col);
@@ -528,6 +587,31 @@ public class SubscriptionEmailNotificationServiceIT extends AbstractIntegrationT
 
         MimeMessage[] receivedMessages = greenMail.getReceivedMessages();
         assertEquals(0, receivedMessages.length);
+    }
+
+    private void createNewItems(int count, ZonedDateTime date) throws Exception {
+        createNewItems(col, count, date);
+    }
+
+    private void createNewItems(Collection collection, int count, ZonedDateTime date) throws Exception {
+        for (int i = 1; i <= count; i++) {
+            ItemBuilder.createItem(context, collection)
+                       .withTitle("Item " + i + " from " + date)
+                       .withDateAccessioned(date.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME))
+                       .withLastModified(date.toInstant())
+                       .build();
+        }
+    }
+
+    private void assertMailListsTwelveItems() throws Exception {
+        subscriptionEmailNotificationService.perform(context, null, "content", "D");
+
+        String body = GreenMailUtil.getBody(greenMail.getReceivedMessages()[0]);
+        assertThat(body, containsString("New Items (12):"));
+        for (int i = 1; i <= 12; i++) {
+            assertThat(body, containsString("Item " + i + " from "));
+        }
+        assertThat(body, not(containsString("more are in the repository")));
     }
 
     private void subscribeTo(Collection collection) throws Exception {

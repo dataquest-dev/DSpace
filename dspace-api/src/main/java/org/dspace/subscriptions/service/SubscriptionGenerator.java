@@ -12,6 +12,7 @@ import java.util.Map;
 
 import org.dspace.content.Collection;
 import org.dspace.content.Community;
+import org.dspace.content.DSpaceObject;
 import org.dspace.core.Context;
 import org.dspace.eperson.EPerson;
 
@@ -23,6 +24,9 @@ import org.dspace.eperson.EPerson;
  */
 public interface SubscriptionGenerator<T> {
 
+    /**
+     * @param totals number of all updates by the subscribed object, the lists have only the latest ones
+     */
     void notifyForSubscriptions(Context c, EPerson ePerson, Map<Community, List<T>> comm,
-                                Map<Collection, List<T>> coll);
+                                Map<Collection, List<T>> coll, Map<DSpaceObject, Long> totals);
 }
