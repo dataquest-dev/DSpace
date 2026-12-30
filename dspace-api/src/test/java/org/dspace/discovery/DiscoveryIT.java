@@ -58,6 +58,7 @@ import org.dspace.builder.ItemBuilder;
 import org.dspace.builder.PoolTaskBuilder;
 import org.dspace.builder.WorkflowItemBuilder;
 import org.dspace.builder.WorkspaceItemBuilder;
+import org.dspace.content.Bundle;
 import org.dspace.content.Collection;
 import org.dspace.content.Community;
 import org.dspace.content.DSpaceObject;
@@ -1009,17 +1010,19 @@ public class DiscoveryIT extends AbstractIntegrationTestWithDatabase {
         context.restoreAuthSystemState();
 
         // The list of the files is then [null, file]
-        setOrderOfAllFiles(1);
-        assertNull(context.reloadEntity(item).getBundles().get(0).getBitstreams().get(0));
+        Bundle bundle = item.getBundles().get(0);
+        setOrderOfTheFile(bundle, 1);
+        assertNull(context.reloadEntity(bundle).getBitstreams().get(0));
         indexer.updateIndex(context, true);
         Object embargoEnd = getIndexedField(item, "embargo_end_dt");
-        setOrderOfAllFiles(0);
+        setOrderOfTheFile(bundle, 0);
         assertNotNull(embargoEnd);
     }
 
-    private void setOrderOfAllFiles(int order) throws Exception {
+    private void setOrderOfTheFile(Bundle bundle, int order) throws Exception {
         ((HibernateDBConnection) CoreHelpers.getDBConnection(context)).getSession()
-            .createNativeMutationQuery("UPDATE bundle2bitstream SET bitstream_order = " + order).executeUpdate();
+            .createNativeMutationQuery("UPDATE bundle2bitstream SET bitstream_order = :order WHERE bundle_id = :bundle")
+            .setParameter("order", order).setParameter("bundle", bundle.getID()).executeUpdate();
         context.commit();
         context.uncacheEntities();
     }
