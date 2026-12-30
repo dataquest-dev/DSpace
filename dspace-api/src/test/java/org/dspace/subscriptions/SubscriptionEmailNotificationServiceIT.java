@@ -560,6 +560,24 @@ public class SubscriptionEmailNotificationServiceIT extends AbstractIntegrationT
     }
 
     @Test
+    public void testMailDoesNotCountItemsListedByAnotherSubscription() throws Exception {
+        context.turnOffAuthorisationSystem();
+        subscribeTo(com);
+        subscribeTo(col);
+        createNewItems(col, 2, yesterday.truncatedTo(DAYS));
+        createNewItems(CollectionBuilder.createCollection(context, com).withName("Big Collection").build(),
+                       100, yesterday);
+        context.restoreAuthSystemState();
+
+        subscriptionEmailNotificationService.perform(context, null, "content", "D");
+
+        String body = GreenMailUtil.getBody(greenMail.getReceivedMessages()[0]);
+        assertThat(body, containsString("New Items (100):"));
+        assertThat(body, containsString("New Items (2):"));
+        assertThat(body, not(containsString("more are in the repository")));
+    }
+
+    @Test
     public void testNoEmailSentWhenNoUpdates() throws Exception {
         context.turnOffAuthorisationSystem();
         subscribeTo(col);
@@ -572,8 +590,12 @@ public class SubscriptionEmailNotificationServiceIT extends AbstractIntegrationT
     }
 
     private void createNewItems(int count, ZonedDateTime date) throws Exception {
+        createNewItems(col, count, date);
+    }
+
+    private void createNewItems(Collection collection, int count, ZonedDateTime date) throws Exception {
         for (int i = 1; i <= count; i++) {
-            ItemBuilder.createItem(context, col)
+            ItemBuilder.createItem(context, collection)
                        .withTitle("Item " + i + " from " + date)
                        .withDateAccessioned(date.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME))
                        .withLastModified(date.toInstant())
