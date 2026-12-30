@@ -18,6 +18,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -293,13 +295,15 @@ public class HandleRestRepository extends  DSpaceRestRepository<HandleRest, Inte
         DSpaceObjectService<DSpaceObject> dsoService =
             ContentServiceFactory.getInstance().getDSpaceObjectService(dso);
         String newLink = handleService.getCanonicalForm(newHandle);
+        Pattern oldLinks = getLinkPattern(oldHandle);
         boolean replaced = false;
         for (MetadataValue uri : dsoService.getMetadata(dso, "dc", "identifier", "uri", Item.ANY)) {
-            String oldLink = uri.getValue();
-            if (!StringUtils.endsWithAny(oldLink, "/" + oldHandle, ":" + oldHandle)) {
+            String oldLink = StringUtils.defaultString(uri.getValue());
+            Matcher matcher = oldLinks.matcher(oldLink);
+            if (!matcher.matches()) {
                 continue;
             }
-            uri.setValue(newLink);
+            uri.setValue(newLink + matcher.group("rest"));
             dsoService.setMetadataModified(dso);
             replaced = true;
             if (archive) {
@@ -310,6 +314,16 @@ public class HandleRestRepository extends  DSpaceRestRepository<HandleRest, Inte
             dsoService.addMetadata(context, dso, "dc", "identifier", "uri", null, newLink);
         }
         dsoService.update(context, dso);
+    }
+
+    /**
+     * The links of a handle: at a handle resolver or in a repository, whose address can be an older one. A part
+     * identifier or a query can follow.
+     */
+    private Pattern getLinkPattern(String handle) {
+        return Pattern.compile("(hdl:|info:hdl/|https?://hdl\\.handle\\.net/|https?://[^@?#]+/handle/|" +
+            Pattern.quote(handleService.getCanonicalPrefix()) + ")" + Pattern.quote(handle) + "(?<rest>|[@?#].*)",
+            Pattern.CASE_INSENSITIVE);
     }
 
     /**
@@ -454,6 +468,10 @@ public class HandleRestRepository extends  DSpaceRestRepository<HandleRest, Inte
     }
 
     private void checkPrefixConfiguration(String oldPrefix, String newPrefix) {
+        // The prefix ends before the first slash of a handle
+        if (oldPrefix.contains("/")) {
+            throw new HandlePrefixNotChangedException("unknown", oldPrefix);
+        }
         Collection<PIDCommunityConfiguration> communityConfigurations =
             MapUtils.emptyIfNull(PIDConfiguration.getInstance().getPIDCommunityConfigurations()).values();
         for (PIDCommunityConfiguration configuration : communityConfigurations) {

@@ -16,6 +16,7 @@ import java.util.Objects;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
+import org.apache.commons.lang3.StringUtils;
 import org.dspace.app.rest.converter.ConverterService;
 import org.dspace.app.rest.exception.UnprocessableEntityException;
 import org.dspace.app.rest.model.HandleRest;
@@ -79,7 +80,9 @@ public class ClarinHandleImportController {
             handle = handleClarinService.createHandle(context, handleRest.getHandle());
             //set handle attributes
             handle.setResourceTypeId(handleRest.getResourceTypeID());
-            handle.setUrl(handleRest.getUrl());
+            // A handle with an url is external, the text "null" is not an url
+            String url = handleRest.getUrl();
+            handle.setUrl(StringUtils.isBlank(url) || "null".equals(url) ? null : url);
             handle.setDead(handleRest.getDead());
             handle.setDeadSince(handleRest.getDeadSince());
             // Save created handle
