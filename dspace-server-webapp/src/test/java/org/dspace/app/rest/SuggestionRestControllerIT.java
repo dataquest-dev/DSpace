@@ -9,6 +9,7 @@ package org.dspace.app.rest;
 
 import static com.jayway.jsonpath.matchers.JsonPathMatchers.hasJsonPath;
 import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.equalToIgnoringCase;
 import static org.hamcrest.Matchers.is;
 import static org.junit.Assert.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -121,6 +122,34 @@ public class SuggestionRestControllerIT extends AbstractControllerIntegrationTes
                                 hasJsonPath("$.value", is(LANGUAGE_SEARCH_VALUE_VALUE)),
                                 hasJsonPath("$.type", is("vocabularyEntry"))
                         ))));
+    }
+
+    /**
+     * Many languages have Arabic or Chinese in the name, the language itself must not get lost among them
+     */
+    @Test
+    public void testSearchByLanguageFromJson_exactNameIsFirst() throws Exception {
+        String userToken = getAuthToken(eperson.getEmail(), password);
+        for (String language : List.of("Arabic", "chinese")) {
+            getClient(userToken).perform(get("/api/suggestions")
+                            .param("autocompleteCustom", "json_static-iso_langs.json")
+                            .param("searchValue", language))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$._embedded.vocabularyEntryRests[0].display", equalToIgnoringCase(language)));
+        }
+    }
+
+    /**
+     * The start of a name is enough to get the language
+     */
+    @Test
+    public void testSearchByLanguageFromJson_startOfTheName() throws Exception {
+        String userToken = getAuthToken(eperson.getEmail(), password);
+        getClient(userToken).perform(get("/api/suggestions")
+                        .param("autocompleteCustom", "json_static-iso_langs.json")
+                        .param("searchValue", "arab"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$._embedded.vocabularyEntryRests[*].display", Matchers.hasItem("Arabic")));
     }
 
     /**

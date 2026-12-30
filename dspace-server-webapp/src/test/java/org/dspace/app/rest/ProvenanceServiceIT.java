@@ -9,6 +9,7 @@ package org.dspace.app.rest;
 
 import static java.nio.charset.Charset.defaultCharset;
 import static org.apache.commons.io.IOUtils.toInputStream;
+import static org.hamcrest.MatcherAssert.assertThat;
 import static org.springframework.data.rest.webmvc.RestMediaTypes.TEXT_URI_LIST_VALUE;
 import static org.springframework.http.MediaType.parseMediaType;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -22,6 +23,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -267,25 +269,94 @@ public class ProvenanceServiceIT extends AbstractControllerIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON_PATCH_JSON))
                 .andExpect(status().isOk());
 
-        objectCheck(itemService.find(context, item.getID()), ProvenanceExpectedMessages.REMOVE_ITEM_MTD.getTemplate());
+        assertDeleteMessages(ProvenanceExpectedMessages.REMOVE_ITEM_MTD.getTemplate());
+    }
+
+    @Test
+    public void removeWholeItemMetadataFieldTest() throws Exception {
+        context.turnOffAuthorisationSystem();
+        itemService.addMetadata(context, item, "dc", "title", null, null, "Second title");
+        itemService.update(context, item);
+        context.restoreAuthSystemState();
+
+        patchMetadata("/api/core/items/" + item.getID(), new RemoveOperation("/metadata/dc.title"));
+
+        assertDeleteMessages("Item metadata (dc.title: Public item 1, dc.title: Second title) was deleted by ");
+    }
+
+    @Test
+    public void removeWholeProvenanceFieldWritesNoRecordTest() throws Exception {
+        patchMetadata("/api/core/items/" + item.getID(), new RemoveOperation("/metadata/dc.title"));
+
+        patchMetadata("/api/core/items/" + item.getID(), new RemoveOperation("/metadata/dc.description.provenance"));
+
+        assertThat(itemService.getMetadata(itemService.find(context, item.getID()),
+                "dc", "description", "provenance", Item.ANY), Matchers.empty());
+    }
+
+    @Test
+    public void removeWholeIssuedAndApproximateDateTest() throws Exception {
+        removeDates(new RemoveOperation("/metadata/dc.date.issued"),
+                new RemoveOperation("/metadata/local.approximateDate.issued"));
+    }
+
+    @Test
+    public void removeIssuedAndApproximateDateAtIndexTest() throws Exception {
+        removeDates(new RemoveOperation("/metadata/dc.date.issued/0"),
+                new RemoveOperation("/metadata/local.approximateDate.issued/0"));
+    }
+
+    // The edit form sends the changes of all fields in one PATCH
+    @Test
+    public void removeIssuedAndApproximateDateWithOtherChangesTest() throws Exception {
+        removeDates(new RemoveOperation("/metadata/dc.date.issued/0"),
+                new ReplaceOperation("/metadata/dc.title/0", Map.of("value", "New title")),
+                new AddOperation("/metadata/dc.subject/-", Map.of("value", "Subject")),
+                new RemoveOperation("/metadata/local.approximateDate.issued/0"));
+    }
+
+    /**
+     * The issued date is derived from the approximate one whenever the item is saved
+     */
+    private void removeDates(Operation... operations) throws Exception {
+        context.turnOffAuthorisationSystem();
+        itemService.addMetadata(context, item, "local", "approximateDate", "issued", null, "1938, 1945");
+        itemService.update(context, item);
+        context.restoreAuthSystemState();
+        assertThat(getValues("dc.date.issued"), Matchers.contains("1945"));
+
+        patchMetadata("/api/core/items/" + item.getID(), operations);
+
+        assertThat(getValues("dc.date.issued"), Matchers.empty());
+        assertThat(getValues("local.approximateDate.issued"), Matchers.empty());
+        assertDeleteMessages("Item metadata (dc.date.issued: 1945) was deleted by ",
+                "Item metadata (local.approximateDate.issued: 1938, 1945) was deleted by ");
+    }
+
+    private List<String> getValues(String field) throws Exception {
+        return itemService.getMetadataByMetadataString(itemService.find(context, item.getID()), field)
+                .stream().map(MetadataValue::getValue).toList();
     }
 
     @Test
     public void removeBitstreamMetadataTest() throws Exception {
         Bitstream bitstream = createBitstream(item, "test");
+        bitstream.setDescription(context, "test");
 
-        String adminToken = getAuthToken(admin.getEmail(), password);
-        List<Operation> ops = new ArrayList<>();
-        AddOperation addOperation = new AddOperation("/metadata/dc.description", "test");
-        ops.add(addOperation);
-        String patchBody = getPatchContent(ops);
-        getClient(adminToken).perform(patch("/api/core/bitstreams/" + bitstream.getID())
-                        .content(patchBody)
-                        .contentType(MediaType.APPLICATION_JSON_PATCH_JSON))
-                .andExpect(status().isOk());
-        objectCheck(itemService.find(context, item.getID()),
-                ProvenanceExpectedMessages.REMOVE_BITSTREAM_MTD.getTemplate());
+        patchMetadata("/api/core/bitstreams/" + bitstream.getID(), new RemoveOperation("/metadata/dc.description/0"));
 
+        assertDeleteMessages(ProvenanceExpectedMessages.REMOVE_BITSTREAM_MTD.getTemplate());
+        deleteBitstream(bitstream);
+    }
+
+    @Test
+    public void removeWholeBitstreamMetadataFieldTest() throws Exception {
+        Bitstream bitstream = createBitstream(item, "test");
+        bitstream.setDescription(context, "test");
+
+        patchMetadata("/api/core/bitstreams/" + bitstream.getID(), new RemoveOperation("/metadata/dc.description"));
+
+        assertDeleteMessages(ProvenanceExpectedMessages.REMOVE_BITSTREAM_MTD.getTemplate());
         deleteBitstream(bitstream);
     }
 
@@ -303,7 +374,7 @@ public class ProvenanceServiceIT extends AbstractControllerIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON_PATCH_JSON))
                 .andExpect(status().isOk());
         objectCheck(itemService.find(context, item.getID()),
-                ProvenanceExpectedMessages.REMOVE_BITSTREAM_MTD.getTemplate());
+                ProvenanceExpectedMessages.ADD_BITSTREAM_MTD.getTemplate());
     }
 
     @Test
@@ -455,6 +526,25 @@ public class ProvenanceServiceIT extends AbstractControllerIntegrationTest {
         }
         if (!contain) {
             Assert.fail("Metadata provenance do not contain expected data: " + expectedMessage);
+        }
+    }
+
+    private void patchMetadata(String url, Operation... operations) throws Exception {
+        getClient(getAuthToken(admin.getEmail(), password)).perform(patch(url)
+                        .content(getPatchContent(List.of(operations)))
+                        .contentType(MediaType.APPLICATION_JSON_PATCH_JSON))
+                .andExpect(status().isOk());
+    }
+
+    private void assertDeleteMessages(String... expectedMessages) throws Exception {
+        List<String> messages = itemService.getMetadata(itemService.find(context, item.getID()),
+                        "dc", "description", "provenance", Item.ANY).stream()
+                .map(value -> provenanceMetadataModified(value.getValue()))
+                .filter(message -> message.contains(" was deleted "))
+                .toList();
+        assertThat(messages, Matchers.hasSize(expectedMessages.length));
+        for (int i = 0; i < expectedMessages.length; i++) {
+            assertThat(messages.get(i), Matchers.containsString(expectedMessages[i]));
         }
     }
 

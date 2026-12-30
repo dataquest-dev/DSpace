@@ -70,22 +70,26 @@ public class DSpaceObjectMetadataRemoveOperation<R extends DSpaceObject> extends
                         String index) {
         metadataPatchUtils.checkMetadataFieldNotNull(metadataField);
         try {
+            List<MetadataValue> metadataValues = dsoService.getMetadata(dso,
+                    metadataField.getMetadataSchema().getName(), metadataField.getElement(),
+                    metadataField.getQualifier(), Item.ANY);
             if (index == null) {
                 // remove all metadata of this type
                 dsoService.clearMetadata(context, dso, metadataField.getMetadataSchema().getName(),
                         metadataField.getElement(), metadataField.getQualifier(), Item.ANY);
+                // a record about removed provenance would bring its text back
+                if (!"dc.description.provenance".equals(metadataField.toString('.'))) {
+                    provenanceService.removeMetadata(context, dso, metadataValues);
+                }
             } else {
                 // remove metadata at index
-                List<MetadataValue> metadataValues = dsoService.getMetadata(dso,
-                        metadataField.getMetadataSchema().getName(), metadataField.getElement(),
-                        metadataField.getQualifier(), Item.ANY);
                 int indexInt = Integer.parseInt(index);
                 if (indexInt >= 0 && metadataValues.size() > indexInt
                         && metadataValues.get(indexInt) != null) {
                     // remove that metadata
-                    dsoService.removeMetadataValues(context, dso,
-                            Arrays.asList(metadataValues.get(indexInt)));
-                    provenanceService.removeMetadataAtIndex(context, dso, metadataValues, indexInt);
+                    List<MetadataValue> removed = Arrays.asList(metadataValues.get(indexInt));
+                    dsoService.removeMetadataValues(context, dso, removed);
+                    provenanceService.removeMetadata(context, dso, removed);
                 } else {
                     throw new UnprocessableEntityException("UnprocessableEntityException - There is no metadata of " +
                             "this type at that index");

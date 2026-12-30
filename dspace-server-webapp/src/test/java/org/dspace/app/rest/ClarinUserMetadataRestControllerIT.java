@@ -302,6 +302,56 @@ public class ClarinUserMetadataRestControllerIT extends AbstractControllerIntegr
     }
 
     @Test
+    public void manageRefusesAValueLongerThan256Characters() throws Exception {
+        prepareEnvironment("NAME,INTENDED_USE", Confirmation.ALLOW_ANONYMOUS);
+
+        assertTooLongValueRefused("/api/core/clarinusermetadata/manage?bitstreamUUID=" + bitstream.getID());
+    }
+
+    @Test
+    public void manageZipRefusesAValueLongerThan256Characters() throws Exception {
+        Item item = createArchivedItemWithRequiredInfo("NAME,INTENDED_USE");
+
+        assertTooLongValueRefused("/api/core/clarinusermetadata/manage/zip?itemUUID=" + item.getID());
+    }
+
+    @Test
+    public void manageIgnoresALongValueThatTheLicenseDoesNotNeed() throws Exception {
+        prepareEnvironment("NAME", Confirmation.ALLOW_ANONYMOUS);
+
+        getClient().perform(post("/api/core/clarinusermetadata/manage?bitstreamUUID=" + bitstream.getID())
+                        .content(userMetadataBody("INTENDED_USE", "a".repeat(257)))
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    public void manageCountsAnEmojiAsOneCharacter() throws Exception {
+        prepareEnvironment("NAME,INTENDED_USE,ADDRESS", Confirmation.ALLOW_ANONYMOUS);
+
+        // H2 counts an emoji as two characters, so ADDRESS is missing and nothing is stored
+        getClient().perform(post("/api/core/clarinusermetadata/manage?bitstreamUUID=" + bitstream.getID())
+                        .content(userMetadataBody("INTENDED_USE", "\uD83D\uDE00".repeat(256)))
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isBadRequest())
+                .andExpect(status().reason("Missing required user metadata keys for the license."));
+    }
+
+    private void assertTooLongValueRefused(String endpoint) throws Exception {
+        getClient().perform(post(endpoint)
+                        .content(userMetadataBody("INTENDED_USE", "a".repeat(257)))
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isBadRequest())
+                .andExpect(status().reason("The value of INTENDED_USE is too long, the maximum is 256 characters."));
+        assertNoDownloadTokenCreated();
+
+        getClient().perform(post(endpoint)
+                        .content(userMetadataBody("INTENDED_USE", "a".repeat(256)))
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     public void notAuthorizedUser_manageUserMetadata_withEmptyMetadata_shouldReturn_400() throws Exception {
         this.prepareEnvironment(null, Confirmation.ALLOW_ANONYMOUS);
         getClient().perform(post("/api/core/clarinusermetadata/manage?bitstreamUUID=" + bitstream.getID())
