@@ -15,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.Arrays;
+import java.util.List;
 
 import org.apache.commons.lang3.StringUtils;
 import org.dspace.app.rest.matcher.MetadataValueMatcher;
@@ -201,6 +202,39 @@ public class MetadataValueRestRepositoryIT extends AbstractControllerIntegration
                 ))
                 .andExpect(jsonPath("$.page.size", is(20)))
                 .andExpect(jsonPath("$.page.totalElements", is(1)));
+    }
+
+    @Test
+    public void findByValue_searchValueWithNumberAndSpecialCharacter() throws Exception {
+        context.turnOffAuthorisationSystem();
+        ItemBuilder.createItem(context, col).withAuthor("Phase 2? (100$)").build();
+        context.restoreAuthSystemState();
+
+        String token = getAuthToken(eperson.getEmail(), password);
+        for (String searchValue : List.of("Phase 2?", "100$", "(100")) {
+            getClient(token).perform(get(SEARCH_BYVALUE_ENDPOINT)
+                            .param("schema", SCHEMA)
+                            .param("element", ELEMENT)
+                            .param("qualifier", QUALIFIER)
+                            .param("searchValue", searchValue))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$._embedded.metadatavalues[*].value", Matchers.contains("Phase 2? (100$)")));
+        }
+    }
+
+    @Test
+    public void findByValue_searchValueWithNumberAfterHyphen() throws Exception {
+        context.turnOffAuthorisationSystem();
+        ItemBuilder.createItem(context, col).withAuthor("GA18-02196S").build();
+        context.restoreAuthSystemState();
+
+        getClient(getAuthToken(eperson.getEmail(), password)).perform(get(SEARCH_BYVALUE_ENDPOINT)
+                        .param("schema", SCHEMA)
+                        .param("element", ELEMENT)
+                        .param("qualifier", QUALIFIER)
+                        .param("searchValue", "GA18-02"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$._embedded.metadatavalues[*].value", Matchers.contains("GA18-02196S")));
     }
 
     @Test

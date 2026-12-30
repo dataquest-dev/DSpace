@@ -1233,7 +1233,7 @@ public class Utils {
         List<String> numberList = new ArrayList<>();
 
         // get numbers from searchValue as List
-        Pattern numberRegex = Pattern.compile("-?\\d+");
+        Pattern numberRegex = Pattern.compile("\\d+");
         Matcher numberMatcher = numberRegex.matcher(searchValue);
         while (numberMatcher.find()) {
             numberList.add(numberMatcher.group());
@@ -1243,14 +1243,14 @@ public class Utils {
     }
 
     /**
-     * From searchValue get all String values which are separated by the number to the List of Strings.
-     * @param searchValue e.g. 'my1Search2'
+     * From searchValue get all words to the List of Strings. Other characters have a special meaning for Solr.
+     * @param searchValue e.g. 'my1Search2?'
      * @return e.g. [my, Search]
      */
     private static List<String> extractCharacterListFromString(String searchValue) {
         List<String> characterList = null;
         // get characters from searchValue as List
-        searchValue = searchValue.replaceAll("[0-9]", " ");
+        searchValue = searchValue.replaceAll("\\P{L}", " ");
         characterList = new LinkedList<>(Arrays.asList(searchValue.split(" ")));
         // remove empty characters from the characterList
         characterList.removeIf(characters -> characters == null || "".equals(characters));
@@ -1270,10 +1270,8 @@ public class Utils {
         addQueryTemplateToList(metadataField, characterList);
         addQueryTemplateToList(metadataField, numberList);
 
-        String joinedChars = String.join(" AND ", characterList);
-        String joinedNumbers = String.join(" AND ", numberList);
-        return joinedChars + " AND " + joinedNumbers;
-
+        characterList.addAll(numberList);
+        return String.join(" AND ", characterList);
     }
 
     /**
