@@ -77,13 +77,13 @@ public class MatomoHelper {
     private static void initProperties() {
         ConfigurationService configurationService = DSpaceServicesFactory.getInstance()
                 .getConfigurationService();
-        DSPACE_URL = configurationService.getProperty("dspace.url");
+        DSPACE_URL = configurationService.getProperty("dspace.ui.url");
         MATOMO_API_MODE = configurationService.getProperty("lr.statistics.api.mode", "cached");
         MATOMO_API_URL = configurationService.getProperty("lr.statistics.api.url");
         MATOMO_API_URL_CACHED = configurationService.getProperty("lr.statistics.api.cached.url");
         AUTH_TOKEN = configurationService.getProperty("lr.statistics.api.auth.token");
         MATOMO_SITE_ID = configurationService.getProperty("lr.statistics.api.site_id");
-        MATOMO_DOWNLOAD_SITE_ID = configurationService.getProperty("lr.tracker.bitstream.site_id");
+        MATOMO_DOWNLOAD_SITE_ID = configurationService.getProperty("matomo.tracker.bitstream.site_id");
     }
 
     /**
@@ -459,9 +459,9 @@ public class MatomoHelper {
         return result;
     }
 
-    private List<String[]> getCountryDataFromMatomo() throws Exception {
-
-        String countryReportURL = MATOMO_API_URL + "index.php"
+    String buildCountryURL() throws UnsupportedEncodingException {
+        String page = DSPACE_URL + "/handle/" + handle;
+        return MATOMO_API_URL + "index.php"
                 + "?module=API"
                 + "&method=UserCountry.getCountry"
                 + "&idSite=" + MATOMO_SITE_ID
@@ -471,10 +471,11 @@ public class MatomoHelper {
                 + "&token_auth=" + AUTH_TOKEN
                 + "&filter_limit=10"
                 + "&format=xml"
-                + "&segment=pageUrl=@" + URLEncoder.encode(DSPACE_URL + "/handle/" + handle, "UTF-8");
+                + "&segment=" + URLEncoder.encode("pageUrl==" + page + ",pageUrl=^" + page + "?", "UTF-8");
+    }
 
-
-        String xml = readFromURL(countryReportURL);
+    private List<String[]> getCountryDataFromMatomo() throws Exception {
+        String xml = readFromURL(buildCountryURL());
 
         Document doc = parseXML(xml);
 
@@ -558,7 +559,7 @@ public class MatomoHelper {
         return sb.toString();
     }
 
-    private SortedMap<String, String> buildViewsURL() throws UnsupportedEncodingException, ParseException {
+    SortedMap<String, String> buildViewsURL() throws UnsupportedEncodingException, ParseException {
         // use Actions.getPageUrl; call it twice; once with ?show=full
         String paramsFmt = "method=Actions.getPageUrl&pageUrl=%s";
         String summaryItemView = buildURL(MATOMO_SITE_ID,
@@ -572,8 +573,8 @@ public class MatomoHelper {
         return ret;
     }
 
-    private String buildDownloadsURL() throws UnsupportedEncodingException, ParseException {
-        String filterPattern =  URLEncoder.encode(DSPACE_URL + "/bitstream/handle/" + handle, "UTF-8");
+    String buildDownloadsURL() throws UnsupportedEncodingException, ParseException {
+        String filterPattern =  URLEncoder.encode(DSPACE_URL + "/bitstream/handle/" + handle + "/", "UTF-8");
         String params =
                 "method=Actions.getPageUrls" +
                         "&expanded=1&flat=1" +

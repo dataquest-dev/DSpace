@@ -8,22 +8,29 @@
 
 package org.dspace.matomo;
 
+import static org.hamcrest.CoreMatchers.containsString;
+import static org.hamcrest.CoreMatchers.endsWith;
+import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Set;
 import java.util.TreeSet;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.dspace.AbstractDSpaceTest;
+import org.dspace.services.ConfigurationService;
 import org.junit.Test;
 
 /**
  * Created by okosarko on 3.8.15.
  */
-public class MatomoHelperTest {
+public class MatomoHelperTest extends AbstractDSpaceTest {
 
     @Test
     public void testTransformJSONResults() throws Exception {
@@ -43,6 +50,35 @@ public class MatomoHelperTest {
         JsonNode nbHits = node.get("response").get("views").get("total").get("2021").get("1").get("29").get("nb_hits");
         assertTrue(nbHits.isInt());
         assertEquals(2 + 1, nbHits.asInt());
+    }
+
+    // The address and the site must be the ones that ClarinMatomoBitstreamEnricher tracks the downloads with.
+    // Without the last slash the pattern would match the files of 123456789/12 too.
+    @Test
+    public void requestsAskForTheAddressAndTheSiteOfTheDownloads() throws Exception {
+        ConfigurationService configurationService = kernelImpl.getConfigurationService();
+        configurationService.setProperty("matomo.tracker.bitstream.site_id", "7");
+        MatomoHelper helper = new MatomoHelper("day", "2026-12", "123456789/1", "");
+        String ui = configurationService.getProperty("dspace.ui.url");
+
+        assertThat(decode(helper.buildViewsURL().get("summaryItemView")),
+                containsString("&pageUrl=" + ui + "/handle/123456789/1&"));
+        String downloads = decode(helper.buildDownloadsURL());
+        assertThat(downloads, containsString("&filter_pattern=" + ui + "/bitstream/handle/123456789/1/&"));
+        assertThat(downloads, containsString("&idSite=7"));
+    }
+
+    @Test
+    public void countriesAreCountedOnlyForTheItem() throws Exception {
+        MatomoHelper helper = new MatomoHelper("day", "2026-12", "123456789/1", "");
+        String page = kernelImpl.getConfigurationService().getProperty("dspace.ui.url") + "/handle/123456789/1";
+
+        assertThat(URLDecoder.decode(helper.buildCountryURL(), StandardCharsets.UTF_8),
+                endsWith("&segment=pageUrl==" + page + ",pageUrl=^" + page + "?"));
+    }
+
+    private static String decode(String url) {
+        return URLDecoder.decode(URLDecoder.decode(url, StandardCharsets.UTF_8), StandardCharsets.UTF_8);
     }
 
     @Test

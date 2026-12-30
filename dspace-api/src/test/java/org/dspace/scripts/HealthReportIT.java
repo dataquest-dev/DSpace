@@ -20,6 +20,7 @@ import java.io.File;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.time.Period;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -74,6 +75,8 @@ public class HealthReportIT extends AbstractIntegrationTestWithDatabase {
     private static final String INFO_CHECK = "General Information";
     /** Name of the item check, as registered in {@code config/modules/healthcheck.cfg}. */
     private static final String ITEM_CHECK = "Item summary";
+    /** Name of the embargo check, as registered in {@code config/modules/healthcheck.cfg}. */
+    private static final String EMBARGO_CHECK = "Embargo check";
     /** Name of the metadata check, as registered in {@code config/modules/healthcheck.cfg}. */
     private static final String METADATA_CHECK = "Metadata check";
 
@@ -526,6 +529,24 @@ public class HealthReportIT extends AbstractIntegrationTestWithDatabase {
         } finally {
             configurationService.setProperty("healthcheck.metadata.max-errors-to-show", null);
             configurationService.setProperty("healthcheck.metadata.error-dispersion-quota", null);
+        }
+    }
+
+    // The checks stay in memory between two reports, so the second one must not add to the first one.
+    @Test
+    public void embargoCheckGivesTheSameNumbersTheSecondTime() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Community community = CommunityBuilder.createCommunity(context).build();
+        Collection collection = CollectionBuilder.createCollection(context, community).build();
+        ItemBuilder.createItem(context, collection).withEmbargoPeriod(Period.ofMonths(1)).build();
+        context.restoreAuthSystemState();
+        context.commit();
+
+        String[] args = new String[] { "health-report", "-c", checkIndex(EMBARGO_CHECK) };
+        for (int run = 1; run <= 2; run++) {
+            TestDSpaceRunnableHandler handler = new TestDSpaceRunnableHandler();
+            ScriptLauncher.handleScript(args, ScriptLauncher.getConfig(kernelImpl), handler, kernelImpl);
+            assertThat("run " + run, handler.getInfoMessages().get(0), containsString("Items (1):"));
         }
     }
 
