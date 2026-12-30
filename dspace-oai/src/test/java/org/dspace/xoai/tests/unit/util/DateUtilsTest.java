@@ -34,4 +34,11 @@ public class DateUtilsTest {
         assertEquals(Instant.parse("2010-05-01T00:00:00Z"), DateUtils.parse("2010-05"));
         assertEquals(Instant.parse("2010-01-01T00:00:00Z"), DateUtils.parse("2010"));
     }
+
+    @Test
+    public void dayThatDoesNotExistIsTheFirstMomentOfItsMonth() {
+        assertEquals(Instant.parse("2010-02-01T00:00:00Z"), DateUtils.parse("2010-02-31"));
+        assertEquals(Instant.parse("2010-04-01T00:00:00Z"), DateUtils.parse("2010-04-31T10:20:30"));
+        assertEquals(Instant.parse("2010-05-01T00:00:00Z"), DateUtils.parse("2010-05-32"));
+    }
 }
