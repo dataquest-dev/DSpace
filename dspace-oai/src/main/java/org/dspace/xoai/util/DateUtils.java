@@ -12,6 +12,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.time.temporal.ChronoField;
 import java.time.temporal.ChronoUnit;
 
@@ -31,7 +32,7 @@ public class DateUtils {
         .parseDefaulting(ChronoField.MONTH_OF_YEAR, 1)
         .parseDefaulting(ChronoField.DAY_OF_MONTH, 1)
         .parseDefaulting(ChronoField.HOUR_OF_DAY, 0)
-        .toFormatter().withZone(ZoneOffset.UTC);
+        .toFormatter().withResolverStyle(ResolverStyle.STRICT).withZone(ZoneOffset.UTC);
 
     /**
      * Default constructor
@@ -51,7 +52,8 @@ public class DateUtils {
     }
 
     /**
-     * Parse a string into a Date object
+     * Parse a string into a Date object. A date with a day or a time that does not exist, for example 2008-02-31,
+     * is the first moment of its month. A string that is not a date is the current time.
      *
      * @param date string to parse
      * @return Date
@@ -65,6 +67,10 @@ public class DateUtils {
                 return INCOMPLETE_DATE.parse(date, Instant::from);
             } catch (DateTimeParseException e) {
                 log.error(e.getMessage(), e);
+                // without the day, 2008-02-31 is 2008-02
+                if (date.length() > 7) {
+                    return parse(date.substring(0, 7));
+                }
             }
         }
         return Instant.now();
