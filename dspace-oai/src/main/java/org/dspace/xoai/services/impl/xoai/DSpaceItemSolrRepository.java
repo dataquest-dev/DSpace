@@ -21,9 +21,8 @@ import com.lyncode.xoai.dataprovider.core.ListItemsResults;
 import com.lyncode.xoai.dataprovider.data.Item;
 import com.lyncode.xoai.dataprovider.data.ItemIdentifier;
 import com.lyncode.xoai.dataprovider.exceptions.IdDoesNotExistException;
+import com.lyncode.xoai.dataprovider.exceptions.OAIException;
 import com.lyncode.xoai.dataprovider.filter.ScopedFilter;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrQuery;
 import org.apache.solr.client.solrj.util.ClientUtils;
@@ -41,7 +40,6 @@ import org.dspace.xoai.solr.exceptions.SolrSearchEmptyException;
  * @author Lyncode Development Team (dspace at lyncode dot com)
  */
 public class DSpaceItemSolrRepository extends DSpaceItemRepository {
-    private static final Logger log = LogManager.getLogger(DSpaceItemSolrRepository.class);
     private final SolrClient server;
     private final SolrQueryResolver solrQueryResolver;
 
@@ -60,9 +58,10 @@ public class DSpaceItemSolrRepository extends DSpaceItemRepository {
      * @param identifier OAI identifier from the request
      * @return the matching item
      * @throws IdDoesNotExistException if the identifier is malformed or no item has this handle
+     * @throws OAIException            if Solr does not answer
      */
     @Override
-    public Item getItem(String identifier) throws IdDoesNotExistException {
+    public Item getItem(String identifier) throws IdDoesNotExistException, OAIException {
         if (identifier == null) {
             throw new IdDoesNotExistException();
         }
@@ -71,8 +70,10 @@ public class DSpaceItemSolrRepository extends DSpaceItemRepository {
             try {
                 SolrQuery params = new SolrQuery("item.handle:" + ClientUtils.escapeQueryChars(parts[2]));
                 return new DSpaceSolrItem(DSpaceSolrSearch.querySingle(server, params));
-            } catch (SolrSearchEmptyException | IOException ex) {
+            } catch (SolrSearchEmptyException ex) {
                 throw new IdDoesNotExistException(ex);
+            } catch (DSpaceSolrException | IOException ex) {
+                throw new OAIException(ex);
             }
         }
         throw new IdDoesNotExistException();
@@ -80,7 +81,7 @@ public class DSpaceItemSolrRepository extends DSpaceItemRepository {
 
     @Override
     public ListItemIdentifiersResult getItemIdentifiers(
-        List<ScopedFilter> filters, int offset, int length) {
+        List<ScopedFilter> filters, int offset, int length) throws OAIException {
         try {
             QueryResult queryResult = retrieveItems(filters, offset, length);
             // transform results list from a list of Items to a list of ItemIdentifiers
@@ -93,20 +94,18 @@ public class DSpaceItemSolrRepository extends DSpaceItemRepository {
                 }));
             return new ListItemIdentifiersResult(queryResult.hasMore(), identifierList, queryResult.getTotal());
         } catch (DSpaceSolrException | IOException ex) {
-            log.error(ex.getMessage(), ex);
-            return new ListItemIdentifiersResult(false, new ArrayList<>());
+            throw new OAIException(ex);
         }
     }
 
     @Override
     public ListItemsResults getItems(List<ScopedFilter> filters, int offset,
-                                     int length) {
+                                     int length) throws OAIException {
         try {
             QueryResult queryResult = retrieveItems(filters, offset, length);
             return new ListItemsResults(queryResult.hasMore(), queryResult.getResults(), queryResult.getTotal());
         } catch (DSpaceSolrException | IOException ex) {
-            log.error(ex.getMessage(), ex);
-            return new ListItemsResults(false, new ArrayList<>());
+            throw new OAIException(ex);
         }
     }
 

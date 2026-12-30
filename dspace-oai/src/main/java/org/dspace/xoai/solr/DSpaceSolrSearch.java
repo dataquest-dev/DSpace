@@ -41,8 +41,18 @@ public class DSpaceSolrSearch {
         }
     }
 
+    /**
+     * Get the first document that the query finds.
+     *
+     * @param server     the Solr client
+     * @param solrParams the query
+     * @return the first document
+     * @throws DSpaceSolrException      if Solr does not answer
+     * @throws SolrSearchEmptyException if nothing is found
+     * @throws IOException              if the connection fails
+     */
     public static SolrDocument querySingle(SolrClient server, SolrQuery solrParams)
-        throws SolrSearchEmptyException, IOException {
+        throws DSpaceSolrException, SolrSearchEmptyException, IOException {
         try {
             solrParams.addSort("item.id", ORDER.asc);
             QueryResponse response = server.query(solrParams);
@@ -52,7 +62,7 @@ public class DSpaceSolrSearch {
                 throw new SolrSearchEmptyException();
             }
         } catch (SolrServerException ex) {
-            throw new SolrSearchEmptyException(ex.getMessage(), ex);
+            throw new DSpaceSolrException(ex.getMessage(), ex);
         }
     }
 }

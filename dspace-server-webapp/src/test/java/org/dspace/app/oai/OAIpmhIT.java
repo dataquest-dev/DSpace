@@ -14,6 +14,8 @@ import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -31,15 +33,30 @@ import com.lyncode.xoai.dataprovider.services.api.ResourceResolver;
 import com.lyncode.xoai.dataprovider.services.impl.BaseDateProvider;
 import com.lyncode.xoai.dataprovider.xml.xoaiconfig.Configuration;
 import com.lyncode.xoai.dataprovider.xml.xoaiconfig.ContextConfiguration;
+import org.apache.solr.client.solrj.SolrClient;
+import org.apache.solr.client.solrj.SolrServerException;
+import org.apache.solr.client.solrj.response.QueryResponse;
+import org.apache.solr.common.SolrDocumentList;
+import org.apache.solr.common.params.SolrParams;
 import org.dspace.app.rest.test.AbstractControllerIntegrationTest;
 import org.dspace.builder.CollectionBuilder;
 import org.dspace.builder.CommunityBuilder;
+import org.dspace.builder.ItemBuilder;
+import org.dspace.content.Collection;
 import org.dspace.content.Community;
+import org.dspace.content.Item;
+import org.dspace.content.service.ItemService;
 import org.dspace.services.ConfigurationService;
+import org.dspace.xoai.services.api.CollectionsService;
 import org.dspace.xoai.services.api.EarliestDateResolver;
+import org.dspace.xoai.services.api.HandleResolver;
 import org.dspace.xoai.services.api.cache.XOAICacheService;
 import org.dspace.xoai.services.api.config.XOAIManagerResolver;
+import org.dspace.xoai.services.api.solr.SolrQueryResolver;
 import org.dspace.xoai.services.api.xoai.DSpaceFilterResolver;
+import org.dspace.xoai.services.api.xoai.ItemRepositoryResolver;
+import org.dspace.xoai.services.impl.xoai.DSpaceItemSolrRepository;
+import org.junit.After;
 import org.junit.Assume;
 import org.junit.Before;
 import org.junit.Test;
@@ -47,6 +64,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * Integration test to verify the /oai endpoint is responding as a valid OAI-PMH endpoint.
@@ -63,6 +81,8 @@ public class OAIpmhIT extends AbstractControllerIntegrationTest {
 
     @Autowired
     private ConfigurationService configurationService;
+    @Autowired
+    private ItemService itemService;
 
     // All OAI-PMH paths that we test against
     private final String ROOT_PATH = "/oai/";
@@ -94,6 +114,15 @@ public class OAIpmhIT extends AbstractControllerIntegrationTest {
     @Autowired
     private DSpaceFilterResolver filterResolver;
 
+    // Beans required by mockSolr()
+    @Autowired
+    private ItemRepositoryResolver itemRepositoryResolver;
+    @Autowired
+    private CollectionsService collectionsService;
+    @Autowired
+    private HandleResolver handleResolver;
+    @Autowired
+    private SolrQueryResolver solrQueryResolver;
 
     @Before
     public void onlyRunIfConfigExists() {
@@ -109,6 +138,11 @@ public class OAIpmhIT extends AbstractControllerIntegrationTest {
         // Disable XOAI Caching for ALL tests
         when(xoaiCacheService.isActive()).thenReturn(false);
         when(xoaiCacheService.hasCache(anyString())).thenReturn(false);
+    }
+
+    @After
+    public void resetItemRepository() {
+        ReflectionTestUtils.setField(itemRepositoryResolver, "itemRepository", null);
     }
 
     @Test
@@ -176,6 +210,79 @@ public class OAIpmhIT extends AbstractControllerIntegrationTest {
                    .andExpect(xpath("OAI-PMH/Identify/earliestDatestamp")
                                   .string(baseDateProvider.format(java.util.Date.from(nowToNearestSecond))))
         ;
+    }
+
+    @Test
+    public void earliestDatestampMayComeFromAYear() throws Exception {
+        context.turnOffAuthorisationSystem();
+        Community community = CommunityBuilder.createCommunity(context).build();
+        Collection collection = CollectionBuilder.createCollection(context, community).build();
+        Item item = ItemBuilder.createItem(context, collection).build();
+        itemService.clearMetadata(context, item, "dc", "date", "available", Item.ANY);
+        itemService.addMetadata(context, item, "dc", "date", "available", null, "2010");
+        itemService.update(context, item);
+        context.restoreAuthSystemState();
+
+        getClient().perform(get(DEFAULT_CONTEXT).param("verb", "Identify"))
+                   .andExpect(status().isOk())
+                   .andExpect(xpath("OAI-PMH/Identify/earliestDatestamp").string("2010-01-01T00:00:00Z"))
+        ;
+    }
+
+    @Test
+    public void invalidAcceptHeaderShouldGiveBadRequestError() throws Exception {
+        getClient().perform(get(DEFAULT_CONTEXT).param("verb", "Identify").header("Accept", "nonsense"))
+                   .andExpect(status().isBadRequest())
+        ;
+    }
+
+    @Test
+    public void unexpectedErrorShouldGiveInternalServerError() throws Exception {
+        doThrow(new IllegalArgumentException("Broken configuration")).when(xoaiManagerResolver).getManager();
+
+        getClient().perform(get(DEFAULT_CONTEXT).param("verb", "Identify"))
+                   .andExpect(status().isInternalServerError())
+        ;
+    }
+
+    @Test
+    public void recordsWithoutSolrShouldGiveInternalServerError() throws Exception {
+        when(mockSolr().query(any(SolrParams.class))).thenThrow(new SolrServerException("Solr is down"));
+
+        getClient().perform(get(DEFAULT_CONTEXT).param("verb", "ListRecords").param("metadataPrefix", "oai_dc"))
+                   .andExpect(status().isInternalServerError());
+        getClient().perform(get(DEFAULT_CONTEXT).param("verb", "ListRecords")
+                                                .param("resumptionToken", "oai_dc////100"))
+                   .andExpect(status().isInternalServerError());
+        getClient().perform(get(DEFAULT_CONTEXT).param("verb", "ListIdentifiers").param("metadataPrefix", "oai_dc"))
+                   .andExpect(status().isInternalServerError());
+        getClient().perform(get(DEFAULT_CONTEXT).param("verb", "GetRecord").param("metadataPrefix", "oai_dc")
+                                                .param("identifier", "oai:localhost:123456789/1"))
+                   .andExpect(status().isInternalServerError());
+    }
+
+    @Test
+    public void noRecordsShouldGiveOaiErrors() throws Exception {
+        QueryResponse response = mock(QueryResponse.class);
+        when(response.getResults()).thenReturn(new SolrDocumentList());
+        when(mockSolr().query(any(SolrParams.class))).thenReturn(response);
+
+        for (String verb : new String[] {"ListRecords", "ListIdentifiers"}) {
+            getClient().perform(get(DEFAULT_CONTEXT).param("verb", verb).param("metadataPrefix", "oai_dc"))
+                       .andExpect(status().isOk())
+                       .andExpect(xpath("OAI-PMH/error/@code").string("noRecordsMatch"));
+        }
+        getClient().perform(get(DEFAULT_CONTEXT).param("verb", "GetRecord").param("metadataPrefix", "oai_dc")
+                                                .param("identifier", "oai:localhost:123456789/1"))
+                   .andExpect(status().isOk())
+                   .andExpect(xpath("OAI-PMH/error/@code").string("idDoesNotExist"));
+    }
+
+    private SolrClient mockSolr() {
+        SolrClient solrClient = mock(SolrClient.class);
+        ReflectionTestUtils.setField(itemRepositoryResolver, "itemRepository",
+            new DSpaceItemSolrRepository(solrClient, collectionsService, handleResolver, solrQueryResolver));
+        return solrClient;
     }
 
     @Test

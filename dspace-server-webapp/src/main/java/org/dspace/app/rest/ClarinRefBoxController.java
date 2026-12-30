@@ -290,6 +290,7 @@ public class ClarinRefBoxController {
             log.error(errMessage);
             throw new ServletException(errMessage);
         } catch (OAIException e) {
+            log.error(e.getMessage(), e);
             response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
                     "Unexpected error. For more information visit the log files.");
         } catch (IOException ioException) {

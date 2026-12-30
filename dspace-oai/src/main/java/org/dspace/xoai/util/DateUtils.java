@@ -8,8 +8,12 @@
 package org.dspace.xoai.util;
 
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
+import java.time.temporal.ChronoField;
 import java.time.temporal.ChronoUnit;
 
 import org.apache.logging.log4j.LogManager;
@@ -21,6 +25,14 @@ import org.apache.logging.log4j.Logger;
 public class DateUtils {
 
     private static Logger log = LogManager.getLogger(DateUtils.class);
+
+    // 2008, 2008-01, 2008-01-01 or 2008-01-01T00:00, what is missing is the first possible value, in UTC
+    private static final DateTimeFormatter INCOMPLETE_DATE = new DateTimeFormatterBuilder()
+        .appendPattern("uuuu[-MM[-dd['T'HH[:mm[:ss[.SSS]]]]]]")
+        .parseDefaulting(ChronoField.MONTH_OF_YEAR, 1)
+        .parseDefaulting(ChronoField.DAY_OF_MONTH, 1)
+        .parseDefaulting(ChronoField.HOUR_OF_DAY, 0)
+        .toFormatter().withResolverStyle(ResolverStyle.STRICT).withZone(ZoneOffset.UTC);
 
     /**
      * Default constructor
@@ -40,40 +52,24 @@ public class DateUtils {
     }
 
     /**
-     * Parse a string into a Date object
+     * Parse a string into a Date object. A date with a day or a time that does not exist, for example 2008-02-31,
+     * is the first moment of its month. A string that is not a date is the current time.
      *
      * @param date string to parse
      * @return Date
      */
     public static Instant parse(String date) {
         // First try to parse as a full UTC date/time, e.g. 2008-01-01T00:00:00Z
-        DateTimeFormatter format = DateTimeFormatter.ISO_INSTANT;
-        Instant ret;
         try {
-            ret = format.parse(date, Instant::from);
-            return ret;
+            return Instant.parse(date);
         } catch (DateTimeParseException ex) {
-            // If a parse exception, try other logical date/time formats
-            // based on the local timezone
-            format = DateTimeFormatter.ISO_LOCAL_DATE_TIME;
             try {
-                return format.parse(date, Instant::from);
-            } catch (DateTimeParseException e1) {
-                format = DateTimeFormatter.ISO_LOCAL_DATE;
-                try {
-                    return format.parse(date, Instant::from);
-                } catch (DateTimeParseException e2) {
-                    format = DateTimeFormatter.ofPattern("yyyy-MM");
-                    try {
-                        return format.parse(date, Instant::from);
-                    } catch (DateTimeParseException e3) {
-                        format = DateTimeFormatter.ofPattern("yyyy");
-                        try {
-                            return format.parse(date, Instant::from);
-                        } catch (DateTimeParseException e4) {
-                            log.error(e4.getMessage(), e4);
-                        }
-                    }
+                return INCOMPLETE_DATE.parse(date, Instant::from);
+            } catch (DateTimeParseException e) {
+                log.error(e.getMessage(), e);
+                // without the day, 2008-02-31 is 2008-02
+                if (date.length() > 7) {
+                    return parse(date.substring(0, 7));
                 }
             }
         }

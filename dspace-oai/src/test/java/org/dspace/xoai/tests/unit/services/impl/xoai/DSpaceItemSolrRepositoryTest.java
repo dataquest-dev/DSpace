@@ -11,15 +11,20 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Date;
 
 import com.lyncode.xoai.dataprovider.data.Item;
 import com.lyncode.xoai.dataprovider.exceptions.IdDoesNotExistException;
+import com.lyncode.xoai.dataprovider.exceptions.OAIException;
 import org.apache.solr.client.solrj.SolrClient;
+import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.response.QueryResponse;
 import org.apache.solr.common.SolrDocument;
 import org.apache.solr.common.SolrDocumentList;
@@ -34,7 +39,7 @@ import org.junit.Test;
 import org.mockito.ArgumentCaptor;
 
 /**
- * Unit tests for the Solr lookup behind OAI GetRecord in {@link DSpaceItemSolrRepository#getItem(String)}.
+ * Unit tests for the Solr lookups behind the OAI verbs in {@link DSpaceItemSolrRepository}.
  */
 public class DSpaceItemSolrRepositoryTest {
 
@@ -73,6 +78,17 @@ public class DSpaceItemSolrRepositoryTest {
         assertThrows(IdDoesNotExistException.class,
             () -> repository.getItem("oai:localhost:[* TO *] OR (x*) || \"a\\b\""));
         assertEquals("item.handle:\\[\\*\\ TO\\ \\*\\]\\ OR\\ \\(x\\*\\)\\ \\|\\|\\ \\\"a\\\\b\\\"", sentQuery());
+    }
+
+    @Test
+    public void solrErrorIsNotAnEmptyResult() throws Exception {
+        for (Exception solrError : new Exception[] {new SolrServerException("Solr is down"), new IOException()}) {
+            doThrow(solrError).when(solrClient).query(any(SolrParams.class));
+
+            assertThrows(OAIException.class, () -> repository.getItem("oai:localhost:123456789/1"));
+            assertThrows(OAIException.class, () -> repository.getItems(new ArrayList<>(), 0, 100));
+            assertThrows(OAIException.class, () -> repository.getItemIdentifiers(new ArrayList<>(), 0, 100));
+        }
     }
 
     private String sentQuery() {

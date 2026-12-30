@@ -34,6 +34,8 @@ import com.lyncode.xoai.dataprovider.xml.oaipmh.OAIPMH;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.dspace.core.Context;
 import org.dspace.xoai.services.api.config.XOAIManagerResolver;
 import org.dspace.xoai.services.api.config.XOAIManagerResolverException;
@@ -54,6 +56,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/cmdi")
 public class CMDIRestController {
+
+    private static final Logger log = LogManager.getLogger();
 
     @Autowired
     private ContextService contextService;
@@ -147,6 +151,7 @@ public class CMDIRestController {
             throw new ServletException("OAI 2.0 wasn't correctly initialized," +
                     " please check the log for previous errors", e);
         } catch (OAIException e) {
+            log.error(e.getMessage(), e);
             response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
                     "Unexpected error. For more information visit the log files.");
         } finally {
